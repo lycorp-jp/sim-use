@@ -1,4 +1,4 @@
-# 001.002 - Refuse short-lived DTUHID input
+# 001.002 — Refuse short-lived DTUHID input
 
 ## Context
 
