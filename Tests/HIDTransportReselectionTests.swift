@@ -48,13 +48,26 @@ struct HIDTransportReselectionTests {
 
     @Test("short-lived input is refused when the connection or touch route needs DTUHID")
     func shortLivedInput() {
+        let touch = FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1)
         let route = FBSimulatorHIDDisplayRoute(digitizerTarget: 3, screenSize: CGSize(width: 2007, height: 2853), screenScale: 3)
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(inDaemon: false, transport: .dtuhid, touchRoute: nil))
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(inDaemon: false, transport: .indigo, touchRoute: route))
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(inDaemon: false, transport: .dtuhid, touchRoute: route))
-        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(inDaemon: true, transport: .dtuhid, touchRoute: route))
-        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(inDaemon: false, transport: .indigo, touchRoute: nil))
-        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(inDaemon: false, transport: nil, touchRoute: nil))
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRoute: nil))
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .indigo, touchRoute: route))
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRoute: route))
+        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: true, transport: .dtuhid, touchRoute: route))
+        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .indigo, touchRoute: nil))
+        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: nil, touchRoute: nil))
+    }
+
+    @Test("only events that use the HID transport require a persistent HID connection")
+    func eventTransport() {
+        let orientation = FBSimulatorHIDEvent.deviceOrientation(.portrait)
+        let touch = FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1)
+        let key = FBSimulatorHIDEvent.keyboard(direction: .down, keyCode: 4)
+        #expect(!orientation.usesHIDTransport)
+        #expect(!FBSimulatorHIDEvent.shake.usesHIDTransport)
+        #expect(FBSimulatorHIDEvent.composite([orientation, touch]).usesHIDTransport)
+        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(orientation, inDaemon: false, transport: .dtuhid, touchRoute: nil))
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(key, inDaemon: false, transport: .dtuhid, touchRoute: nil))
     }
 
     @Test("routed touch input needs DTUHID")

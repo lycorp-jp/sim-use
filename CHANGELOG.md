@@ -15,7 +15,7 @@ iOS input now reports when reliable delivery requires the per-device daemon. The
 
 ### Fixed
 
-- With `SIM_USE_NO_DAEMON=1`, iOS input on DTUHID fails before sending instead of reporting success when the app may never receive the event. (#175)
+- With `SIM_USE_NO_DAEMON=1`, iOS Simulator commands such as tap and key report when they need the daemon, such as when Device Hub is open or a tap targets an app on a non-main display. Rotation still works without the daemon. (#175, #194 - thanks @mvanhorn!)
 
 ## [0.16.1] - 2026-11-19
 
