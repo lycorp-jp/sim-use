@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version.
+iOS input now reports when reliable delivery requires the per-device daemon. The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version.
 
 ### Changed
 
 - The bundled skill tells agents when to upgrade for Duo cover screenshots, and explains how UTF-8 stdin, trailing newlines and iOS type diagnostics behave from 0.16.1. (#196)
+
+### Fixed
+
+- With `SIM_USE_NO_DAEMON=1`, iOS Simulator commands such as tap and key report when they need the daemon, such as when Device Hub is open or a tap targets an app on a non-main display. Rotation still works without the daemon. (#175, #194 - thanks @mvanhorn!)
 
 ## [0.16.1] - 2026-11-19
 
