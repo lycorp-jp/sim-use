@@ -270,6 +270,9 @@ probe_transport() {
     # right-GUI modifier — it creates a real HID session (forcing the
     # transport selection, whose predicate SIM_USE_DEBUG logs) with no
     # visible UI effect. Echoes the transport line, empty on failure.
+    # On a hub leg the command exits non-zero: no-daemon input on DTUHID is
+    # refused (#194). The probe ignores the exit status because the
+    # transport line is logged when the session is made, before the refusal.
     env SIM_USE_DEBUG=1 SIM_USE_NO_DAEMON=1 DEVELOPER_DIR="$1" \
         "$SIM_USE_BIN" ios key 231 --udid "$2" >"$3" 2>&1
     grep "HID transport" "$3" | tail -1

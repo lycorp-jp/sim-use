@@ -1,5 +1,7 @@
 # 001.002 — Refuse short-lived DTUHID input
 
+> Updated 2026-12-07. The loss needs another dtuhidd peer; the refusal stays transport-based. See [003](003-dtuhidd-concurrent-peer.md).
+
 ## Context
 
 A standalone tap can report success before the app receives it. The host-side send barrier can complete before dtuhidd activates its virtual HID services. The [short-lived client investigation](001-dtuhidd-short-lived-clients.md) found no acknowledgement of digitizer consumption.
