@@ -78,8 +78,8 @@ public struct HIDInteractor {
     /// auto-selection pick: the DTUHID transport on simulators whose
     /// legacy HID is dtuhidd-suppressed (booted with Device Hub open),
     /// the legacy Indigo path otherwise. Note the daemon keeps the
-    /// environment it was spawned with — combine with SIM_USE_NO_DAEMON=1
-    /// or a daemon restart for ad-hoc experiments.
+    /// environment it was spawned with. Restart the daemon with the desired
+    /// override when testing either transport.
     private static var transportOverride: FBSimulatorHIDTransportType? {
         switch ProcessInfo.processInfo.environment["SIM_USE_HID_TRANSPORT"]?.lowercased() {
         case "indigo": return .indigo
@@ -134,6 +134,7 @@ public struct HIDInteractor {
     }
 
     public static func performHIDEvent(_ event: FBSimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
+        try await checkInputDelivery(event, in: session)
         if event.containsTouch {
             try await reachRoute(with: session, logger: logger)
         }
@@ -164,7 +165,26 @@ public struct HIDInteractor {
         }
     }
 
+    nonisolated static func refusesShortLivedDTUHIDInput(
+        _ event: FBSimulatorHIDEvent,
+        inDaemon: Bool, transport: FBSimulatorHIDTransportType?, touchRoute: FBSimulatorHIDDisplayRoute?
+    ) -> Bool {
+        event.usesHIDTransport && !inDaemon && (transport == .dtuhid || touchRoute != nil)
+    }
+
+    private static func checkInputDelivery(_ event: FBSimulatorHIDEvent, in session: Session) async throws {
+        guard event.usesHIDTransport else { return }
+        let inDaemon = ProcessInfo.processInfo.environment["SIM_USE_IN_DAEMON"] == "1"
+        let route = !inDaemon && event.containsTouch
+            ? try await RoutingDisplayResolver.current(udid: session.simulatorUDID).hidRoute()
+            : nil
+        guard refusesShortLivedDTUHIDInput(event, inDaemon: inDaemon, transport: session.transport, touchRoute: route) else { return }
+        let display = route == nil ? "" : "This display needs DTUHID and the no-daemon process will not open it. "
+        throw CLIError(errorDescription: display + "The per-device daemon holds the DTUHID connection. Run the command without SIM_USE_NO_DAEMON=1.")
+    }
+
     private static func performHIDEventOnce(_ event: FBSimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
+        try await checkInputDelivery(event, in: session)
         logger.info().log("Performing HID event...")
         try await routeTouches(of: event, in: session, logger: logger)
         let timeoutMs = sendTimeoutMs
@@ -367,6 +387,17 @@ public struct HIDInteractor {
 }
 
 extension FBSimulatorHIDEvent {
+    var usesHIDTransport: Bool {
+        switch self {
+        case .touch, .twoFingerTouch, .keyboard, .button, .trackpad:
+            return true
+        case .composite(let events):
+            return events.contains { $0.usesHIDTransport }
+        default:
+            return false
+        }
+    }
+
     /// True for a touch, a two-finger touch, or a composite holding one.
     var containsTouch: Bool {
         switch self {
