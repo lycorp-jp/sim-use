@@ -125,3 +125,4 @@ transport was auto-selected within `HIDBootIdentity.transportTrustWindow`
 - Updated 2026-10-14: HID from short-lived processes is lost on the dtuhidd transport; all input verbs go through the daemon (#154) — see [001-dtuhidd-short-lived-clients.md](001-dtuhidd-short-lived-clients.md)
 - Updated 2026-10-20: Add a command-level transient-retry policy; batches cannot be replayed after partial execution — see [011.005](../011-device-hub-paste/005-batch-retry-policy.md).
 - Updated 2026-12-02: Refuse short-lived input that requires DTUHID (#175, #194) — see [002-no-daemon-dtuhid-refusal.md](002-no-daemon-dtuhid-refusal.md)
+- Updated 2026-12-07: Short-lived DTUHID input is lost when another dtuhidd peer is connected; the refusal stays transport-based — see [003-dtuhidd-concurrent-peer.md](003-dtuhidd-concurrent-peer.md)
