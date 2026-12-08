@@ -135,16 +135,11 @@ conservative bounded-panel fallback. Keyboard controls and partially covered
 targets with usable centers remain; list aliases count only retained cells.
 Without valid panel bounds, do not assume the outline detects keyboard occlusion.
 `ui --include-offscreen` keeps covered elements for diagnostics, not safe input.
-Cached `@N`/`#N` input (also long-press and `type --target`) reads one current
-layout **only to check keyboard occlusion and screen bounds**. It does not
-prove the target is still in its original place. Covered App targets, unusable
-cached sizes and dump failures stop without input; matching current keyboard
-controls still work. Validation keeps the old coordinates and alias numbering.
-This is not general stale-alias or visibility validation: an old keyboard alias
-after dismissal, a changed page, or a `visible=false` diagnostic alias can still
-send input at an uncovered on-screen cached point. **Always refresh default `ui`
-after page changes**, and refresh after keyboard changes. The screen can still
-change between validation and input.
+Run `ui` once after upgrading and again after navigation or scrolling. Each hdc
+server and device has its own Harmony snapshot. Cached tap, long-press and
+targeted type check the original control and saved point against a live layout.
+If the control changed, is ambiguous or unavailable, refresh `ui` and choose a
+current target. The screen can still change between validation and input.
 If a selector or alias resolves outside the screen, including negative centers,
 scroll then refresh `ui`; partially visible elements can have offscreen centers.
 Zero-size entries remain in `--include-offscreen` diagnostics, not usable input.

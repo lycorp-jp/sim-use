@@ -2,7 +2,7 @@
 #if canImport(HarmonyBackend)
 import ArgumentParser
 import Foundation
-import HarmonyBackend
+@testable import HarmonyBackend
 import SimUseCore
 import Testing
 import os
@@ -44,7 +44,7 @@ private final class HarmonyTargetTransport: HarmonyTransport, Sendable {
     }
 }
 
-private final class HarmonyTargetFixture {
+final class HarmonyTargetFixture {
     let home = FileManager.default.temporaryDirectory
         .appendingPathComponent("sim-use-harmony-target-\(UUID().uuidString)", isDirectory: true)
     let serial = "TESTTARGET" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
@@ -62,6 +62,11 @@ private final class HarmonyTargetFixture {
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
+    func controllerForServer(_ port: String) -> HarmonyDeviceController {
+        let hdc = Hdc(binaryPath: controller.hdc.binaryPath, environment: ["OHOS_HDC_SERVER_PORT": port])
+        return HarmonyDeviceController(hdc: hdc, uiTransport: transport, home: home)
+    }
+
     var withoutKeyboard: [HarmonyLayoutNode] {
         roots.filter {
             !($0.attributes["bundleName"] ?? "").contains("inputmethod")
@@ -78,13 +83,13 @@ private final class HarmonyTargetFixture {
         try controller.describeUI(serial: serial, includeRaw: false)
     }
 
-    func cache(_ roots: [HarmonyLayoutNode], unfiltered: Bool = false, capturedAt: Date = Date()) throws -> Outline {
-        let outline = try HarmonyOutlineRenderer.render(roots: roots, options: .init(filterOffscreen: !unfiltered))
-        try OutlineCache.write(outline: outline, udid: serial, capturedAt: capturedAt, home: home)
+    func cache(_ roots: [HarmonyLayoutNode], unfiltered: Bool = false) throws -> Outline {
+        let (outline, snapshot) = try HarmonyOutlineRenderer.renderSnapshot(roots: roots, options: .init(filterOffscreen: !unfiltered))
+        try controller.save(snapshot, serial: serial)
         return outline
     }
 
-    func cacheData() throws -> Data { try Data(contentsOf: OutlineCache.file(for: serial, home: home)) }
+    func cacheData() throws -> Data { try Data(contentsOf: controller.snapshotFile(serial: serial)) }
     func resetEvents() throws { transport.state.withLock { $0.calls.removeAll(keepingCapacity: true) } }
     func calls() throws -> [[String]] { transport.state.withLock { $0.calls } }
     func inputs() throws -> [[String]] { try calls().filter { $0.starts(with: ["uitest", "uiInput"]) } }
@@ -250,7 +255,7 @@ struct HarmonyTargetSafetyTests {
             HarmonyTargetFixture.node("Button", id: "previous", bounds: "[10,20][30,40]"),
         ])
         let fixture = try HarmonyTargetFixture(roots: [current])
-        let snapshot = try fixture.cache([previous], capturedAt: Date(timeIntervalSince1970: 0))
+        let snapshot = try fixture.cache([previous])
         let entry = try #require(snapshot.entries.first { $0.uniqueId == "previous" })
         let original = try fixture.cacheData()
 
@@ -263,6 +268,9 @@ struct HarmonyTargetSafetyTests {
         #expect(try fixture.inputs().isEmpty)
         #expect(try fixture.cacheData() == original)
 
+        #expect(try !fixture.run(verb, target: ["@\(entry.aliases.at)"]).ok)
+        #expect(try fixture.inputs().isEmpty)
+        try fixture.setCurrentLayout([previous])
         #expect(try fixture.run(verb, target: ["@\(entry.aliases.at)"]).ok)
         #expect(try fixture.inputs() == [HarmonyTargetFixture.expectedInput(verb, x: 20, y: 30)])
     }
@@ -277,7 +285,7 @@ struct HarmonyTargetSafetyTests {
             HarmonyTargetFixture.node("Button", id: "previous", bounds: "[10,20][30,40]"),
         ])
         let fixture = try HarmonyTargetFixture(roots: [current])
-        let snapshot = try fixture.cache([previous], capturedAt: Date(timeIntervalSince1970: 0))
+        let snapshot = try fixture.cache([previous])
         let entry = try #require(snapshot.entries.first { $0.uniqueId == "previous" })
         let original = try fixture.cacheData()
 
@@ -307,7 +315,7 @@ struct HarmonyTargetSafetyTests {
             HarmonyTargetFixture.node("Button", id: "previous", bounds: "[10,20][30,40]"),
         ])
         let fixture = try HarmonyTargetFixture(roots: [current])
-        let snapshot = try fixture.cache([previous], capturedAt: Date(timeIntervalSince1970: 0))
+        let snapshot = try fixture.cache([previous])
         let entry = try #require(snapshot.entries.first { $0.uniqueId == "previous" })
         let original = try fixture.cacheData()
 
@@ -330,7 +338,7 @@ struct HarmonyTargetSafetyTests {
             HarmonyTargetFixture.node("Button", id: "negative", bounds: sample.0),
         ])
         let fixture = try HarmonyTargetFixture(roots: [root])
-        let snapshot = try fixture.cache([root], unfiltered: sample.1, capturedAt: Date(timeIntervalSince1970: 0))
+        let snapshot = try fixture.cache([root], unfiltered: sample.1)
         let entry = try #require(snapshot.entries.first { $0.uniqueId == "negative" })
         let original = try fixture.cacheData()
         let targets = [["@\(entry.aliases.at)"]] + (sample.1 ? [] : [["--id", "negative"]])
@@ -358,7 +366,7 @@ struct HarmonyTargetSafetyTests {
             ]),
         ])
         let fixture = try HarmonyTargetFixture(roots: [root])
-        let snapshot = try fixture.cache([root], unfiltered: true, capturedAt: Date(timeIntervalSince1970: 0))
+        let snapshot = try fixture.cache([root], unfiltered: true)
         let entry = try #require(snapshot.entries.first { $0.uniqueId == "empty" })
         let list = try #require(entry.aliases.list)
         let original = try fixture.cacheData()
@@ -376,7 +384,7 @@ struct HarmonyTargetSafetyTests {
           arguments: ["tap", "long-press", "type"])
     func zeroSizeFixtureAlias(verb: String) throws {
         let fixture = try HarmonyTargetFixture()
-        let snapshot = try fixture.cache(fixture.roots, unfiltered: true, capturedAt: Date(timeIntervalSince1970: 0))
+        let snapshot = try fixture.cache(fixture.roots, unfiltered: true)
         let entry = try #require(snapshot.entries.first { $0.uniqueId == "2306" })
         let original = try fixture.cacheData()
         let result = try fixture.run(verb, target: ["@\(entry.aliases.at)"])

@@ -5,22 +5,15 @@ import SimUseCore
 
 public enum HarmonyTargetResolver {
     public static let safetyHelp = """
-    Harmony target safety: cached @N and #N targets read a current layout only
-    to check keyboard occlusion and screen bounds, not general alias freshness.
-    This does not prove the target is still in its original place. Always run
-    ui again after page changes. An old keyboard alias after keyboard dismissal
-    or a hidden diagnostic alias may still input at an uncovered cached point.
-    Covered App targets, unusable cached sizes and failed dumps are rejected.
-    Matching current keyboard controls remain usable; cached coordinates and
-    alias numbering are not refreshed. Selectors and aliases must resolve to
-    an on-screen input point; scroll and re-run describe-ui if it is outside.
+    Cached Harmony aliases check a current layout for the original visible, enabled control at the saved point.
+    After upgrading or changing pages, run describe-ui for this device. Ambiguous or stale targets stop before input.
     Explicit --x/--y and --point coordinates bypass these layout checks.
     """
 
     public static func hasTarget(alias: String?, targeting: TapTargetingOptions) -> Bool {
         alias != nil || targeting.hasExplicitCoordinates || targeting.elementID != nil
             || targeting.elementLabel != nil || targeting.elementValue != nil || targeting.labelContains != nil
-            || targeting.labelRegex != nil || targeting.elementType != nil || !targeting.frameSpecs.isEmpty
+            || targeting.labelRegex != nil || targeting.elementType != nil || !targeting.frameSpecs.isEmpty || targeting.coordinateSpace != nil
     }
 
     public static func resolve(serial: String, alias: String?, targeting: TapTargetingOptions,
@@ -35,19 +28,20 @@ public enum HarmonyTargetResolver {
             switch parsed {
             case .id(let value): id = value
             case .at, .list:
-                let cached = try OutlineAliasResolver.resolveWithPayload(alias, udid: serial, home: controller.cacheHome)
-                guard cached.entry.w > 0, cached.entry.h > 0 else {
-                    throw HarmonyError("The cached Harmony target has no usable size.",
-                                       hint: "Run describe-ui again and choose a target with positive width and height before input.")
-                }
-                let point = try elementPoint(x: cached.resolved.point.x, y: cached.resolved.point.y)
+                let snapshot = try controller.loadSnapshot(serial: serial)
+                let target = try snapshot.target(for: parsed)
+                let frame = target.frame
+                guard frame.width > 0, frame.height > 0 else { throw HarmonyAliasSnapshot.staleError() }
+                let point = try elementPoint(x: Double(frame.x + frame.width / 2), y: Double(frame.y + frame.height / 2))
                 let roots = try HarmonyLayoutNode.decode(controller.client(serial: serial).dumpLayout())
-                try HarmonyOutlineRenderer.validateCachedTarget(cached.entry, point: point, roots: roots)
+                let current = try HarmonyOutlineRenderer.renderSnapshot(roots: roots)
+                try HarmonyOutlineRenderer.validateTargetPoint(point, screen: current.outline.screen)
+                try snapshot.validate(target, point: point, current: current.snapshot)
                 return point
             }
         }
         let roots = try HarmonyLayoutNode.decode(controller.client(serial: serial).dumpLayout())
-        let outline = try HarmonyOutlineRenderer.render(roots: roots)
+        let (outline, snapshot) = try HarmonyOutlineRenderer.renderSnapshot(roots: roots)
         let entry: Outline.Entry
         do {
             entry = try match(entries: outline.entries, screen: outline.screen, id: id,
@@ -56,13 +50,13 @@ public enum HarmonyTargetResolver {
                               elementType: targeting.elementType, frameSpecs: targeting.frameSpecs)
         } catch {
             // Preserve selector-error caching; target safety failures must not replace aliases.
-            controller.cacheOutline(outline, serial: serial)
+            try controller.save(snapshot, serial: serial)
             throw error
         }
         let point = try elementPoint(x: Double(entry.frame.x) + Double(entry.frame.width) / 2,
                                     y: Double(entry.frame.y) + Double(entry.frame.height) / 2)
         try HarmonyOutlineRenderer.validateTargetPoint(point, screen: outline.screen)
-        controller.cacheOutline(outline, serial: serial)
+        try controller.save(snapshot, serial: serial)
         return point
     }
 

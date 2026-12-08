@@ -75,11 +75,7 @@ struct Type: SimUseExecutableCommand {
     @OptionGroup var targeting: TapTargetingOptions
 
     private var hasTarget: Bool {
-        target != nil || targeting.hasExplicitCoordinates || targeting.elementID != nil
-            || targeting.elementLabel != nil || targeting.elementValue != nil
-            || targeting.labelContains != nil || targeting.labelRegex != nil
-            || targeting.elementType != nil || !targeting.frameSpecs.isEmpty
-            || targeting.coordinateSpace != nil
+        HarmonyTargetResolver.hasTarget(alias: target, targeting: targeting)
     }
 
     @OptionGroup var device: DeviceOptions

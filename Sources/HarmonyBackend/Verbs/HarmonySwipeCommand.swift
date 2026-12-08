@@ -88,7 +88,8 @@ public struct HarmonyScrollCommand: SimUseExecutableCommand {
         let point: (x: Int, y: Int)
         if let center { point = try HarmonyTargetResolver.integerPoint(x: center.x, y: center.y) }
         else {
-            let screen = try HarmonyDeviceController.shared.describeUI(serial: udid, includeRaw: false).screen
+            let screen = try HarmonyOutlineRenderer.screenBounds(roots: HarmonyLayoutNode.decode(
+                HarmonyDeviceController.shared.client(serial: udid).dumpLayout()))
             point = (screen.width / 2, screen.height / 2)
         }
         let half = max(1, distance / 2)

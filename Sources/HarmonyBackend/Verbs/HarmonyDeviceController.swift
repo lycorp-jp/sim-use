@@ -15,11 +15,32 @@ public final class HarmonyDeviceController: Sendable {
     }
     public func client(serial: String) -> UITestClient { UITestClient(serial: serial, transport: uiTransport ?? hdc) }
 
-    func cacheOutline(_ outline: Outline, serial: String) {
+    func snapshotFile(serial: String) -> URL {
+        HarmonyAliasSnapshot.file(home: cacheHome, server: Hdc.connectionIdentity(environment: hdc.environment), serial: serial)
+    }
+
+    func save(_ snapshot: HarmonyAliasSnapshot, serial: String) throws {
+        let url = snapshotFile(serial: serial)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        try encoder.encode(snapshot).write(to: url, options: .atomic)
+    }
+
+    func loadSnapshot(serial: String) throws -> HarmonyAliasSnapshot {
         do {
-            try OutlineCache.write(outline: outline, udid: serial, home: cacheHome)
+            let snapshot = try JSONDecoder().decode(HarmonyAliasSnapshot.self, from: Data(contentsOf: snapshotFile(serial: serial)))
+            // 磁盘缓存也须满足 dumpLayout 的坐标范围，才能安全计算矩形边界。
+            guard snapshot.targets.allSatisfy({ target in
+                let f = target.frame
+                return (-1_000_000...1_000_000).contains(f.x) && (-1_000_000...1_000_000).contains(f.y)
+                    && (0...2_000_000).contains(f.width) && (0...2_000_000).contains(f.height)
+            }) else { throw HarmonyAliasSnapshot.staleError() }
+            return snapshot
         } catch {
-            FileHandle.standardError.write(Data("warning: could not cache Harmony outline: \(error.localizedDescription)\n".utf8))
+            throw HarmonyError("Could not read the Harmony alias snapshot for this device.",
+                               hint: "Run describe-ui for this device and hdc server before using an alias.")
         }
     }
 
@@ -34,8 +55,8 @@ public final class HarmonyDeviceController: Sendable {
                            includeRaw: Bool = true) throws -> DescribeUIResult {
         let data = try client(serial: serial).dumpLayout()
         let roots = try HarmonyLayoutNode.decode(data)
-        let outline = try HarmonyOutlineRenderer.render(roots: roots, options: options)
-        cacheOutline(outline, serial: serial)
+        let (outline, snapshot) = try HarmonyOutlineRenderer.renderSnapshot(roots: roots, options: options)
+        try save(snapshot, serial: serial)
         return DescribeUIResult(platform: .harmony, raw: includeRaw ? try JSONValue.decode(from: data) : nil,
                                 outline: outline.text, entries: outline.entries, lists: outline.lists,
                                 screen: outline.screen, appLabel: outline.appLabel,

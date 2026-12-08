@@ -606,18 +606,13 @@ wrappers are not used as keyboard height. Without valid panel bounds, no
 keyboard occlusion is inferred. `ui --include-offscreen` (also in the Harmony namespace)
 keeps the unfiltered diagnostic view, including covered elements.
 
-Cached `@N` and `#N` targets read one fresh layout before input, including
-`long-press` and `type --target`, **only to check keyboard occlusion and screen
-bounds**. This does not prove that the target is still in its original place.
-A covered App target or a failed dump stops without input; a matching current
-keyboard control remains usable. Zero-size cached targets also reject input.
-These checks do not refresh cached coordinates or renumber aliases.
-
-This is not general stale-alias or visibility validation: an old keyboard alias
-after the keyboard closes, a page change, or a `visible=false` diagnostic alias
-can still send input at its cached point when it is on screen and not covered.
-**Always re-run default `ui` after page changes** and refresh after keyboard
-changes. The screen can still change between validation and input.
+Harmony stores aliases separately for each hdc server and device. **Run `ui` once
+after upgrading** to create the device's snapshot. Before a tap, long press or
+targeted text input, the CLI reads the current layout and checks the visible,
+enabled control at the saved point. A missing or ambiguous match asks you to
+refresh `ui`. Scrolling preserves the last alias numbering. After navigation
+or scrolling, run `ui` to get targets for the new view. The screen can still
+change between validation and input.
 Selectors and cached aliases reject actual input points outside the screen,
 including negative centers: scroll the target into view, then run `describe-ui`
 again. Partially visible elements stay in the outline even if their center is

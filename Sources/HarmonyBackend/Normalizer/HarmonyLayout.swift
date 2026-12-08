@@ -154,7 +154,7 @@ public enum HarmonyOutlineRenderer {
         return frames
     }
 
-    private static func screenBounds(roots: [HarmonyLayoutNode]) throws -> Outline.Frame {
+    static func screenBounds(roots: [HarmonyLayoutNode]) throws -> Outline.Frame {
         let rootFrames = roots.compactMap(\.frame)
         guard let maxX = rootFrames.map({ $0.x + $0.width }).max(),
               let maxY = rootFrames.map({ $0.y + $0.height }).max(), maxX > 0, maxY > 0 else {
@@ -190,44 +190,17 @@ public enum HarmonyOutlineRenderer {
         }
     }
 
-    // The cache has no node ID. Require a complete structural match, not
-    // merely a keyboard key under the old point. Never refresh the cache here.
-    // See docs/ai/012-harmonyos-backend/006-live-target-safety.md.
-    static func validateCachedTarget(_ entry: OutlineCache.Payload.Entry, point: (x: Int, y: Int),
-                                     roots: [HarmonyLayoutNode]) throws {
-        let screen = try screenBounds(roots: roots)
-        try validateTargetPoint(point, screen: screen)
-        let panels = keyboardFrames(roots: roots, screen: screen)
-        guard panels.contains(where: { contains($0, x: point.x, y: point.y) }) else { return }
-        let cachedFrame = Outline.Frame(x: entry.x - entry.w / 2, y: entry.y - entry.h / 2, width: entry.w, height: entry.h)
-        var keyboardMatch = false
-        var appMatch = false
-        func visit(_ node: HarmonyLayoutNode, parentBundle: String, parentKeyboard: Bool) {
-            guard node.attributes["visible"] != "false" else { return }
-            let state = context(node, parentBundle: parentBundle, parentKeyboard: parentKeyboard)
-            let role = HarmonyClassifier.role(node)
-            if role == entry.role, node.label == entry.label, node.frame == cachedFrame,
-               cachedFrame.width > 0, cachedFrame.height > 0, isMeaningful(node, role: role) {
-                if state.keyboard {
-                    if node.attributes["enabled"] != "false" { keyboardMatch = true }
-                } else {
-                    appMatch = true
-                }
-            }
-            for child in node.children { visit(child, parentBundle: state.bundle, parentKeyboard: state.keyboard) }
-        }
-        for root in roots { visit(root, parentBundle: "", parentKeyboard: false) }
-        guard keyboardMatch && !appMatch else {
-            throw HarmonyError("The cached Harmony target is covered by the current keyboard.",
-                               hint: "Run describe-ui again and choose a currently visible target before input.")
-        }
+    public static func render(roots: [HarmonyLayoutNode], options: RendererOptions = .default) throws -> Outline {
+        try renderSnapshot(roots: roots, options: options).outline
     }
 
-    public static func render(roots: [HarmonyLayoutNode], options: RendererOptions = .default) throws -> Outline {
+    static func renderSnapshot(roots: [HarmonyLayoutNode], options: RendererOptions = .default) throws
+        -> (outline: Outline, snapshot: HarmonyAliasSnapshot) {
         let screen = try screenBounds(roots: roots)
         let maxX = screen.width, maxY = screen.height
         let app = appPackage(roots: roots)
-        let keyboardFrames = options.filterOffscreen ? Self.keyboardFrames(roots: roots, screen: screen) : []
+        let keyboardFrames = Self.keyboardFrames(roots: roots, screen: screen)
+        let appWindow = roots.firstIndex { $0.type == "root" && $0.attributes["bundleName"] == app }
         func isVisible(_ frame: Outline.Frame) -> Bool {
             frame.width > 0 && frame.height > 0 && frame.x < maxX && frame.y < maxY
                 && frame.x + frame.width > 0 && frame.y + frame.height > 0
@@ -244,16 +217,50 @@ public enum HarmonyOutlineRenderer {
         }
         var entries: [Outline.Entry] = []
         var lists: [Outline.ListSummary] = []
-        func walk(_ node: HarmonyLayoutNode, depth: Int, listAlias: Outline.ListAlias? = nil,
+        var sources: [(identity: HarmonyAliasSnapshot.Identity, usable: Bool, path: [Int], keyboard: Bool)] = []
+        var hitRegions: [HarmonyAliasSnapshot.HitRegion] = []
+        // 虚拟列表会复用整行（包括子按钮）的节点 ID。用可见行文本区分数据项。
+        func collectContent(_ node: HarmonyLayoutNode, into values: inout [HarmonyAliasSnapshot.Content]) {
+            guard node.attributes["visible"] != "false" else { return }
+            if !node.label.isEmpty || !node.text.isEmpty { values.append(.init(node)) }
+            for child in node.children { collectContent(child, into: &values) }
+        }
+        func walk(_ node: HarmonyLayoutNode, depth: Int, window: HarmonyLayoutNode, path: [Int], parentWindow: String? = nil,
+                  ancestorsVisible: Bool = true, ancestorsEnabled: Bool = true, ancestorBlocksInput: Bool = false,
+                  parentRowContent: [HarmonyAliasSnapshot.Content] = [], listAlias: Outline.ListAlias? = nil,
                   parentBundle: String = "", parentKeyboard: Bool = false, knownFrame: Outline.Frame? = nil) {
             if options.filterOffscreen && node.attributes["visible"] == "false" { return }
             let role = HarmonyClassifier.role(node)
+            var rowContent = parentRowContent
+            if role == "Cell" { collectContent(node, into: &rowContent) }
             let frame = knownFrame ?? node.frame
-            let state = keyboardFrames.isEmpty ? (bundle: "", keyboard: false)
-                : context(node, parentBundle: parentBundle, parentKeyboard: parentKeyboard)
+            let state = context(node, parentBundle: parentBundle, parentKeyboard: parentKeyboard)
             let visible = frame.map { isVisible($0) && (keyboardFrames.isEmpty || state.keyboard || !isCovered($0)) } ?? false
+            let treeVisible = ancestorsVisible && node.attributes["visible"] != "false"
+            let enabled = ancestorsEnabled && node.attributes["enabled"] != "false"
+            let hostWindow = node.attributes["hostWindowId"].flatMap { $0.isEmpty ? nil : $0 } ?? parentWindow
+            let hitMode = node.attributes["hitTestBehavior"]
+            let excludesSubtree = hitMode == "HitTestMode.BLOCK_DESCENDANTS"
+            let blocksChildren = excludesSubtree || hitMode == "HitTestMode.Block"
+            let keyboardCarrier = state.keyboard && state.bundle == "com.ohos.sceneboard"
+                && node.type == "WindowScene" && node.id?.hasPrefix("keyboard") == true
+                && frame == screen && hasTransparentBackground(node)
+            let acceptsInput = node.flag("clickable") || node.flag("longClickable") || node.flag("scrollable")
+                || ["Button", "TextField", "Switch", "Checkbox", "Slider", "Link"].contains(role)
+                || hitMode == "HitTestMode.Block" || hitMode == "HitTestMode.BLOCK_HIERARCHY"
+            if treeVisible, !ancestorBlocksInput, let frame, acceptsInput, !keyboardCarrier, !excludesSubtree, hitMode != "HitTestMode.None" {
+                // 只有已识别的前台 App 主窗口内普通控件可作为输入法下面的背景。
+                let background = path.first == appWindow && state.bundle == app && hostWindow != nil
+                    && hostWindow == window.attributes["hostWindowId"] && hitMode == "HitTestMode.Default"
+                hitRegions.append(.init(path: path, frame: frame, backgroundForKeyboard: background))
+            }
             let meaningful = isMeaningful(node, role: role)
             if let frame, meaningful, (!options.filterOffscreen || visible) {
+                let identity = HarmonyAliasSnapshot.Identity(window: window.id, hostWindow: hostWindow,
+                                                            accessibilityId: node.attributes["accessibilityId"], windowBundle: window.attributes["bundleName"] ?? "",
+                                                            bundle: state.bundle, id: node.id, role: role,
+                                                            content: .init(node), rowContent: rowContent)
+                sources.append((identity, treeVisible && enabled && !ancestorBlocksInput && visible && !excludesSubtree && hitMode != "HitTestMode.None", path, state.keyboard))
                 var states = [String]()
                 for flag in ["focused", "selected", "checked"] where node.flag(flag) { states.append(flag) }
                 if node.attributes["enabled"] == "false" { states.append("disabled") }
@@ -270,7 +277,7 @@ public enum HarmonyOutlineRenderer {
             if role == "List", let frame {
                 for (offset, child) in node.children.enumerated() {
                     guard HarmonyClassifier.role(child) == "Cell", let cellFrame = child.frame else { continue }
-                    if !keyboardFrames.isEmpty {
+                    if options.filterOffscreen && !keyboardFrames.isEmpty {
                         let childState = context(child, parentBundle: state.bundle, parentKeyboard: state.keyboard)
                         guard child.attributes["visible"] != "false", isVisible(cellFrame),
                               childState.keyboard || !isCovered(cellFrame) else { continue }
@@ -294,11 +301,13 @@ public enum HarmonyOutlineRenderer {
                     cellIndex += 1
                     alias = .init(scope: scope, index: cellIndex)
                 }
-                walk(child, depth: depth + (meaningful ? 1 : 0), listAlias: alias,
+                walk(child, depth: depth + (meaningful ? 1 : 0), window: window, path: path + [offset], parentWindow: hostWindow,
+                     ancestorsVisible: treeVisible, ancestorsEnabled: enabled, ancestorBlocksInput: ancestorBlocksInput || blocksChildren,
+                     parentRowContent: rowContent, listAlias: alias,
                      parentBundle: state.bundle, parentKeyboard: state.keyboard, knownFrame: cellFrame)
             }
         }
-        roots.forEach { walk($0, depth: 0) }
+        for (index, window) in roots.enumerated() { walk(window, depth: 0, window: window, path: [index]) }
         // Alias numbers follow the same region/y/x print order as the shared outline surface.
         let regionOrder = ["Top": 0, "Content": 1, "Bottom": 2]
         entries.sort {
@@ -309,6 +318,12 @@ public enum HarmonyOutlineRenderer {
             if $0.frame.x != $1.frame.x { return $0.frame.x < $1.frame.x }
             return $0.aliases.at < $1.aliases.at
         }
+        let targets = entries.enumerated().map { index, entry in
+            let source = sources[entry.aliases.at - 1]
+            return HarmonyAliasSnapshot.Target(aliases: .init(at: index + 1, list: entry.aliases.list),
+                                               identity: source.identity, frame: entry.frame, usable: source.usable,
+                                               path: source.path, keyboard: source.keyboard)
+        }
         entries = entries.enumerated().map { index, entry in
             .init(aliases: .init(at: index + 1, list: entry.aliases.list), role: entry.role,
                   label: entry.label, frame: entry.frame, region: entry.region, states: entry.states,
@@ -316,7 +331,8 @@ public enum HarmonyOutlineRenderer {
                   hint: entry.hint, depth: entry.depth)
         }
         var lines: [String] = []
-        if hasSystemDialog(roots: roots) {
+        let dialog = hasSystemDialog(roots: roots)
+        if dialog {
             lines.append("[!] Harmony system dialog (com.ohos.sceneboard) is visible. Review it before input; sim-use never dismisses it automatically.")
         }
         lines.append("App: \(app)  \(screen.width)x\(screen.height)")
@@ -341,6 +357,7 @@ public enum HarmonyOutlineRenderer {
                 lines.append("  \(indent)@\(entry.aliases.at)\(list)  \(entry.role)  \"\(label)\"\(identifier)  (\(frame.x),\(frame.y) \(frame.width)x\(frame.height))\(states)")
             }
         }
-        return Outline(text: lines.joined(separator: "\n"), entries: entries, lists: lists, screen: screen, appLabel: app)
+        return (Outline(text: lines.joined(separator: "\n"), entries: entries, lists: lists, screen: screen, appLabel: app),
+                HarmonyAliasSnapshot(keyboardFrames: keyboardFrames, hitRegions: hitRegions, app: app, systemDialog: dialog, targets: targets))
     }
 }
