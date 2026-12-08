@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-iOS input now reports when reliable delivery requires the per-device daemon. The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version.
+Control HarmonyOS NEXT phones from macOS through `hdc` and the built-in `uitest`, with explicit device selection, keyboard-aware target checks and no helper app install. The bundled skill requires sim-use 0.17.0: run `ui` once to refresh Harmony aliases, and expect Harmony text input to replace the device pasteboard. iOS input now reports when reliable delivery requires the per-device daemon.
+
+### Added
+
+- HarmonyOS: list devices, inspect UI, tap by coordinates or selectors, long-press, swipe, scroll, type Unicode, press home/back/power, capture screenshots, and inspect app or keyboard state. Use top-level verbs or `sim-use harmony`; video, multi-touch, `paste` and Linux Harmony support are not included.
+- HarmonyOS device listings share the same `data.devices` array in `--json` from the top-level and `harmony` namespaces, including empty lists.
+- HarmonyOS UI outlines retain visible targets through transparent keyboard wrappers. Cached targets check the live control before input. Each hdc server and device keeps its own aliases, and scrolling preserves their numbering. Both type commands reject a coordinate space supplied without coordinates.
+- HarmonyOS `app-state` reports system and third-party main processes, including names containing spaces. Unrecognized process tables fail explicitly rather than reporting apps as stopped.
+- HarmonyOS membership takes precedence over adb-shaped serials; explicit selection is required and Harmony daemons never become implicit targets. Optional hdc discovery has a 3-second deadline; failures warn once and preserve Android routing. When hdc is installed, top-level missing-device errors put Harmony connection advice before the original adb/daemon guidance.
+- HarmonyOS UI outlines flag system dialogs without dismissing them. Keyboard probe failures return errors instead of incorrectly reporting that the keyboard is hidden.
 
 ### Changed
 
