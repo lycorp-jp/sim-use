@@ -27,6 +27,12 @@ public enum OutlineFormatter {
         "Tab", "RadioButton", "SegmentedControl", "Switch", "CheckBox",
     ]
 
+    /// Only binary toggles report `unchecked` for zero. Unselected tabs,
+    /// radio buttons and segmented controls stay quiet.
+    private static let toggleTypes: Set<String> = [
+        "CheckBox", "Switch",
+    ]
+
     /// Types whose non-empty `AXValue` surfaces as a `value="..."` tag.
     ///
     /// Vocabulary is empirical (probed via the playground's Value Roles
@@ -412,8 +418,12 @@ public enum OutlineFormatter {
 
         let isSelectable = element.type.map(selectableTypes.contains) ?? false
         let isSelected = isSelectable && element.normalizedValue == "1"
+        let isToggle = element.type.map(toggleTypes.contains) ?? false
+        let isUnchecked = isToggle && element.normalizedValue == "0"
         if isSelected {
             tags.append("selected")
+        } else if isUnchecked {
+            tags.append("unchecked")
         }
 
         if element.enabled == false {
@@ -425,7 +435,7 @@ public enum OutlineFormatter {
             tags.append("focused")
         }
 
-        if !isSelected,
+        if !isSelected, !isUnchecked,
            let type = element.type,
            valueBearingTypes.contains(type),
            let value = element.normalizedValue,

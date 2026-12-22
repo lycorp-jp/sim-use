@@ -1,5 +1,8 @@
 # 010 — Display routing (iPhone Duo, Resize Mode) and device rotation: Plan
 
+> Updated 2026-12-07: on the iPhone Duo, Indigo touch input is lost on the cover
+> too, not only off the main display. S6 now applies to every Duo display. See [007-duo-cover-indigo-touch.md](007-duo-cover-indigo-touch.md).
+
 > Updated 2026-10-20: S4 side-bar evidence now respects full-height content
 > panes when child AX frames overflow. See [002-side-bar-content-overflow.md](002-side-bar-content-overflow.md).
 
@@ -449,3 +452,4 @@ Result: works (E48–E52). dtuhidd can be started on demand; Indigo cannot route
 - Updated 2026-10-20: remove the single-wide-node side-bar gate — see [004-remove-wide-content-gate.md](004-remove-wide-content-gate.md).
 - Updated 2026-11-14: explicitly capture the Duo cover display — see [005-cover-screenshot.md](005-cover-screenshot.md).
 - Updated 2026-11-19: record transient Duo black screens and fold-confirmation failures, with manual recovery and deferred mitigation — see [006-transient-fold-black-screen.md](006-transient-fold-black-screen.md).
+- Updated 2026-12-07: Duo touch input needs DTUHID on every display; S6 starts dtuhidd for the cover too — see [007-duo-cover-indigo-touch.md](007-duo-cover-indigo-touch.md).
