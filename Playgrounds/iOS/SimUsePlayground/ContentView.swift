@@ -87,6 +87,12 @@ struct ContentView: View {
         case "batch-login-flow":
             BatchLoginFlowView()
 
+        // Baseline scenes (e2e/baseline)
+        case "baseline-small-icons":
+            BaselineSceneView { SmallIconsSceneController() }
+                .ignoresSafeArea()
+                .navigationBarTitleDisplayMode(.inline)
+
         default:
             Text("Screen not found")
         }
@@ -124,6 +130,9 @@ struct MainMenuView: View {
         ("Batch", [
             ("batch-test", "Batch Test", "State changes + delayed element appearance"),
             ("batch-login-flow", "Batch Login Flow", "Multi-step login + loading + post-login action")
+        ]),
+        ("Baseline", [
+            ("baseline-small-icons", "Small Icons", "Icon sizes and containers that hide their children")
         ])
     ]
     

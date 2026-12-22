@@ -49,7 +49,7 @@ struct E2EChangedPlanTests {
             android: "full run"
         ),
         (
-            files: "README.md docs/ai/README.md Tests/OutlineFormatterTests.swift",
+            files: "README.md docs/ai/README.md Tests/OutlineFormatterTests.swift Playgrounds/iOS/SimUsePlayground/Baseline/SmallIconsScene.swift",
             ios: "nothing to run",
             android: "nothing to run"
         ),
