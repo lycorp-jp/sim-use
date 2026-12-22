@@ -63,4 +63,31 @@ final class AndroidProcessListerTests: XCTestCase {
             [7494: "com.example.other", 23577: "com.linecorp.simuse.devicebridge"]
         )
     }
+
+    /// `init` stops the bridge itself, so the daemon's crash check must not
+    /// see it. `app-state` can still ask for it.
+    func testLivenessSnapshotLeavesOutTheBridge() throws {
+        let script = FileManager.default.temporaryDirectory
+            .appendingPathComponent("adb-lister-\(UUID().uuidString).sh")
+        try """
+        #!/bin/sh
+        case "$*" in
+          *"pm list packages"*) printf 'package:com.example.app\\npackage:com.linecorp.simuse.devicebridge\\n' ;;
+          *"ps -A"*) printf 'PID NAME\\n12 com.example.app\\n34 com.linecorp.simuse.devicebridge\\n' ;;
+        esac
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        defer { try? FileManager.default.removeItem(at: script) }
+        let adb = Adb(binaryPath: script.path)
+        let serial = "lister-\(UUID().uuidString)"
+
+        XCTAssertEqual(
+            AndroidProcessLister.livenessSnapshot(serial: serial, adb: adb)?.appsByPid,
+            [12: "com.example.app"]
+        )
+        XCTAssertEqual(
+            AndroidProcessLister.appSnapshot(serial: serial, adb: adb)?.appsByPid,
+            [12: "com.example.app", 34: "com.linecorp.simuse.devicebridge"]
+        )
+    }
 }
