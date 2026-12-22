@@ -159,6 +159,11 @@ public struct Adb: Sendable {
         return try run(args: args, timeout: max(defaultTimeout, 60))
     }
 
+    @discardableResult
+    public func uninstall(serial: String, packageName: String) throws -> RunResult {
+        return try run(args: ["-s", serial, "uninstall", packageName], timeout: max(defaultTimeout, 60))
+    }
+
     // MARK: - Result types
 
     public struct RunResult: Equatable, Sendable {
