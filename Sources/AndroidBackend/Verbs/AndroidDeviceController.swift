@@ -156,7 +156,7 @@ public final class AndroidDeviceController {
         guard FileManager.default.fileExists(atPath: apkPath) else {
             throw BridgeError.transport(underlying: "Bridge APK not found at \(apkPath). Build it first via `bridge/` Gradle, or pass --apk-path.", serial: nil)
         }
-        _ = try adb.install(serial: serial, apkPath: apkPath, reinstall: true, grantPermissions: true)
+        try installBridge(serial: serial, apkPath: apkPath, packageName: options.packageName)
 
         // Steps 2+3: register the a11y service and enable a11y globally,
         // then poll until the settings stick. AccessibilityManagerService
@@ -193,6 +193,34 @@ public final class AndroidDeviceController {
             portForward: connected.remotePort,
             bridgeHost: client.connection.bridgeHost
         )
+    }
+
+    /// `adb install -r` failure markers that only removing the installed
+    /// bridge can clear.
+    static let replaceableInstallFailures = [
+        "INSTALL_FAILED_UPDATE_INCOMPATIBLE",
+        "INSTALL_FAILED_VERSION_DOWNGRADE",
+    ]
+
+    /// Install the bridge APK, replacing an installed copy that
+    /// `install -r` refuses to update. The bridge is debug-signed, and
+    /// the debug keystore is per machine, so a release build and a local
+    /// `scripts/build-bridge.sh` build carry different signatures;
+    /// switching between them on one device otherwise dead-ends `init`
+    /// with a raw `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. The bridge keeps
+    /// no user data (the auth token is re-issued on every start), so
+    /// uninstalling it first is safe.
+    func installBridge(serial: String, apkPath: String, packageName: String) throws {
+        do {
+            _ = try adb.install(serial: serial, apkPath: apkPath, reinstall: true, grantPermissions: true)
+        } catch BridgeError.adbFailure(_, _, let stderr)
+            where Self.replaceableInstallFailures.contains(where: stderr.contains) {
+            FileHandle.standardError.write(
+                Data("note: the installed bridge on \(serial) cannot be updated in place (different signature or newer version); reinstalling it.\n".utf8)
+            )
+            _ = try adb.uninstall(serial: serial, packageName: packageName)
+            _ = try adb.install(serial: serial, apkPath: apkPath, reinstall: true, grantPermissions: true)
+        }
     }
 
     /// How long `initialize` will poll for the a11y settings to stick
