@@ -649,26 +649,51 @@ final class BridgeConnectionScopingTests: XCTestCase {
     /// Android can process the install after the settings read back correctly.
     /// It then removes the service again, and the bridge never starts.
     func testInitRegistersTheServiceAgainWhenAndroidRemovesIt() throws {
-        let report = try initialize(removingService: true)
+        let report = try initialize(removals: 1)
 
         XCTAssertEqual(report.protocolVersion, BridgeClient.expectedProtocolVersion)
         XCTAssertEqual(registrations(), 2)
     }
 
     func testInitDoesNotRepeatForARegisteredServiceThatDoesNotStart() throws {
-        XCTAssertThrowsError(try initialize(removingService: false)) {
-            guard case BridgeError.transport(let underlying, _) = $0 else { return XCTFail("Wrong error: \($0)") }
-            XCTAssertTrue(underlying.contains("timed out waiting for startup"), underlying)
-        }
+        try assertInitFails("timed out waiting for startup", try initialize(removals: 0))
         XCTAssertEqual(registrations(), 1)
+    }
+
+    /// All registrations share one budget. The connection in progress when it
+    /// ends is the last one.
+    func testInitStopsWhenAndroidKeepsRemovingTheService() throws {
+        try assertInitFails(
+            "timed out waiting for startup", try initialize(removals: .max, registrationTimeout: 0.1))
+        XCTAssertEqual(registrations(), 1)
+    }
+
+    func testInitDoesNotRepeatAfterAFailureThatTheBridgeReported() throws {
+        try assertInitFails("ports occupied", try initialize(removals: .max, serverError: "ports occupied"))
+        XCTAssertEqual(registrations(), 1)
+    }
+
+    private func assertInitFails(
+        _ message: String, _ run: @autoclosure () throws -> AndroidDeviceController.InitReport,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        XCTAssertThrowsError(try run(), file: file, line: line) {
+            guard case BridgeError.transport(let underlying, _) = $0 else {
+                return XCTFail("Wrong error: \($0)", file: file, line: line)
+            }
+            XCTAssertTrue(underlying.contains(message), underlying, file: file, line: line)
+        }
     }
 
     private func registrations() -> Int {
         adbCalls().filter { $0.contains("settings put secure enabled_accessibility_services") }.count
     }
 
-    /// The bridge reports `stopped` until the service is registered for the second time.
-    private func initialize(removingService: Bool) throws -> AndroidDeviceController.InitReport {
+    /// Android removes the service after each of the first `removals`
+    /// registrations. The bridge does not start before the second one.
+    private func initialize(
+        removals: Int, registrationTimeout: TimeInterval = 10, serverError: String? = nil
+    ) throws -> AndroidDeviceController.InitReport {
         let client = try makeClient(environment: [:])
         let script = root.appendingPathComponent("adb")
         let services = root.appendingPathComponent("services").path
@@ -680,10 +705,11 @@ final class BridgeConnectionScopingTests: XCTestCase {
               *"settings get secure enabled_accessibility_services"*) cat '\(services)' ;;
               *"settings get secure accessibility_enabled"*) echo 1 ;;
               *"content query"*)
-                if [ "$(wc -l < '\(puts)')" -lt 2 ]; then
-                  \(removingService ? "echo null > '\(services)'" : ":")
+                count=$(wc -l < '\(puts)')
+                [ "$count" -gt \(removals) ] || echo null > '\(services)'
+                if [ "$count" -lt 2 ]; then
                   echo "$*" >> '\(adbLog.path)'
-                  echo 'Row: 0 result={"result":"token-B","server_state":"stopped"}'
+                  echo 'Row: 0 result={"result":"token-B","server_state":"stopped"\(serverError.map { ",\"server_error\":\"\($0)\"" } ?? "")}'
                   exit 0
                 fi ;;
             esac
@@ -695,7 +721,8 @@ final class BridgeConnectionScopingTests: XCTestCase {
         let apk = root.appendingPathComponent("bridge.apk")
         try Data().write(to: apk)
         return try AndroidDeviceController(adb: Adb(binaryPath: script.path, defaultTimeout: 5)).initialize(
-            serial: serial, options: .init(apkPath: apk.path), client: client, startupTimeout: 0.2)
+            serial: serial, options: .init(apkPath: apk.path), client: client,
+            registrationTimeout: registrationTimeout, startupTimeout: 0.2)
     }
 
     // MARK: - Responses from another listener

@@ -21,6 +21,9 @@ public enum AuthTokenFetcher {
     public static let authUri = "content://com.linecorp.simuse.devicebridge/auth_token"
     public static let toggleUri = "content://com.linecorp.simuse.devicebridge/toggle_socket_server"
 
+    /// Starts the message of an error that the bridge itself reported, such as occupied ports.
+    static let startupFailurePrefix = "Bridge server startup failed: "
+
     public static func fetch(adb: Adb, serial: String) throws -> String {
         try fetchEndpoint(adb: adb, serial: serial).token
     }
@@ -51,7 +54,7 @@ public enum AuthTokenFetcher {
             if value.hasPrefix("{") {
                 let endpoint = try JSONDecoder().decode(Endpoint.self, from: Data(value.utf8))
                 if let error = endpoint.serverError {
-                    throw BridgeError.transport(underlying: "Bridge server startup failed: \(error)", serial: serial)
+                    throw BridgeError.transport(underlying: startupFailurePrefix + error, serial: serial)
                 }
                 if allowPending && endpoint.isPending { return endpoint }
                 if let state = endpoint.serverState,

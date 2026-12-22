@@ -155,7 +155,11 @@ public final class AndroidDeviceController {
     }
 
     func initialize(
-        serial: String, options: InitOptions, client: BridgeClient, startupTimeout: TimeInterval = 3
+        serial: String,
+        options: InitOptions,
+        client: BridgeClient,
+        registrationTimeout: TimeInterval = accessibilityRegistrationTimeout,
+        startupTimeout: TimeInterval = 3
     ) throws -> InitReport {
         // Step 1: install (or reinstall) APK.
         let apkPath = try options.apkPath ?? Self.bundledAPKPath()
@@ -184,24 +188,28 @@ public final class AndroidDeviceController {
         //
         // AMS can also process the install after the settings read back
         // correctly, and remove the service then. The bridge never starts in
-        // that case, so a failed connection registers the service again.
+        // that case, so a failed connection registers the service again. All
+        // registrations share one budget, and an error that the bridge itself
+        // reported is final.
         let component = "\(options.packageName)/\(options.serviceClass)"
-        let deadline = Date().addingTimeInterval(Self.accessibilityRegistrationTimeout)
+        let deadline = Date().addingTimeInterval(registrationTimeout)
         let connected: (ping: PingResult, remotePort: Int)
         while true {
             try waitForAccessibilityRegistration(
                 serial: serial,
                 component: component,
-                timeout: Self.accessibilityRegistrationTimeout
+                timeout: deadline.timeIntervalSinceNow
             )
             try AuthTokenFetcher.toggleSocketServer(adb: adb, serial: serial, enabled: true)
             do {
                 connected = try client.connectAfterBridgeStart(startupTimeout: startupTimeout)
                 break
-            } catch {
-                guard Date() < deadline,
+            } catch let error as BridgeError {
+                guard case .transport(let underlying, _) = error,
+                      !underlying.hasPrefix(AuthTokenFetcher.startupFailurePrefix),
                       let settings = try? accessibilitySettings(serial: serial),
-                      !settings.isRegistered(component)
+                      !settings.isRegistered(component),
+                      Date() < deadline
                 else { throw error }
             }
         }
@@ -267,7 +275,7 @@ public final class AndroidDeviceController {
             Thread.sleep(forTimeInterval: pollInterval)
         } while Date() < deadline
         throw BridgeError.transport(underlying: """
-            AccessibilityService registration never stuck after \(Int(timeout))s of polling. \
+            AccessibilityService registration never stuck after \(Int(timeout.rounded()))s of polling. \
             Last observed: \(lastObserved). \
             This usually means Android's Restricted Settings is blocking ADB-installed apps \
             from being granted accessibility. Enable it manually under \
