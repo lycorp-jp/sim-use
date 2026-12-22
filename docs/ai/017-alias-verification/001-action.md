@@ -6,6 +6,11 @@
   verifier and retained source indices through both visual sorts.
 - On the simulator the source order itself followed position. Tightened
   the repeated-control check to compare the other entries too.
+- Review exposed two observable replacements. A layout reused the same
+  ID for a differently named action. In another case only the surrounding
+  group titles changed. Both point and full reads now require the same
+  name for a matching ID. Repeated targets also compare the region kind
+  and title preserved in each cached entry.
 
 ## Outcome (as of 2026-12-23)
 
@@ -24,9 +29,10 @@ read-again hint and up to four live candidates with positions.
 
 ## Verification
 
-Local build and unit tests passed (1,887 tests reported). Seven iOS
-E2E filters passed (57 tests), including a numbered tap that verifies the
-public snapshot ID and checks that the cache stays unchanged. Five
+Local build and unit tests passed (1,887 tests initially, 1,889 after
+adding the two review regressions). Seven iOS E2E filters passed (57 tests),
+including a numbered tap that verifies the public snapshot ID and
+checks that the cache stays unchanged. Five
 Android E2E filters passed (15 tests), including a numbered list target
 that also checks the cache after dispatch.
 
@@ -46,6 +52,14 @@ changed status label. Each also refused a stationary button when only
 that label changed. In the silent variant,
 Android detected the swap through the source indices. iOS returned the
 same entries in the same order and hit the wrong button once in one trial.
+
+After the review fixes, the fixture changed Save to Delete without
+changing the ID. On both platforms the old number was refused at the
+original position and after a move. The hit record stayed unchanged.
+A fresh read allowed the intended Delete action. In a separate check,
+each platform still hit the correct Save button in two stationary and
+two swapped trials with distinct IDs. The iOS tap suite (14 tests) and
+Android tap and describe suites (7 tests) passed again.
 
 Median command wall time on the simulator changed from 658 to 681 ms for
 stationary buttons and from 686 to 969 ms for moved buttons (four trials

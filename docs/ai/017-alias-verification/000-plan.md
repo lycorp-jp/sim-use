@@ -30,7 +30,8 @@ read, independently of the cache format. Bare numbers always refer to the
 latest full user read. They cannot name an older read after another `ui`.
 
 A shared verifier compares the foreground app and checks an identifier
-unique in both observations, then role and nonempty name. A different ID
+unique in both observations, requiring the same role and name. Without
+a unique identifier, it checks for a unique role and nonempty name. A different ID
 must not inherit the target just because the label matches. For indistinguishable
 siblings compare the entire matching group's frames in traversal order,
 before visual sorting. Reject changed groups with a bounded candidate list
@@ -64,7 +65,7 @@ and fallback paths. No paid model evaluation.
 On 2026-12-23 the simulator returned two same-name controls in screen
 order both before and after a swap. Comparing only the group missed the
 swap. Require the rest of the visible outline to match as well, including
-state tags and source indices. Ignore a time-shaped static label at the
+state tags, source indices and region headers. Ignore a time-shaped static label at the
 top of the simulator screen. This can reject a stationary button when an
 unrelated label changes. Re-read to confirm the new context. A swap that
 leaves every observed field identical is still undetectable.

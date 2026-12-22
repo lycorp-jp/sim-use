@@ -33,6 +33,46 @@ struct AliasVerificationTests {
         }
     }
 
+    @Test func refusesAnActionThatReusesAnIdentifier() {
+        for android in [false, true] {
+            func action(_ label: String, at x: Int) -> Entry {
+                Entry(aliases: .init(at: 1), role: "Button", label: label, x: x, y: 10,
+                      w: 10, h: 10, uniqueId: android ? nil : "action",
+                      resourceId: android ? "action" : nil, sourceIndex: 0)
+            }
+            let save = action("Save", at: 20)
+            let check = AliasVerification(target: save, cached: snapshot([save]))
+            #expect(!check.matchesPoint(snapshot([action("Delete", at: 20)])))
+            for x in [20, 40] {
+                #expect(throws: AliasVerification.Failure.self) {
+                    try check.resolve(in: snapshot([action("Delete", at: x)]))
+                }
+            }
+        }
+    }
+
+    @Test func repeatedActionsRequireTheSameGroupHeaders() throws {
+        func grouped(_ names: [String], kind: String = "group") -> Snapshot {
+            let entries = names.enumerated().map { index, name in
+                Outline.Entry(
+                    aliases: .init(at: index + 1), role: "Button", label: "Save",
+                    frame: .init(x: 20, y: 50 + index * 100, width: 60, height: 40),
+                    region: .init(kind: kind, label: name), states: []
+                )
+            }
+            var outline = Outline(text: "", entries: entries,
+                                  screen: .init(x: 0, y: 0, width: 200, height: 400), appLabel: "App")
+            outline.sourceIndices = Array(entries.indices)
+            return OutlineCache.makePayload(outline: outline, udid: "device", appPackage: "app")
+        }
+        let old = grouped(["Alice", "Bob"])
+        let check = AliasVerification(target: old.entries[0], cached: old)
+        #expect(try check.resolve(in: grouped(["Alice", "Bob"])) == old.entries[0])
+        for changed in [grouped(["Bob", "Alice"]), grouped(["Alice", "Bob"], kind: "toolbar")] {
+            #expect(throws: AliasVerification.Failure.self) { try check.resolve(in: changed) }
+        }
+    }
+
     @Test func repeatedIDsNeedDistinctNames() throws {
         let button = entry(20, id: "row")
         let old = snapshot([button, entry(40, "Close", id: "row")])

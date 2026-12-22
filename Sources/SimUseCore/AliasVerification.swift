@@ -56,10 +56,10 @@ package struct AliasVerification {
 
     package func matchesPoint(_ live: OutlineCache.Payload) -> Bool {
         guard shouldProbe, sameApp(live), live.entries.count == 1,
-              let hit = live.entries.first, hit.role == target.role,
+              let hit = live.entries.first, hit.role == target.role, hit.label == target.label,
               hit.x == target.x, hit.y == target.y else { return false }
         if let uniqueKey { return hit[keyPath: uniqueKey] == target[keyPath: uniqueKey] }
-        return hit.label == target.label && sameIDs(hit, target)
+        return sameIDs(hit, target)
     }
 
     package func resolve(in live: OutlineCache.Payload) throws -> Entry {
@@ -70,6 +70,10 @@ package struct AliasVerification {
             let identified = live.entries.filter { $0[keyPath: uniqueKey] == target[keyPath: uniqueKey] }
             guard identified.count == 1, identified[0].role == target.role else {
                 throw Failure("identifier missing, reused or ambiguous", candidates: identified.isEmpty ? matches : identified)
+            }
+            // Layout IDs can be reused for a different action on the next screen.
+            guard identified[0].label == target.label else {
+                throw Failure("the control with this identifier changed its name", candidates: identified)
             }
             return identified[0]
         }
@@ -96,7 +100,7 @@ package struct AliasVerification {
     private func sameContent(_ a: Entry, _ b: Entry) -> Bool {
         if a == b { return true }
         // Simulator status time changes every minute and can grow a digit.
-        return a.aliases == b.aliases && a.y == b.y && a.y < 50
+        return a.aliases == b.aliases && a.region == b.region && a.y == b.y && a.y < 50
             && a.role == "StaticText" && b.role == a.role
             && a.uniqueId == nil && b.uniqueId == nil
             && [a, b].allSatisfy { $0.label.range(of: #"^\d{1,2}:\d{2}$"#, options: .regularExpression) != nil }

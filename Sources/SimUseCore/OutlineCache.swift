@@ -66,6 +66,7 @@ public enum OutlineCache {
             public let resourceId: String?
             public let sourceIndex: Int?
             public let states: [String]?
+            public let region: Outline.Region?
             public let x: Int
             public let y: Int
             /// Full frame width / height preserved for future swipe
@@ -84,7 +85,8 @@ public enum OutlineCache {
                 uniqueId: String? = nil,
                 resourceId: String? = nil,
                 sourceIndex: Int? = nil,
-                states: [String]? = nil
+                states: [String]? = nil,
+                region: Outline.Region? = nil
             ) {
                 self.aliases = aliases
                 self.role = role
@@ -97,6 +99,7 @@ public enum OutlineCache {
                 self.resourceId = resourceId
                 self.sourceIndex = sourceIndex
                 self.states = states
+                self.region = region
             }
         }
     }
@@ -148,7 +151,8 @@ public enum OutlineCache {
                 uniqueId: entry.uniqueId,
                 resourceId: entry.resourceId,
                 sourceIndex: outline.sourceIndices.indices.contains(index) ? outline.sourceIndices[index] : nil,
-                states: entry.states.isEmpty ? nil : entry.states
+                states: entry.states.isEmpty ? nil : entry.states,
+                region: entry.region
             )
         }
         return Payload(
