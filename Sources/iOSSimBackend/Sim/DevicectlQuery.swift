@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SimUseCore
 
 /// One finished `xcrun devicectl … --json-output -` run. The probes that
 /// read CoreDevice state about a simulator (`ResizableAppSessionProbe`,
@@ -69,23 +70,8 @@ public enum DevicectlQuery {
         let stderr = Pipe()
         process.standardOutput = stdout
         process.standardError = stderr
-
-        // Drain both pipes while the child runs so neither can fill the
-        // ~64 KB pipe buffer and deadlock `waitUntilExit()`. Same drain as
-        // `SimctlDeviceLister.runSimctl` and `Devicectl.run`.
-        let bufferLock = NSLock()
-        var outBuffer = Data()
-        var errBuffer = Data()
-        stdout.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            bufferLock.lock(); outBuffer.append(chunk); bufferLock.unlock()
-        }
-        stderr.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            bufferLock.lock(); errBuffer.append(chunk); bufferLock.unlock()
-        }
+        let collectedOut = StreamCollector(pipe: stdout)
+        let collectedErr = StreamCollector(pipe: stderr)
 
         do {
             try process.run()
@@ -95,14 +81,7 @@ public enum DevicectlQuery {
         }
         process.waitUntilExit()
 
-        stdout.fileHandleForReading.readabilityHandler = nil
-        stderr.fileHandleForReading.readabilityHandler = nil
-        bufferLock.lock()
-        outBuffer.append(stdout.fileHandleForReading.readDataToEndOfFile())
-        errBuffer.append(stderr.fileHandleForReading.readDataToEndOfFile())
-        bufferLock.unlock()
-
-        return DevicectlQueryOutput(terminationStatus: process.terminationStatus, stdout: outBuffer, stderr: errBuffer)
+        return DevicectlQueryOutput(terminationStatus: process.terminationStatus, stdout: collectedOut.finish(), stderr: collectedErr.finish())
     }
 
     static func number(_ value: Any?) -> Double? {

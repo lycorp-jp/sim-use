@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-@testable import SimUse
 import Foundation
+@testable import SimUseCore
 import Testing
 
-// The viewer's subprocess output collector (review S6-002). A reader
+// The subprocess output collector (review S6-002). A reader
 // callback that has taken the child's last bytes off the pipe must append
 // them before `finish()` returns, and `finish()` must not wait for a
 // writer that never closes (an inherited grandchild).
