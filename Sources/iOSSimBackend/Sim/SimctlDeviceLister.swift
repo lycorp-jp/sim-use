@@ -39,10 +39,12 @@ public enum SimctlDeviceLister {
 
         // Drain both pipes while the child runs: `simctl list devices -j` can
         // outgrow the pipe buffer.
-        let stdout = PipeDrain()
-        let stderr = PipeDrain()
-        process.standardOutput = stdout.pipe
-        process.standardError = stderr.pipe
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        let collectedOut = StreamCollector(pipe: stdout)
+        let collectedErr = StreamCollector(pipe: stderr)
 
         do {
             try process.run()
@@ -51,8 +53,8 @@ public enum SimctlDeviceLister {
         }
         process.waitUntilExit()
 
-        let outBuffer = stdout.finish()
-        let errBuffer = stderr.finish()
+        let outBuffer = collectedOut.finish()
+        let errBuffer = collectedErr.finish()
 
         guard process.terminationStatus == 0 else {
             let err = String(data: errBuffer, encoding: .utf8) ?? ""

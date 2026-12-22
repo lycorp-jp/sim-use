@@ -66,10 +66,12 @@ public enum DevicectlQuery {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
 
-        let stdout = PipeDrain()
-        let stderr = PipeDrain()
-        process.standardOutput = stdout.pipe
-        process.standardError = stderr.pipe
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        let collectedOut = StreamCollector(pipe: stdout)
+        let collectedErr = StreamCollector(pipe: stderr)
 
         do {
             try process.run()
@@ -79,7 +81,7 @@ public enum DevicectlQuery {
         }
         process.waitUntilExit()
 
-        return DevicectlQueryOutput(terminationStatus: process.terminationStatus, stdout: stdout.finish(), stderr: stderr.finish())
+        return DevicectlQueryOutput(terminationStatus: process.terminationStatus, stdout: collectedOut.finish(), stderr: collectedErr.finish())
     }
 
     static func number(_ value: Any?) -> Double? {

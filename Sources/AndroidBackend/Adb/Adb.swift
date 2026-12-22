@@ -185,10 +185,12 @@ public struct Adb: Sendable {
 
         // Drain stdout/stderr while the child runs, so that a full pipe
         // cannot keep it from exiting.
-        let stdoutDrain = PipeDrain()
-        let stderrDrain = PipeDrain()
-        process.standardOutput = stdoutDrain.pipe
-        process.standardError = stderrDrain.pipe
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+        let collectedOut = StreamCollector(pipe: stdoutPipe)
+        let collectedErr = StreamCollector(pipe: stderrPipe)
 
         // Wake the calling thread the moment the child exits, instead
         // of polling `process.isRunning` on a 20 ms heartbeat. Foundation
@@ -228,8 +230,8 @@ public struct Adb: Sendable {
             // throwing immediately would leak the pipes (the GC reaping
             // the dispatch sources can take seconds under load).
             _ = exitSemaphore.wait(timeout: .now() + 0.5)
-            stdoutDrain.cancel()
-            stderrDrain.cancel()
+            collectedOut.finish()
+            collectedErr.finish()
             throw BridgeError.adbFailure(
                 command: args.joined(separator: " "),
                 exitCode: -1,
@@ -237,8 +239,8 @@ public struct Adb: Sendable {
             )
         }
 
-        let stdout = String(data: stdoutDrain.finish(), encoding: .utf8) ?? ""
-        let stderr = String(data: stderrDrain.finish(), encoding: .utf8) ?? ""
+        let stdout = String(data: collectedOut.finish(), encoding: .utf8) ?? ""
+        let stderr = String(data: collectedErr.finish(), encoding: .utf8) ?? ""
 
         if process.terminationStatus != 0 {
             throw BridgeError.adbFailure(
