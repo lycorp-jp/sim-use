@@ -39,7 +39,7 @@ enum PasteEditMenu {
         case absent
         case typed
         case modal(ModalMenu)
-        case callout([AccessibilityElement])
+        case callout(AccessibilityElement)
         case ambiguous
     }
 
@@ -188,7 +188,7 @@ enum PasteEditMenu {
         } else {
             switch presentation(in: roots, web: web) {
             case .modal(let menu): candidates = items(in: menu.groups)
-            case .callout(let groups): candidates = items(in: groups)
+            case .callout(let group): candidates = items(in: [group])
             case .absent, .typed, .ambiguous: candidates = []
             }
         }
@@ -213,8 +213,8 @@ enum PasteEditMenu {
         return items(in: roots).filter { !actions.contains($0) }
     }
 
-    static func validatePresentation(in roots: [AccessibilityElement]) throws {
-        if case .ambiguous = presentation(in: roots) {
+    static func validatePresentation(in roots: [AccessibilityElement], web: Bool = false) throws {
+        if case .ambiguous = presentation(in: roots, web: web) {
             throw CLIError(errorDescription: "Cannot identify a unique native edit menu. No paste action was sent. Close the menu, focus the field and open its native edit menu before retrying.")
         }
     }
@@ -256,8 +256,8 @@ enum PasteEditMenu {
 
     /// Points just below and above an open callout, where its field is.
     static func pointsBesideCallout(in roots: [AccessibilityElement]) -> [CGPoint] {
-        guard case .callout(let groups) = presentation(in: roots, web: true) else { return [] }
-        let bar = items(in: groups).reduce(CGRect.null) { $0.union($1.frame) }
+        guard case .callout(let group) = presentation(in: roots, web: true) else { return [] }
+        let bar = items(in: [group]).reduce(CGRect.null) { $0.union($1.frame) }
         return [bar.maxY + 22, bar.minY - 22].flatMap { y in
             [0.5, 0.15, 0.85].map { CGPoint(x: bar.minX + bar.width * $0, y: y) }
         }
@@ -269,6 +269,17 @@ enum PasteEditMenu {
         let fields = editingTargets(in: roots).filter { $0.traits?.contains("WebContent") == true }
         guard fields.count == 1, let frame = fields.first?.frame, frame.width > 0, frame.height > 0 else { return nil }
         return CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+    }
+
+    /// Where to touch the focused web field. When a press on an explicit
+    /// target leaves the focus in a field somewhere else, that field can be
+    /// the wrong one, so it must not get another touch.
+    static func touchPoint(in field: CGRect, pressed: CGPoint?) throws -> CGPoint {
+        guard let pressed else { return CGPoint(x: field.midX, y: field.midY) }
+        guard field.contains(pressed) else {
+            throw CLIError(errorDescription: "After the press, the focused web field is not at the target point. The press missed the field, or the keyboard moved the page. No paste action was sent. Run `ui` again and retry with the current position.")
+        }
+        return pressed
     }
 
     static func hasEditingTarget(in roots: [AccessibilityElement]) -> Bool {
@@ -329,7 +340,8 @@ enum PasteEditMenu {
         }
         guard !candidates.isEmpty else {
             let callouts = web ? calloutGroups(in: flat) : []
-            return callouts.isEmpty ? .absent : .callout(callouts)
+            // Two callouts can belong to different fields.
+            return callouts.isEmpty ? .absent : callouts.count == 1 ? .callout(callouts[0]) : .ambiguous
         }
         guard candidates.count == 1, let menu = candidates.first,
               menu.verifiedBackdrop, !menu.exposesEditor, menu.groups.count == 1,

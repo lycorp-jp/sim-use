@@ -37,6 +37,8 @@ iPhone 17 Pro simulator, iOS 26.5, in a `WKWebView` and in Safari:
 | Wait for the menu after each touch, for `--menu-timeout` | Another touch closes a menu that is late. |
 | Recognize the callout only after the focused field is confirmed to be a web field | A long press opens the same callout in a native field. The native path must not change: it does not use, wait for or dismiss a callout. |
 | If the full tree has no focused web field, query a few points below and above an open callout | Otherwise `--via-menu`, and `--replace` with an open menu, take a web field for a native one and fail. |
+| After a press on an explicit target, stop if the focused web field is not at that point | The press can miss and leave the focus in another field, which `--replace` would overwrite. The keyboard can also move the page, and the two cases look the same. The error asks for a new reading. |
+| Two callouts at the same time are ambiguous and give no action | Select All and Paste could come from the menus of different fields. |
 | Do not dismiss a callout before the preparation of `--replace` or `--via-menu` | It does not cover the app, and Escape does not close it. The next touch replaces it. |
 | No Cmd+V when a hardware keyboard is connected | A second delivery path that works in one keyboard mode only. |
 
@@ -46,3 +48,5 @@ iPhone 17 Pro simulator, iOS 26.5, in a `WKWebView` and in Safari:
   caret.
 - In a web field, an existing callout is used as it is, also with text, because no
   touch is necessary then.
+- `--via-menu` on a web field that the keyboard then moves is an error. A retry
+  at the new position works, because the keyboard is already open.

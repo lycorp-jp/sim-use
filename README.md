@@ -294,7 +294,7 @@ printf '%s' "$CONTENT" | sim-use paste --stdin --device $UDID
 sim-use paste --file body.txt --device $UDID
 ```
 
-Focus the field first for default paste. To choose a field explicitly, use `--via-menu`: it long-presses an id or coordinates before invoking the edit menu. Both forms support `--replace`; neither changes keyboard or clipboard-sync preferences. In a web page, the edit menu opens only with a touch, which moves the caret. So default paste works in an empty web field, and a web field with text needs `--replace` or `--via-menu`.
+Focus the field first for default paste. To choose a field explicitly, use `--via-menu`: it long-presses an id or coordinates before invoking the edit menu. Both forms support `--replace`; neither changes keyboard or clipboard-sync preferences. In a web page, the edit menu opens only with a touch, which moves the caret. So default paste works in an empty web field, and a web field with text needs `--replace` or `--via-menu`, unless its edit menu is already open.
 
 ```bash
 sim-use paste 'ABC 日本語' --via-menu --target-id chatTextField --device $UDID

@@ -288,6 +288,32 @@ struct PasteEditMenuTests {
         #expect(try PasteEditMenu.pointsBesideCallout(in: callout(traits: "\"StaticText\"")).isEmpty)
     }
 
+    @Test("A press outside the focused web field never leads to a touch on that field")
+    func pressOutsideFocusedField() throws {
+        let fieldA = try #require(PasteEditMenu.focusedWebField(in: callout()))
+        #expect(throws: (any Error).self) {
+            try PasteEditMenu.touchPoint(in: fieldA, pressed: CGPoint(x: fieldA.midX, y: fieldA.maxY + 40))
+        }
+        let inside = CGPoint(x: fieldA.minX + 5, y: fieldA.midY)
+        #expect(try PasteEditMenu.touchPoint(in: fieldA, pressed: inside) == inside)
+        #expect(try PasteEditMenu.touchPoint(in: fieldA, pressed: nil) == CGPoint(x: fieldA.midX, y: fieldA.midY))
+    }
+
+    @Test("Actions of two callouts are never combined")
+    func ambiguousCallouts() throws {
+        func group(_ label: String, y: Int) -> String {
+            """
+            {"type":"Group","children":[{"type":"StaticText","AXLabel":"\(label)","traits":["MenuItem"],"frame":{"x":65,"y":\(y),"width":96,"height":44}}]}
+            """
+        }
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[\(group("Select All", y: 200)),\(group("Paste", y: 386))]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).isEmpty)
+        #expect(PasteEditMenu.pointsBesideCallout(in: roots).isEmpty)
+        #expect(throws: (any Error).self) { try PasteEditMenu.validatePresentation(in: roots, web: true) }
+    }
+
     @Test("Only one focused field of a web page is a web field")
     func focusedWebField() throws {
         let web = try callout()

@@ -33,7 +33,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
 
         A field of a web page ignores that key, so sim-use touches the field.
         The touch moves the caret: a web field that has text is refused,
-        unless you use --replace or --via-menu.
+        unless you use --replace or --via-menu, or its menu is already open.
 
         --via-menu instead long-presses --target-id or --target-x/--target-y.
         Use it to focus a target explicitly or for a custom control that does
@@ -232,6 +232,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
             webField = try await focusedWebField(lightweight: current, pressed: target?.0, logger: logger)
         }
         if let webField {
+            if target == nil { try PasteEditMenu.validatePresentation(in: before, web: true) }
             baseline = PasteEditMenu.baseline(in: before, web: true)
             emptyTargetConfirmed = webField.isEmpty
             let menuIsOpen = target == nil && !replace
@@ -345,15 +346,10 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         }
         guard let frame = PasteEditMenu.focusedWebField(in: field) else { return nil }
         let calibration = await OrientationCalibrator.calibrate(udid: device.resolved, roots: roots, logger: logger)
-        var point = calibration.hidPoint(x: frame.midX, y: frame.midY)
-        // The keyboard can move the page after the press on an explicit target.
         let corners = [calibration.hidPoint(x: frame.minX, y: frame.minY), calibration.hidPoint(x: frame.maxX, y: frame.maxY)]
-        if let pressed,
-           (min(corners[0].x, corners[1].x)...max(corners[0].x, corners[1].x)).contains(pressed.x),
-           (min(corners[0].y, corners[1].y)...max(corners[0].y, corners[1].y)).contains(pressed.y) {
-            point = pressed
-        }
-        return WebField(point: point, isEmpty: PasteEditMenu.emptyEditingTargetConfirmed(in: field))
+        let area = CGRect(x: corners[0].x, y: corners[0].y, width: corners[1].x - corners[0].x, height: corners[1].y - corners[0].y).standardized
+        let point = try PasteEditMenu.touchPoint(in: area, pressed: pressed.map { CGPoint(x: $0.x, y: $0.y) })
+        return WebField(point: (point.x, point.y), isEmpty: PasteEditMenu.emptyEditingTargetConfirmed(in: field))
     }
 
     /// A touch opens the edit menu of a web field when the caret does not
