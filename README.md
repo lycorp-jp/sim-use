@@ -318,6 +318,30 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 
 `sim-use ios batch` supports the same default, `--replace`, `--file` and targeted `--via-menu` behavior. A paste step cannot use `--stdin`, which belongs to the batch input.
 
+### What an action prints
+
+`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s), compare it with your last `ui` and print only the differences:
+
+```
+✓ Tap at (201.0, 407.0) completed successfully
+sent, changed: +3 -13 ~1 compared with your last read, settled after 1.84s
+~ @6  Button  "General"  moved (16,381 370x52) -> (16,62 44x44), id com.apple.settings.general -> BackButton
++ @7  Heading  "Screen Capture"  (167,74 68x21)
+- was @7  Button  "Apple Account"
+```
+
+`+` is a new element, `-` one that is gone, `~` one that changed. The `@N` in these lines are new numbers and can be used at once, unless the output says to run `ui` first. The first line names the outcome:
+
+| First line | Meaning |
+| --- | --- |
+| `sent, changed` | The screen came to rest and differs from your last read. |
+| `sent, no change` | The screen came to rest and equals your last read. This does not prove that the action did nothing: wait for the result you expect with `wait`. |
+| `sent, settled … no earlier read` | The screen came to rest; there was no `ui` to compare it with. |
+| `sent, not settled` | The screen was still changing after 3 s. |
+| `sent, result unknown` | The action was sent and reading the screen failed. Read the screen before you send the action again. |
+
+The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
+
 ### Waiting
 
 `wait` reads the screen until a condition holds and sends nothing to the device. Use it instead of `sleep` when the result of an action arrives late.
