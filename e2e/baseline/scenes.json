@@ -109,14 +109,14 @@
     "id": "ios-menu",
     "platform": "ios",
     "screen": "baseline-menu",
-    "pause": 2,
+    "reopen": true,
     "known": {}
   },
   {
     "id": "ios-alert",
     "platform": "ios",
     "screen": "baseline-alert",
-    "pause": 2,
+    "reopen": true,
     "known": {}
   },
   {

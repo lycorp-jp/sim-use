@@ -180,12 +180,12 @@ final class OverlaySceneController: BaselineSceneController, UIPopoverPresentati
 
     // MARK: Menu and alert
 
-    // UIKit draws these two, and a tap on one of their items closes them. The
-    // scene opens them again after each tap.
+    // UIKit draws these two, and a tap closes them. `reopen` in scenes.json
+    // gives each tap a new scene.
 
     private func openMenu() {
         anchor.menu = UIMenu(children: Self.choices.map { name in
-            UIAction(title: name) { [weak self] _ in self?.choose(name) }
+            UIAction(title: name) { [weak self] _ in self?.recordTouch("item-\(name.lowercased())") }
         })
         anchor.showsMenuAsPrimaryAction = true
         anchor.performPrimaryAction()
@@ -195,14 +195,11 @@ final class OverlaySceneController: BaselineSceneController, UIPopoverPresentati
     private func openAlert() {
         let alert = UIAlertController(title: "Remove the item?", message: "This cannot be undone.", preferredStyle: .alert)
         for name in Self.choices {
-            alert.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in self?.choose(name) })
+            alert.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in
+                self?.recordTouch("item-\(name.lowercased())")
+            })
         }
         present(alert, animated: false) { [weak self] in self?.registerSystemItems(Self.choices) }
-    }
-
-    private func choose(_ name: String) {
-        recordTouch("item-\(name.lowercased())")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.open() }
     }
 
     /// Registers the items when they are on the screen. The rows are private
@@ -218,7 +215,6 @@ final class OverlaySceneController: BaselineSceneController, UIPopoverPresentati
             }
             return
         }
-        removeRegistrations(tagged: "system")
         for label in labels {
             let name = label.text ?? ""
             var row: UIView = label

@@ -59,4 +59,4 @@ The work has these parts. The first one fixes the contract, and the others are i
 ## Amendments
 
 - 2026-12-23: The iOS native scenes have one state each: another scroll position or overlay is another scene. Orientation and simulator types are fields in `scenes.json`, so one run covers what the device can show.
-- 2026-12-23: An element that the view around it cuts off is `absent`. UIKit leaves the rows below an iPad form sheet in the accessibility tree with their full frame, so a tool that lists them offers a tap that reaches nothing.
+- 2026-12-23: An element that the view around it cuts off completely is `absent`, and one that shows only an edge is `optional`. UIKit leaves the rows below an iPad form sheet in the accessibility tree with their full frame, so a tool that lists them offers a tap that reaches nothing.

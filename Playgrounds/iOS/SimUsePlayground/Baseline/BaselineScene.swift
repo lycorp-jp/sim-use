@@ -161,12 +161,6 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
             tappable: tappable, tags: tags))
     }
 
-    /// Forgets the elements with `tag`, for a part of the scene that UIKit
-    /// builds again each time it appears.
-    func removeRegistrations(tagged tag: String) {
-        registrations.removeAll { $0.tags.contains(tag) }
-    }
-
     func recordTouch(_ id: String) { recorder.record(id: id) }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -193,12 +187,16 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
                 let space = item.view.window?.screen.coordinateSpace ?? space
                 let frame = item.view.convert(item.rect(), to: space)
                 let isOffscreen = !area.contains(CGPoint(x: frame.midX, y: frame.midY))
-                let isClipped = !isOffscreen && item.view.isClipped(item.rect())
+                let shown = item.view.shownPart(of: item.rect())
+                let isCut = !isOffscreen && shown != item.rect()
+                let isCenterShown = shown.contains(CGPoint(x: item.rect().midX, y: item.rect().midY))
                 return BaselineRecorder.Element(
                     id: item.id, name: item.name, role: item.role, frame: frame.values,
-                    visible: item.visible.map { $0.convert($0.bounds, to: space).values },
-                    expect: isClipped ? .absent : item.expect, tappable: item.tappable,
-                    tags: item.tags + (isOffscreen ? ["offscreen"] : []) + (isClipped ? ["clipped"] : []))
+                    visible: item.visible.map { $0.convert($0.bounds, to: space).values }
+                        ?? (isCut && !shown.isEmpty ? item.view.convert(shown, to: space).values : nil),
+                    expect: !isCut || isCenterShown ? item.expect : shown.isEmpty ? .absent : .optional,
+                    tappable: item.tappable,
+                    tags: item.tags + (isOffscreen ? ["offscreen"] : []) + (isCut ? ["cut"] : []))
             })
     }
 
@@ -269,15 +267,14 @@ class BaselineScrollSceneController: BaselineSceneController {
 }
 
 private extension UIView {
-    /// Whether a view around this one hides the middle of `rect`, as a sheet
-    /// that is smaller than the screen does with the rest of its list. The
-    /// part of a scroll view that is behind a bar is hidden too.
-    func isClipped(_ rect: CGRect) -> Bool {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        return sequence(first: self, next: \.superview).dropFirst().contains { parent in
-            guard parent.clipsToBounds else { return false }
+    /// The part of `rect` that the views around this one do not cut off, as a
+    /// sheet that is smaller than the screen does with the rest of its list.
+    /// The part of a scroll view that is behind a bar is cut off too.
+    func shownPart(of rect: CGRect) -> CGRect {
+        sequence(first: self, next: \.superview).dropFirst().filter(\.clipsToBounds).reduce(rect) { part, parent in
             let inset = (parent as? UIScrollView)?.adjustedContentInset ?? .zero
-            return !parent.bounds.inset(by: inset).contains(convert(center, to: parent))
+            let shown = part.intersection(convert(parent.bounds.inset(by: inset), from: parent))
+            return shown.isNull ? .zero : shown
         }
     }
 }

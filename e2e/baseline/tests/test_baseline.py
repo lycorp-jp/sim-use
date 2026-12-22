@@ -16,10 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
-from baseline.contract import Frame, ReadElement, Truth, TruthElement  # noqa: E402
+from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
 from baseline.rotate import RotationError, rotate  # noqa: E402
 from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
+import run  # noqa: E402
+
+#: No touch of these tests arrives late.
+run.TAP_ARRIVAL = 0.02
 
 AREA = Frame(0, 0, 400, 800)
 
@@ -205,6 +209,48 @@ class SceneTests(unittest.TestCase):
     def test_the_ids_in_scenes_json_are_unique(self):
         ids = [scene["id"] for scene in load_scenes()]
         self.assertEqual(len(set(ids)), len(ids))
+
+
+class MenuDevice:
+    """Three items that any touch closes."""
+
+    def turn(self, _: str) -> None:
+        pass
+
+    def open(self, _: str) -> Truth:
+        self.is_open, self.log = True, []
+        return truth(*(icon(id, 10 + 20 * n, tappable=True) for n, id in enumerate("abc")))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+    def touch(self, id: str | None) -> None:
+        self.log.append({"id": id, "time": 0} if self.is_open and id else {"time": 0})
+        self.is_open = False
+
+
+class ReopenTests(unittest.TestCase):
+    def score(self, **scene) -> dict[str, list[str]]:
+        """A tool that misses the first item and hits the others."""
+        device = MenuDevice()
+
+        class Tool(Adapter):
+            def read(self):
+                return [ReadElement(id.upper(), Frame(10 + 20 * n, 10, 12, 12), id=id)
+                        for n, id in enumerate("abc") if device.is_open]
+
+            def tap(self, element):
+                device.touch(None if element.id == "a" else element.id)
+                return TapResult(ok=True)
+
+        result = run.run_scene({"id": "s", "screen": "s", **scene}, device, Tool("", {}), reads=1, cold_reads=1)
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_a_missed_tap_does_not_change_the_next_result(self):
+        self.assertEqual(self.score(reopen=True), {"a": ["false-tap"], "b": [], "c": []})
+
+    def test_without_reopen_the_first_touch_closes_the_menu_for_the_others(self):
+        self.assertEqual(self.score(), {"a": ["false-tap"], "b": ["false-tap"], "c": ["false-tap"]})
 
 
 class RotateTests(unittest.TestCase):

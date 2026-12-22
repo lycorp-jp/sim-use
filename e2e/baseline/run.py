@@ -66,6 +66,17 @@ def tap(device, tool: Adapter, read, target: str, samples: list[float], arrivals
     return {"reported": result.ok, "hit": hit, "received": received, "message": "" if hit else result.message}
 
 
+def tap_found(device, tool: Adapter, found: dict, target: str, timing: dict[str, list[float]]) -> dict:
+    if (read := found.get(target)) is None:
+        return {"reported": False, "hit": False, "received": [], "message": "not in this reading"}
+    return tap(device, tool, read, target, timing["tap"], timing["tap_arrival"])
+
+
+def fresh_reading(scene: dict, device, tool: Adapter) -> dict:
+    """Opens the scene again. Returns what the tool reads now for each element."""
+    return {m.truth.id: m.read for m in match(device.open(scene["screen"]), tool.read())[0]}
+
+
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
     device.turn(scene.get("orientation", "portrait"))
     truth = device.open(scene["screen"])
@@ -84,8 +95,8 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
     elements = [element_result(item) for item in matches]
     for item, element in zip(matches, elements):
         if item.truth.tappable and item.read is not None and item.truth.expect == "listed":
-            element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
-            time.sleep(scene.get("pause", 0))
+            found = fresh_reading(scene, device, tool) if scene.get("reopen") else {item.truth.id: item.read}
+            element["tap"] = tap_found(device, tool, found, item.truth.id, timing)
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
     return {"id": scene["id"], "orientation": scene.get("orientation", "portrait"), "screen": list(truth.screen),
