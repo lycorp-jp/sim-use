@@ -5,16 +5,19 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Frame, ReadElement, Truth, TruthElement  # noqa: E402
+from baseline.rotate import RotationError, rotate  # noqa: E402
 from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
 
 AREA = Frame(0, 0, 400, 800)
@@ -170,6 +173,56 @@ class FileTests(unittest.TestCase):
         self.assertEqual(len({scene["id"] for scene in scenes}), len(scenes))
         for known in (entry for scene in scenes for entry in scene["known"].values()):
             self.assertTrue(known["problems"] and known["why"])
+
+
+class RotateTests(unittest.TestCase):
+    """`rotate` believes the app, not the command."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.container = Path(directory.name)
+        (self.container / "Documents/baseline").mkdir(parents=True)
+        self.replace("ANIMATION", 0)
+        self.replace("_container", return_value=self.container)
+
+    def replace(self, name: str, *new, **mock):
+        patcher = patch(f"baseline.rotate.{name}", *new, **mock)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def app_reports(self, orientation: str) -> None:
+        (self.container / "Documents/baseline/interface.json").write_text(json.dumps({"orientation": orientation}))
+
+    def run_command(self, exit_code: int = 0, then: str | None = None):
+        def command(*_, **__):
+            if then:
+                self.app_reports(then)
+            return subprocess.CompletedProcess([], exit_code, "", "no such device")
+        return self.replace("subprocess.run", side_effect=command)
+
+    def test_it_returns_when_the_app_has_turned(self):
+        self.app_reports("portrait")
+        command = self.run_command(then="landscape-left")
+        rotate("U", "landscape-left", bundle_id="b", timeout=0)
+        self.assertEqual(command.call_count, 1)
+
+    def test_a_success_without_a_turn_is_an_error(self):
+        self.app_reports("portrait")
+        self.run_command()
+        with self.assertRaisesRegex(RotationError, "the app is in portrait"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_a_failed_command_is_an_error(self):
+        self.run_command(exit_code=1)
+        with self.assertRaisesRegex(RotationError, "no such device"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_the_right_orientation_needs_no_command(self):
+        self.app_reports("landscape-left")
+        command = self.run_command()
+        rotate("U", "landscape-left", bundle_id="b")
+        self.assertEqual(command.call_count, 0)
 
 
 if __name__ == "__main__":

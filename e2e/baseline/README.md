@@ -65,6 +65,8 @@ The runner deletes the files of the last run, starts the app on the screen and w
 
 A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs.
 
+`baseline/rotate.py` turns a simulator and waits until the app reports the new orientation. Other tests can use it without a scene.
+
 ## Score another tool
 
 Write a Python file with a class `Tool` and pass it with `--tool`:
