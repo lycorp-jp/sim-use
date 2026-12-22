@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
 from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.web import place  # noqa: E402
 from run import run_scene  # noqa: E402
 
 AREA = Frame(0, 0, 400, 800)
@@ -107,6 +108,12 @@ class ProblemTests(unittest.TestCase):
             self.assertEqual(problems(element), [code])
         element["tap"] = {"reported": True, "hit": False, "received": [None, "b"]}
         self.assertEqual(problems(element), ["wrong-target"])
+
+    def test_input(self):
+        element = self.result()
+        for reported, value, code in ((True, "é", []), (True, "e", ["wrong-text"]), (False, "", ["input-failed"])):
+            element["input"] = {"reported": reported, "value": value, "expected": "é"}
+            self.assertEqual(problems(element), code)
 
     def test_a_known_problem_covers_only_its_codes(self):
         known = {"problems": ["missing"], "why": "#1"}
@@ -206,6 +213,17 @@ class ReorderTests(unittest.TestCase):
             self.assertEqual(self.score(how, by_place=False), {"a": [], "b": [], "swap": []})
         self.assertEqual(self.score("tap:swap", by_place=True),
                          {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
+
+
+class WebTests(unittest.TestCase):
+    def test_the_marker_places_the_page_on_the_screen(self):
+        element = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": [],
+                   "input": None, "frame": [10, 20, 30, 40]}
+        page = {"marker": 24, "area": [0, 0, 300, 400], "elements": [element]}
+        in_points = place(page, (0, 186, 72), (1206, 2622), "pt")
+        self.assertEqual((in_points.screen, in_points.elements[0].frame), ((402, 874), Frame(10, 82, 30, 40)))
+        in_pixels = place(page, (0, 186, 72), (1206, 2622), "px")
+        self.assertEqual((in_pixels.screen, in_pixels.elements[0].frame), ((1206, 2622), Frame(30, 246, 90, 120)))
 
 
 class FileTests(unittest.TestCase):

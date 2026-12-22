@@ -28,6 +28,7 @@ from baseline.contract import SCHEMA, Adapter  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
 from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
+from baseline.web import WebPage  # noqa: E402
 
 #: How long a touch can take to arrive after the tool returned.
 TAP_ARRIVAL = 1.5
@@ -52,11 +53,14 @@ def timed(call, samples: list[float]):
 
 
 def tap(device, tool: Adapter, read, target: str, samples: list[float], arrivals: list[float]) -> dict:
-    seen = len(device.events())
+    def touches() -> list[dict]:
+        return [event for event in device.events() if "value" not in event]
+
+    seen = len(touches())
     started = time.time()
     result = timed(lambda: tool.tap(read), samples)
     deadline = time.monotonic() + TAP_ARRIVAL
-    while not (events := device.events()[seen:]) and time.monotonic() < deadline:
+    while not (events := touches()[seen:]) and time.monotonic() < deadline:
         time.sleep(0.02)
     received = [event.get("id") for event in events]
     hit = received == [target]
@@ -81,18 +85,37 @@ def change(how: str, device, tool: Adapter, pending: list, timing: dict[str, lis
     return pending
 
 
+def fill(device, tool: Adapter, truth, element: dict, text: str, samples: list[float]) -> dict:
+    """Enters `text`, and compares it with the value that the field has then."""
+    def value() -> str:
+        return next((e["value"] for e in reversed(device.events()) if e.get("id") == element["id"] and "value" in e), "")
+
+    # The keyboard can move the page, so the place of the first reading is old.
+    found = next((m.read for m in match(truth, tool.read())[0] if m.truth.id == element["id"]), None)
+    if found is None:
+        return {"reported": False, "expected": text, "value": value(), "message": "not found again"}
+    result = timed(lambda: tool.fill(found, text), samples)
+    deadline = time.monotonic() + TAP_ARRIVAL
+    while value() != text and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return {"reported": result.ok, "expected": text, "value": value(), "message": result.message}
+
+
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
     truth = device.open(scene["screen"])
-    timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": []}
+    timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []}
     for _ in range(cold_reads):
         tool.reset()
         timed(tool.read, timing["read_cold"])
     reading = tool.read()
-    first = {(e.id, e.name, e.frame) for e in reading}
+    # The clock in the status bar changes too; only the scene counts.
+    def content(elements) -> set:
+        return {(e.id, e.name, e.frame) for e in elements if truth.area.contains(e.frame.center)}
+    first = content(reading)
     unstable = 0
     for _ in range(reads):
         reading = timed(tool.read, timing["read_warm"])
-        unstable += {(e.id, e.name, e.frame) for e in reading} != first
+        unstable += content(reading) != first
 
     matches, extras = match(truth, reading)
     elements = [element_result(item) for item in matches]
@@ -102,6 +125,9 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
         pending = change(how, device, tool, pending, timing)
     for item, element in pending:
         element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
+    for item, element in zip(matches, elements):
+        if item.truth.input is not None and item.read is not None:
+            element["input"] = fill(device, tool, truth, element, item.truth.input, timing["fill"])
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
     return {"id": scene["id"], "screen": list(truth.screen), "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
@@ -115,7 +141,7 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
     print(f"\n{scene['id']}")
     print(f"  found {s['found']}/{s['expected']}, placed {s['placed']}, named {s['named']}; "
           f"taps {s['tap_hits']}/{s['tappable']}, false taps {s['false_taps']}, "
-          f"wrong targets {s['wrong_targets']}")
+          f"wrong targets {s['wrong_targets']}" + (f"; inputs {s['input_hits']}/{s['inputs']}" if s["inputs"] else ""))
     print(f"  extras {s['extras']}, duplicates {s['duplicates']}, unwanted {s['unwanted']}, "
           f"largest frame error {s['frame_error_max']}, unstable reads {scene['unstable_reads']}")
     for name, ms in s["ms"].items():
@@ -156,10 +182,17 @@ def command_run(args: argparse.Namespace) -> int:
         "device": device.describe(), "host": host(), "load_average": round(os.getloadavg()[0], 1), "scenes": [],
     }
     print(f"{tool.name} {result['tool']['version']} on {result['device']}, load {result['load_average']}")
+    if not result["device"]["language"].startswith("en"):
+        print("note: the device is not in English; its input method can change the text that a tool types")
     clean = True
     try:
         for scene in scenes:
-            outcome = run_scene(scene, device, tool, args.reads, args.cold_reads)
+            source = WebPage(device) if scene.get("web") else device
+            try:
+                outcome = run_scene(scene, source, tool, args.reads, args.cold_reads)
+            finally:
+                if source is not device:
+                    source.close()
             result["scenes"].append(outcome)
             clean = report(outcome, scene["known"] if args.tool is None else {}) and clean
     finally:

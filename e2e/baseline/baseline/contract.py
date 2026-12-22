@@ -54,6 +54,8 @@ class TruthElement:
     #: The drawn part, when it is smaller than `frame` (an icon in a button
     #: with a larger touch area). A tool can report either one.
     visible: Frame | None = None
+    #: The text to enter, for a field that the runner fills in.
+    input: str | None = None
 
     def overlap(self, frame: Frame) -> float:
         return max(own.overlap(frame) for own in self._frames)
@@ -78,14 +80,17 @@ class Truth:
 
     @classmethod
     def load(cls, path: Path) -> "Truth":
-        data = json.loads(path.read_text())
+        return cls.parse(json.loads(path.read_text()), str(path))
+
+    @classmethod
+    def parse(cls, data: dict, path: str) -> "Truth":
         if data.get("schema") != SCHEMA:
             raise ValueError(f"{path}: schema {data.get('schema')}, expected {SCHEMA}")
         elements = tuple(
             TruthElement(
                 id=item["id"], name=item["name"], role=item["role"], frame=Frame(*item["frame"]),
                 expect=item["expect"], tappable=item["tappable"], tags=tuple(item["tags"]),
-                visible=Frame(*item["visible"]) if item.get("visible") else None)
+                visible=Frame(*item["visible"]) if item.get("visible") else None, input=item.get("input"))
             for item in data["elements"])
         ids = [element.id for element in elements]
         if len(set(ids)) != len(ids):
@@ -113,7 +118,7 @@ class ReadElement:
 
 @dataclass(frozen=True)
 class TapResult:
-    """What the tool says about its tap. The scene knows if it arrived."""
+    """What the tool says about its action. The scene knows if it arrived."""
 
     ok: bool
     message: str = ""
@@ -143,6 +148,10 @@ class Adapter:
     def tap(self, element: ReadElement) -> TapResult:
         """Taps an element of the last `read`, the way the tool recommends."""
         raise NotImplementedError
+
+    def fill(self, element: ReadElement, text: str) -> TapResult:
+        """Enters a text in an empty field, the way the tool recommends."""
+        return TapResult(ok=False, message="the tool cannot enter text")
 
     def close(self) -> None:
         """Called once after the last scene."""

@@ -47,5 +47,12 @@ class SimUse(Adapter):
         done = self._run("tap", target, "--device", self.device)
         return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip())
 
+    def fill(self, element: ReadElement, text: str) -> TapResult:
+        if not (tap := self.tap(element)).ok:
+            return tap
+        # `type` presses the keys of a US keyboard; the skill says to paste the rest.
+        done = self._run("type" if text.isascii() else "paste", text, "--device", self.device)
+        return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip())
+
     def close(self) -> None:
         self.reset()
