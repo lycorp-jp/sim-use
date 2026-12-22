@@ -195,7 +195,8 @@ public final class AndroidDeviceController {
         // When the package change interrupts the bind, AMS can also list the
         // service as bound although the service was never told. It stays like
         // that until the service is removed and registered again, so do that
-        // once.
+        // once. Leave the setting alone when it lists other services, or when
+        // no time is left to register again.
         let component = "\(options.packageName)/\(options.serviceClass)"
         let deadline = Date().addingTimeInterval(registrationTimeout)
         let connected: (ping: PingResult, remotePort: Int)
@@ -217,13 +218,15 @@ public final class AndroidDeviceController {
                       Date() < deadline
                 else { throw error }
                 if settings.isRegistered(component) {
-                    guard !restarted else { throw error }
+                    guard !restarted,
+                          settings.services == component,
+                          deadline.timeIntervalSinceNow > Self.accessibilityRemovalDelay
+                    else { throw error }
                     restarted = true
                     _ = try adb.shell(serial: serial, args: [
                         "settings", "delete", "secure", "enabled_accessibility_services",
                     ])
-                    // AMS reads the setting asynchronously. Let it see the removal.
-                    Thread.sleep(forTimeInterval: 0.5)
+                    Thread.sleep(forTimeInterval: Self.accessibilityRemovalDelay)
                 }
             }
         }
@@ -245,6 +248,10 @@ public final class AndroidDeviceController {
     /// Restricted Settings) surfaces an actionable error instead of
     /// hanging the user.
     static let accessibilityRegistrationTimeout: TimeInterval = 10
+
+    /// AMS reads the setting asynchronously. This gives it time to see that
+    /// the service is gone before `initialize` registers it again.
+    private static let accessibilityRemovalDelay: TimeInterval = 0.5
 
     private struct AccessibilitySettings {
         let services: String

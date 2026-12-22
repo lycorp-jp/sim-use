@@ -36,7 +36,8 @@ waits again.
   keeps its own three-second limit, so the longest wait does not change.
 - If the service is still registered, `init` removes it, waits 0.5 seconds and
   registers it again. It does this only once, so a bridge that cannot start
-  adds one wait of about three seconds.
+  adds one wait of about three seconds. It does not do this when the setting
+  lists other services, or when less than 0.5 seconds of the limit remain.
 - `init` repeats only after a connection failure. It reports a failure that the
   bridge itself gave, such as occupied ports or a different protocol version,
   even when the service is also gone.
@@ -57,5 +58,5 @@ bridge reports a failure.
 
 On the emulator, a script removed the setting 0.1 seconds after `init` wrote
 it. Without the change, 2 of 3 runs failed with the reported error. With the
-change, 99 of 99 runs passed, with delays from 0.03 to 0.1 seconds. Two of
+change, 125 of 125 runs passed, with delays from 0.02 to 0.1 seconds. Seven of
 these runs used the restart. `make build` and `make test` passed.

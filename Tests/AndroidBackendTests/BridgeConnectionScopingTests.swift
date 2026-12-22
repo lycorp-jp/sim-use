@@ -660,13 +660,25 @@ final class BridgeConnectionScopingTests: XCTestCase {
     func testInitRestartsARegisteredServiceThatDoesNotStart() throws {
         _ = try initialize(removals: 0)
 
-        let writes = adbCalls().filter { $0.contains("secure enabled_accessibility_services") && !$0.contains("get") }
-        XCTAssertEqual(writes.map { $0.contains("settings delete") }, [false, true, false])
+        XCTAssertEqual(registrationWrites(), ["put", "delete", "put"])
     }
 
     func testInitRestartsARegisteredServiceOnlyOnce() throws {
         try assertInitFails("timed out waiting for startup", try initialize(removals: 0, startsAt: .max))
-        XCTAssertEqual(registrations(), 2)
+        XCTAssertEqual(registrationWrites(), ["put", "delete", "put"])
+    }
+
+    /// A removal without time for a new registration would leave the bridge off.
+    func testInitKeepsTheRegistrationWithoutTimeForARestart() throws {
+        try assertInitFails(
+            "timed out waiting for startup", try initialize(removals: 0, registrationTimeout: 0.5))
+        XCTAssertEqual(registrationWrites(), ["put"])
+    }
+
+    func testInitDoesNotRemoveOtherAccessibilityServices() throws {
+        try assertInitFails(
+            "timed out waiting for startup", try initialize(removals: 0, otherServices: ":com.example/.Reader"))
+        XCTAssertEqual(registrationWrites(), ["put"])
     }
 
     /// All registrations share one budget. The connection in progress when it
@@ -695,13 +707,20 @@ final class BridgeConnectionScopingTests: XCTestCase {
     }
 
     private func registrations() -> Int {
-        adbCalls().filter { $0.contains("settings put secure enabled_accessibility_services") }.count
+        registrationWrites().filter { $0 == "put" }.count
+    }
+
+    private func registrationWrites() -> [String] {
+        adbCalls().compactMap { call in
+            ["put", "delete"].first { call.contains("settings \($0) secure enabled_accessibility_services") }
+        }
     }
 
     /// Android removes the service after each of the first `removals`
     /// registrations. The bridge does not start before registration `startsAt`.
     private func initialize(
-        removals: Int, startsAt: Int = 2, registrationTimeout: TimeInterval = 10, serverError: String? = nil
+        removals: Int, startsAt: Int = 2, otherServices: String = "",
+        registrationTimeout: TimeInterval = 10, serverError: String? = nil
     ) throws -> AndroidDeviceController.InitReport {
         let client = try makeClient(environment: [:])
         let script = root.appendingPathComponent("adb")
@@ -710,7 +729,7 @@ final class BridgeConnectionScopingTests: XCTestCase {
         let rules = """
             #!/bin/sh
             case "$*" in
-              *"settings put secure enabled_accessibility_services"*) echo "$*" > '\(services)'; echo x >> '\(puts)' ;;
+              *"settings put secure enabled_accessibility_services"*) for last; do :; done; echo "$last\(otherServices)" > '\(services)'; echo x >> '\(puts)' ;;
               *"settings get secure enabled_accessibility_services"*) cat '\(services)' ;;
               *"settings get secure accessibility_enabled"*) echo 1 ;;
               *"content query"*)
