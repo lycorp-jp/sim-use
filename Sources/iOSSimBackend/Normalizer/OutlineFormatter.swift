@@ -224,7 +224,9 @@ public enum OutlineFormatter {
             orientationTag: headerTag.isEmpty ? nil : headerTag,
             sideBoundaries: Dictionary(bars.map { ($0.edge.rawValue, $0.boundary) }, uniquingKeysWith: { first, _ in first })
         )
-        return Outline(text: text, entries: entries, lists: lists, screen: screen, appLabel: appLabel)
+        var outline = Outline(text: text, entries: entries, lists: lists, screen: screen, appLabel: appLabel)
+        outline.sourceIndices = ordered.map { $0.item.collected.sourceIndex }
+        return outline
     }
 
     private struct FrameRoleKey: Hashable {
@@ -235,6 +237,7 @@ public enum OutlineFormatter {
     // MARK: - Internal working types
 
     private struct Collected {
+        let sourceIndex: Int
         public let element: AccessibilityElement
         public let declaredRegion: Outline.Region?
         public let depth: Int
@@ -286,6 +289,7 @@ public enum OutlineFormatter {
         // label/frame information.
         if promoted == nil {
             collected.append(Collected(
+                sourceIndex: collected.count,
                 element: element,
                 declaredRegion: effectiveRegion,
                 depth: depth,

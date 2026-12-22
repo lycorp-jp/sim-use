@@ -17,6 +17,8 @@ public struct Outline: Equatable, Sendable {
     public let lists: [ListSummary]
     public let screen: Frame
     public let appLabel: String
+    /// Parallel to entries, before visual sorting. Never part of the CLI wire format.
+    package var sourceIndices: [Int] = []
 
     public init(
         text: String,

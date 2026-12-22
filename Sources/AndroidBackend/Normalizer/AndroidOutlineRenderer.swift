@@ -36,6 +36,7 @@ public enum AndroidOutlineRenderer {
     }
 
     struct Working {
+        var sourceIndex: Int = 0
         let node: ElementNode
         let frame: Outline.Frame
         let depth: Int
@@ -112,7 +113,8 @@ public enum AndroidOutlineRenderer {
         }
 
         let folded = foldContainerText(collected)
-        let cleaned = dropRedundantOuter(folded)
+        var cleaned = dropRedundantOuter(folded)
+        for i in cleaned.indices { cleaned[i].sourceIndex = i }
         // Sort by `frame.y` (top edge), not center-y. The center-y
         // sort tangled list cells into their own children: a chat row
         // at (y=273, h=179, center=362) sorted *after* its TextView
@@ -250,7 +252,7 @@ public enum AndroidOutlineRenderer {
         // to bottom. Without this step the y-sorted creation order
         // leaks into `at`, and Viewer's ↑/↓ navigation jumps around
         // for nested groups whose DFS sibling order doesn't match y.
-        let (canonical, indentDepths) = reorderInCanonicalPrintOrder(entries, screen: screen)
+        let (canonical, indentDepths, indices) = reorderInCanonicalPrintOrder(entries, screen: screen)
 
         let text = renderText(
             appLabel: appLabel,
@@ -258,7 +260,9 @@ public enum AndroidOutlineRenderer {
             entries: canonical,
             indentDepths: indentDepths
         )
-        return Outline(text: text, entries: canonical, lists: summaries, screen: screen, appLabel: appLabel)
+        var outline = Outline(text: text, entries: canonical, lists: summaries, screen: screen, appLabel: appLabel)
+        outline.sourceIndices = indices.map { deduped[$0].sourceIndex }
+        return outline
     }
 
     /// Reorders `entries` to match the print order produced by
@@ -276,7 +280,7 @@ public enum AndroidOutlineRenderer {
     private static func reorderInCanonicalPrintOrder(
         _ entries: [Outline.Entry],
         screen: Outline.Frame
-    ) -> (entries: [Outline.Entry], indentDepths: [Int]) {
+    ) -> (entries: [Outline.Entry], indentDepths: [Int], indices: [Int]) {
         // Bucket per region, preserve first-appearance order to seed
         // the canonical sort below.
         var regionsInOrder: [RegionKey] = []
@@ -332,7 +336,7 @@ public enum AndroidOutlineRenderer {
                 depth: depths[newPosition]
             )
         }
-        return (renumbered, depths)
+        return (renumbered, depths, orderedOriginalIndices)
     }
 
     // MARK: - Walk

@@ -54,7 +54,7 @@ public struct AndroidScrollCommand: SimUseExecutableCommand {
             (cx, cy) = try parsePoint(center, flag: "--center")
         } else {
             // Cheap: ping + 1 describe-ui to discover the screen extents.
-            let result = try controller.describeUI(serial: device.resolved)
+            let result = try controller.describeUI(serial: device.resolved, includeRaw: false, writeCache: false)
             cx = result.screen.width / 2
             cy = result.screen.height / 2
         }

@@ -19,9 +19,8 @@ func parsePoint(_ raw: String, flag: String) throws -> (Int, Int) {
 }
 
 /// Resolves a tap target either by alias (`@N`/`#N`/`#<id>`),
-/// coordinate (`-x`/`-y`), or selector flags. Selector and alias paths
-/// share the `OutlineCache` from the most recent `describe-ui` so they
-/// stay stateless across CLI invocations.
+/// coordinate (`-x`/`-y`), or selector flags. Only numbered aliases use
+/// the cached outline. Private reads never replace its numbering.
 public enum AndroidTargetResolver {
 
     public struct Target {
@@ -53,28 +52,20 @@ public enum AndroidTargetResolver {
         }
 
         if let alias, !alias.isEmpty {
-            // Cache-backed forms (@N / #N / #N@M) and the `#<id>` live
-            // form share one entry point — `OutlineAliasResolver.resolve`
-            // (which already powers the iOS side) classifies the alias
-            // and either returns the cached center point or signals
-            // `.idNotCacheable` for `#<id>`. Catching that one case lets
-            // us route uniqueId aliases through a fresh describe-ui
-            // without re-implementing the rest of the parser/cache
-            // pipeline. All list-aware error shapes
-            // (atOutOfRange / listScopeOutOfRange / listIndexOutOfRange /
-            // listUnsupported) come through verbatim — Android now
-            // surfaces the same "Snapshot has list scopes @1..@N" and
-            // "Dominant list has cells #1..#N" messages iOS has had
-            // since the cache was introduced.
             do {
-                let resolved = try OutlineAliasResolver.resolve(alias, udid: udid)
-                return Target(
-                    x: Int(resolved.point.x.rounded()),
-                    y: Int(resolved.point.y.rounded()),
-                    description: "alias \(alias) → \(resolved.role) \"\(resolved.label)\""
-                )
+                let (_, entry, cached) = try OutlineAliasResolver.resolveWithPayload(alias, udid: udid)
+                let verification = AliasVerification(target: entry, cached: cached)
+                let live: OutlineCache.Payload
+                do {
+                    let (root, outline, _) = try controller.observe(serial: udid)
+                    live = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: root.package)
+                } catch {
+                    throw AliasVerification.Failure("live read failed: \(error.localizedDescription)")
+                }
+                let match = try verification.resolve(in: live)
+                return Target(x: match.x, y: match.y, description: "alias \(alias) → \(match.role) \"\(match.label)\"")
             } catch OutlineAliasResolver.ResolutionError.idNotCacheable(let uniqueId) {
-                let result = try controller.describeUI(serial: udid)
+                let result = try controller.describeUI(serial: udid, includeRaw: false, writeCache: false)
                 return try resolveIDAlias(
                     uniqueId: uniqueId,
                     selector: selector,
@@ -90,7 +81,7 @@ public enum AndroidTargetResolver {
             // doubles as the reference frame for resolving relative
             // bounds in `selector.frame` — `minY=0.5r` on a 2400-tall
             // display means "y ≥ 1200" only once we know the height.
-            let result = try controller.describeUI(serial: udid)
+            let result = try controller.describeUI(serial: udid, includeRaw: false, writeCache: false)
             let entry = try AndroidSelectorResolver.resolve(
                 selector: selector,
                 entries: result.entries,
