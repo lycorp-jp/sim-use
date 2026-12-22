@@ -73,9 +73,10 @@ always lands in that window.
 
 | Decision | Options considered | Chosen because |
 | --- | --- | --- |
-| Retry `input_rejected` too | Retry only `no_focused_input`; poll the tree for focus and write once | Device runs show the field refuses the action after it has focus, so both other options still fail most runs. A refused accessibility action is one the framework did not perform; the read-back check found no doubled text. |
+| Retry `input_rejected` too | Retry only `no_focused_input`; poll the tree for focus and write once | Device runs show the field refuses the action after it has focus, so both other options still fail most runs. A refusal means the bridge got no confirmation that the action ran; the read-back check found no doubled text in 10 runs. `AccessibilityInteractionClient` also returns false when its own 5 s wait for the app times out; that wait uses up the retry window, so such a request is not sent again. Timeouts and transport errors are not retried. |
 | New error code without a `PROTOCOL_VERSION` bump | Bump the protocol | The change only splits one 400 answer in two. An older CLI shows the new code as a generic bridge error, as it did for the old one. |
 | Wait in the Swift client | Wait inside the bridge request | Keeps the bridge request short and the budget in one place. Through the daemon the wait runs in the daemon, and later commands for that device queue behind it for at most the window. |
+| Bridge APK version 26 / `0.16.2` | Leave 25 / `0.16.1` | AGENTS.md: bump on any APK change. The protocol version stays, see above. |
 | `paste` unchanged | Same wait for `paste` | `/paste` writes the clipboard before it looks for focus, so a retry is not free of side effects. Left for a separate change. |
 
 ## Verification plan

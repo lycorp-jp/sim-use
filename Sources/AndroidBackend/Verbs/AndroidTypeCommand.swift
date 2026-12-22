@@ -108,9 +108,12 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
     /// `no_focused_input`: nothing that takes text has input focus; the
     /// bridge touched no node. `input_rejected`: the focused field
     /// refused `ACTION_SET_TEXT`. On an emulator a field that has just
-    /// taken focus refuses for a few hundred milliseconds more, and a
-    /// refused accessibility action is one the framework did not
-    /// perform, so sending it again does not type twice.
+    /// taken focus refuses for a few hundred milliseconds more. A
+    /// refusal means the bridge got no confirmation that the action
+    /// ran; ten device runs in append mode showed no doubled text. The
+    /// framework also answers "refused" when its own 5-second wait for
+    /// the app times out, which uses up this window, so that case is
+    /// not sent again. Timeouts and transport errors are never retried.
     static let fieldNotReadyCodes: Set<String> = ["no_focused_input", "input_rejected"]
 
     /// Run `attempt`, retrying while the bridge reports that no field is

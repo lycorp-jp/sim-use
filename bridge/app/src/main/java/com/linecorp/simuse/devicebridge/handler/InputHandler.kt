@@ -103,8 +103,9 @@ class InputHandler {
      * before any node is touched, so a client may safely send the
      * request again: a field that was just tapped takes focus a moment
      * later. `Rejected` means a focused text field refused
-     * `ACTION_SET_TEXT`: the framework did not perform the action.
-     * A field that has only just taken focus does this for a moment.
+     * `ACTION_SET_TEXT`: there is no confirmation that the action
+     * ran. A field that has only just taken focus does this for a
+     * moment.
      */
     enum class InputResult { Ok, NoFocusedInput, Rejected }
 
