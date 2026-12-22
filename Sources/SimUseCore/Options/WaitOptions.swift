@@ -29,7 +29,7 @@ public struct WaitOptions: ParsableArguments {
     @Flag(name: .customLong("stable"), help: "Wait until the screen stops changing. With a selector, the selector is checked first.")
     public var stable: Bool = false
 
-    @Option(name: .customLong("quiet"), help: "With --stable: seconds the screen must stay unchanged. Default 0.5 on iOS, 0.3 on Android.")
+    @Option(name: .customLong("quiet"), help: "With --stable: seconds the screen must stay unchanged. Default 0.5.")
     public var quiet: Double?
 
     @Option(name: .customLong("timeout"), help: "Seconds to wait before giving up.")
