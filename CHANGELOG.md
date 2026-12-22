@@ -7,7 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-iOS outlines now show when toggles are off. iOS input now reports when reliable delivery requires the per-device daemon. The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version.
+- iOS outlines now show when toggles are off. iOS input now reports when reliable delivery requires the per-device daemon. The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version.
+- iOS input now reports when reliable delivery requires the per-device daemon, and iPhone Duo cover taps work when Device Hub is closed. The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version.
 
 ### Changed
 
@@ -16,7 +17,8 @@ iOS outlines now show when toggles are off. iOS input now reports when reliable 
 
 ### Fixed
 
-- With `SIM_USE_NO_DAEMON=1`, iOS Simulator commands such as tap and key report when they need the daemon, such as when Device Hub is open or a tap targets an app on a non-main display. Rotation still works without the daemon. (#175, #194 - thanks @mvanhorn!)
+- iPhone Duo: taps and other touch input on the cover display reach the app when the simulator was booted with Device Hub closed. Before, they reported success but were lost until a `fold` or `rotate` command ran. (#198)
+- With `SIM_USE_NO_DAEMON=1`, iOS Simulator commands such as tap and key report when they need the daemon, such as when Device Hub is open or a tap targets an app on a non-main display. Rotation still works without the daemon. (#175, #194 — thanks @mvanhorn!)
 
 ## [0.16.1] - 2026-11-19
 

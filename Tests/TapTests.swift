@@ -21,6 +21,31 @@ struct TapTests {
         #expect(tapLocationElement?.label == "Tap Location: (200, 400)", "Tap location should be (200, 400)")
     }
 
+    // A short-lived process cannot deliver input reliably on DTUHID
+    // (docs/ai/001-daemon-and-hid-lifecycle/003-dtuhidd-concurrent-peer.md).
+    // Forcing the transport gives the same state on every matrix leg, and
+    // the refusal happens before dtuhidd is started.
+    @Test("No-daemon tap on DTUHID fails and sends nothing")
+    func noDaemonDTUHIDTapRefused() async throws {
+        // Arrange
+        try await TestHelpers.launchPlaygroundApp(to: "tap-test")
+
+        // Act
+        let result = try await TestHelpers.runSimUseCommandAllowFailure(
+            "tap -x 200 -y 400",
+            simulatorUDID: defaultSimulatorUDID,
+            environment: ["SIM_USE_NO_DAEMON": "1", "SIM_USE_HID_TRANSPORT": "dtuhid"]
+        )
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+
+        // Assert
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("without SIM_USE_NO_DAEMON=1"))
+        let uiState = try await TestHelpers.getUIState()
+        let tapCountElement = UIStateParser.findElementContainingLabel(in: uiState, containing: "Tap Count:")
+        #expect(tapCountElement?.label == "Tap Count: 0", "A refused tap must not reach the app")
+    }
+
     @Test("Tap by AXUniqueId navigates back to home")
     func tapByIDNavigatesBack() async throws {
         // Arrange
