@@ -38,9 +38,8 @@ enum Devicectl {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
 
-        let stdout = PipeDrain()
         let stderr = PipeDrain()
-        process.standardOutput = stdout.pipe
+        process.standardOutput = FileHandle.nullDevice
         process.standardError = stderr.pipe
 
         do {
@@ -50,7 +49,6 @@ enum Devicectl {
         }
         process.waitUntilExit()
 
-        stdout.cancel()
         let errBuffer = stderr.finish()
 
         guard process.terminationStatus == 0 else {
