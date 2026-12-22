@@ -72,6 +72,7 @@ IOS_SUITES=""
 ANDROID_SUITES=""
 IOS_FULL=false
 ANDROID_FULL=false
+BRIDGE_CHANGED=false
 REASONS=""
 
 add_ios() { IOS_SUITES="$IOS_SUITES $*"; }
@@ -162,7 +163,11 @@ plan_for_file() {
             else
                 ANDROID_FULL=true; note "$file" "Android: full"
             fi ;;
-        Sources/AndroidBackend/*|bridge/*|Playgrounds/Android/*|scripts/build-bridge.sh|scripts/build-playground-android.sh|scripts/test-runner-android.sh|scripts/check-protocol-parity.sh|Tests/AndroidTestSupport.swift)
+        # The Android runner builds the CLI and the playground but not the
+        # bridge APK that the CLI bundles, so these need the APK rebuilt.
+        bridge/*|scripts/build-bridge.sh)
+            ANDROID_FULL=true; BRIDGE_CHANGED=true; note "$file" "Android: full, after a bridge rebuild" ;;
+        Sources/AndroidBackend/*|Playgrounds/Android/*|scripts/build-playground-android.sh|scripts/test-runner-android.sh|scripts/check-protocol-parity.sh|Tests/AndroidTestSupport.swift)
             ANDROID_FULL=true; note "$file" "Android: full" ;;
 
         Sources/SimUseVideo/*)
@@ -209,13 +214,6 @@ while IFS= read -r file; do
     [[ -n "$file" ]] && plan_for_file "$file"
 done <<< "$CHANGED"
 
-# The Android runner builds the CLI and the playground but not the bridge
-# APK that the CLI bundles, so a bridge change needs the APK rebuilt first.
-BRIDGE_CHANGED=false
-if grep -q '^bridge/' <<< "$CHANGED"; then
-    BRIDGE_CHANGED=true
-fi
-
 unique() { tr ' ' '\n' <<< "$1" | { grep -v '^$' || true; } | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 IOS_SUITES="$(unique "$IOS_SUITES")"
 ANDROID_SUITES="$(unique "$ANDROID_SUITES")"
@@ -239,7 +237,7 @@ else
 fi
 
 if [[ "$BRIDGE_CHANGED" == true ]]; then
-    echo "         (after scripts/build-bridge.sh, because bridge/ changed)"
+    echo "         (after scripts/build-bridge.sh, because the bridge changed)"
 fi
 
 if [[ "$PRINT_ONLY" == true ]]; then

@@ -67,8 +67,11 @@ struct E2EChangedPlanTests {
 
     @Test("a bridge change asks for the bridge APK to be rebuilt first")
     func bridgeChangeRebuildsTheBridge() throws {
-        #expect(try runPlan(files: "bridge/app/build.gradle.kts").contains("scripts/build-bridge.sh"))
-        #expect(!(try runPlan(files: "Sources/AndroidBackend/Adb/Adb.swift").contains("scripts/build-bridge.sh")))
+        let notice = "(after scripts/build-bridge.sh"
+        #expect(try runPlan(files: "bridge/app/build.gradle.kts").contains(notice))
+        #expect(try runPlan(files: "scripts/build-bridge.sh").contains(notice))
+        #expect(!(try runPlan(files: "bridge/README.md").contains(notice)))
+        #expect(!(try runPlan(files: "Sources/AndroidBackend/Adb/Adb.swift").contains(notice)))
     }
 
     private func runPlan(files: String, testFile: String = #filePath) throws -> String {

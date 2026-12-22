@@ -89,7 +89,7 @@ check how the emulator was booted before suspecting the code.
 
 E2E suites compile always but skip unless `SIM_USE_E2E=1` (iOS) / `SIM_USE_E2E_ANDROID=1` (Android) is set — `make test` never touches a device, which is why CI needs no simulator. The runners set those vars for you.
 
-**While you work on a branch, run `make e2e-changed` instead of the full suites.** It maps the files that differ from `main` to the suites that cover them, using the table in `scripts/e2e-changed.sh`; a file the table does not know selects the full run, and a change under `bridge/` rebuilds the bridge APK first. When you add a verb or a suite, add it to that table and to `Tests/E2EChangedPlanTests.swift`.
+**While you work on a branch, run `make e2e-changed` instead of the full suites.** It maps the files that differ from `main` to the suites that cover them, using the table in `scripts/e2e-changed.sh`; a file the table does not know selects the full run, and a change to the bridge sources or `scripts/build-bridge.sh` rebuilds the bridge APK first. When you add a verb or a suite, add it to that table and to `Tests/E2EChangedPlanTests.swift`.
 
 **Budget the time: a full green `make e2e-ios` run is ~15 minutes.** The iOS suites drive real HID gestures and wait on simulator animations/keyboard settling, so per-suite waits dominate — this is expected, not a hang. `make e2e` (both platforms) is ~20+ min. When you only touched one platform, run just that platform's target. The runners keep going past a failed suite and print a full pass/fail map at the end, so read the summary rather than assuming the first red aborted the rest.
 
