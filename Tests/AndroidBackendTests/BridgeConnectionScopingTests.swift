@@ -644,6 +644,60 @@ final class BridgeConnectionScopingTests: XCTestCase {
         assertAllRequests(host: "127.0.0.1", port: 18080, authorizedWith: "token-B")
     }
 
+    // MARK: - Init
+
+    /// Android can process the install after the settings read back correctly.
+    /// It then removes the service again, and the bridge never starts.
+    func testInitRegistersTheServiceAgainWhenAndroidRemovesIt() throws {
+        let report = try initialize(removingService: true)
+
+        XCTAssertEqual(report.protocolVersion, BridgeClient.expectedProtocolVersion)
+        XCTAssertEqual(registrations(), 2)
+    }
+
+    func testInitDoesNotRepeatForARegisteredServiceThatDoesNotStart() throws {
+        XCTAssertThrowsError(try initialize(removingService: false)) {
+            guard case BridgeError.transport(let underlying, _) = $0 else { return XCTFail("Wrong error: \($0)") }
+            XCTAssertTrue(underlying.contains("timed out waiting for startup"), underlying)
+        }
+        XCTAssertEqual(registrations(), 1)
+    }
+
+    private func registrations() -> Int {
+        adbCalls().filter { $0.contains("settings put secure enabled_accessibility_services") }.count
+    }
+
+    /// The bridge reports `stopped` until the service is registered for the second time.
+    private func initialize(removingService: Bool) throws -> AndroidDeviceController.InitReport {
+        let client = try makeClient(environment: [:])
+        let script = root.appendingPathComponent("adb")
+        let services = root.appendingPathComponent("services").path
+        let puts = root.appendingPathComponent("puts").path
+        let rules = """
+            #!/bin/sh
+            case "$*" in
+              *"settings put secure enabled_accessibility_services"*) echo "$*" > '\(services)'; echo x >> '\(puts)' ;;
+              *"settings get secure enabled_accessibility_services"*) cat '\(services)' ;;
+              *"settings get secure accessibility_enabled"*) echo 1 ;;
+              *"content query"*)
+                if [ "$(wc -l < '\(puts)')" -lt 2 ]; then
+                  \(removingService ? "echo null > '\(services)'" : ":")
+                  echo "$*" >> '\(adbLog.path)'
+                  echo 'Row: 0 result={"result":"token-B","server_state":"stopped"}'
+                  exit 0
+                fi ;;
+            esac
+
+            """
+        try String(contentsOf: script, encoding: .utf8).replacingOccurrences(of: "#!/bin/sh\n", with: rules)
+            .write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let apk = root.appendingPathComponent("bridge.apk")
+        try Data().write(to: apk)
+        return try AndroidDeviceController(adb: Adb(binaryPath: script.path, defaultTimeout: 5)).initialize(
+            serial: serial, options: .init(apkPath: apk.path), client: client, startupTimeout: 0.2)
+    }
+
     // MARK: - Responses from another listener
 
     /// Every bridge error is a JSON envelope. Another response shape means
