@@ -145,13 +145,13 @@ enum PasteEditMenu {
     ) async throws -> [AccessibilityElement] {
         let before = try await fetch()
         try validatePresentation(in: before)
-        guard coversApp(in: before) else { return before }
+        guard isPresented(in: before) else { return before }
         try await dismiss(before)
         let deadline = now().advanced(by: .seconds(timeout))
         var absentSince: ContinuousClock.Instant?
         while now() < deadline {
             let roots = try await fetch()
-            if coversApp(in: roots) {
+            if isPresented(in: roots) {
                 absentSince = nil
             } else {
                 if let absentSince, absentSince.duration(to: now()) >= .milliseconds(300) { return roots }
@@ -172,7 +172,7 @@ enum PasteEditMenu {
         }
     }
 
-    static func actionItems(in roots: [AccessibilityElement], excluding baseline: [Item]) -> [Item] {
+    static func actionItems(in roots: [AccessibilityElement], excluding baseline: [Item], web: Bool = false) -> [Item] {
         // Older trees expose Menu/MenuItem. Anonymous UIKit modal buttons need
         // verified dismissal provenance as well as the pre-invocation baseline.
         func menuRoots(in elements: [AccessibilityElement]) -> [AccessibilityElement] {
@@ -186,7 +186,7 @@ enum PasteEditMenu {
         if !menus.isEmpty {
             candidates = items(in: menus)
         } else {
-            switch presentation(in: roots) {
+            switch presentation(in: roots, web: web) {
             case .modal(let menu): candidates = items(in: menu.groups)
             case .callout(let groups): candidates = items(in: groups)
             case .absent, .typed, .ambiguous: candidates = []
@@ -195,26 +195,21 @@ enum PasteEditMenu {
         return candidates.filter { !$0.isPreexisting(in: baseline) }
     }
 
-    static func item(labels: Set<String>, in roots: [AccessibilityElement], excluding baseline: [Item]) -> Item? {
-        actionItems(in: roots, excluding: baseline).first { labels.contains($0.label) }
+    static func item(labels: Set<String>, in roots: [AccessibilityElement], excluding baseline: [Item], web: Bool = false) -> Item? {
+        actionItems(in: roots, excluding: baseline, web: web).first { labels.contains($0.label) }
     }
 
-    static func isPresented(in roots: [AccessibilityElement]) -> Bool {
-        if case .absent = presentation(in: roots) { return false }
+    /// `web` also accepts the callout of a web field. Native fields can show
+    /// the same callout, but there the Application key opens the edit menu.
+    static func isPresented(in roots: [AccessibilityElement], web: Bool = false) -> Bool {
+        if case .absent = presentation(in: roots, web: web) { return false }
         return true
-    }
-
-    /// A callout does not cover the app. The next touch or caret movement
-    /// replaces it, so only the other menus must close first.
-    private static func coversApp(in roots: [AccessibilityElement]) -> Bool {
-        if case .callout = presentation(in: roots) { return false }
-        return isPresented(in: roots)
     }
 
     /// The controls that were there before the menu, without the actions of a
     /// menu that is already open.
-    static func baseline(in roots: [AccessibilityElement]) -> [Item] {
-        let actions = isPresented(in: roots) ? actionItems(in: roots, excluding: []) : []
+    static func baseline(in roots: [AccessibilityElement], web: Bool = false) -> [Item] {
+        let actions = isPresented(in: roots, web: web) ? actionItems(in: roots, excluding: [], web: web) : []
         return items(in: roots).filter { !actions.contains($0) }
     }
 
@@ -294,7 +289,7 @@ enum PasteEditMenu {
         }
     }
 
-    private static func presentation(in roots: [AccessibilityElement]) -> Presentation {
+    private static func presentation(in roots: [AccessibilityElement], web: Bool = false) -> Presentation {
         let flat = roots.flatMap { $0.flattened() }
         if flat.contains(where: { $0.type == "Menu" || $0.type == "MenuItem" }) { return .typed }
         var candidates: [ModalMenu] = []
@@ -324,7 +319,7 @@ enum PasteEditMenu {
             ))
         }
         guard !candidates.isEmpty else {
-            let callouts = calloutGroups(in: flat)
+            let callouts = web ? calloutGroups(in: flat) : []
             return callouts.isEmpty ? .absent : .callout(callouts)
         }
         guard candidates.count == 1, let menu = candidates.first,

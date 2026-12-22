@@ -258,21 +258,24 @@ struct PasteEditMenuTests {
         """.utf8))
     }
 
-    @Test("The callout of a long press is a native menu")
+    @Test("The callout of a long press is a menu only for a web field")
     func calloutIsMenu() throws {
         let roots = try callout()
         try PasteEditMenu.validatePresentation(in: roots)
-        #expect(PasteEditMenu.isPresented(in: roots))
-        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: [])?.frame.minX == 65)
-        #expect(PasteEditMenu.item(labels: PasteEditMenu.selectAllLabels, in: roots, excluding: [])?.frame.minX == 211)
+        #expect(!PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+        #expect(PasteEditMenu.isPresented(in: roots, web: true))
+        #expect(PasteEditMenu.baseline(in: roots, web: true).isEmpty)
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: [], web: true)?.frame.minX == 65)
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.selectAllLabels, in: roots, excluding: [], web: true)?.frame.minX == 211)
     }
 
     @Test("Web content and app text that look like a callout are not a native menu",
           arguments: ["\"MenuItem\",\"WebContent\"", "\"StaticText\""])
     func lookalikeCalloutIsNotMenu(traits: String) throws {
         let roots = try callout(traits: traits)
-        #expect(!PasteEditMenu.isPresented(in: roots))
-        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+        #expect(!PasteEditMenu.isPresented(in: roots, web: true))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).isEmpty)
     }
 
     @Test("Only one focused field of a web page is a web field")

@@ -32,6 +32,7 @@ iPhone 17 Pro simulator, iOS 26.5, in a `WKWebView` and in Safari:
 | Open the menu with a touch only for a focused web field | Native fields keep the Application key, which preserves the caret. |
 | Refuse default paste when the web field has text, or its value is unknown | The touch moves the caret, so the text could go to a wrong position while the command reports success. The error names `--replace` and `--via-menu`. A password field is in this group. |
 | Wait for the menu after each touch, for `--menu-timeout` | Another touch closes a menu that is late. |
+| Recognize the callout only after the focused field is confirmed to be a web field | A long press opens the same callout in a native field. The native path must not change: it does not use, wait for or dismiss a callout. |
 | Do not dismiss a callout before the preparation of `--replace` or `--via-menu` | It does not cover the app, and Escape does not close it. The next touch replaces it. |
 | No Cmd+V when a hardware keyboard is connected | A second delivery path that works in one keyboard mode only. |
 
@@ -39,5 +40,5 @@ iPhone 17 Pro simulator, iOS 26.5, in a `WKWebView` and in Safari:
 
 - Default paste in a web field with text is an error, not an insertion at the
   caret.
-- An existing callout is used as it is, also in a field with text, because no
+- In a web field, an existing callout is used as it is, also with text, because no
   touch is necessary then.

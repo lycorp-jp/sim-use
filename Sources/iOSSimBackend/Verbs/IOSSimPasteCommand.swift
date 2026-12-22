@@ -232,13 +232,18 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
             webField = try await focusedWebField(lightweight: current, pressed: target?.0, logger: logger)
         }
         if let webField {
+            baseline = PasteEditMenu.baseline(in: before, web: true)
             emptyTargetConfirmed = webField.isEmpty
+            let menuIsOpen = target == nil && !replace
+                && PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: before, excluding: baseline, web: true) != nil
             // A touch moves the caret. That is correct only when there is no
             // other position, or when the text is replaced.
-            guard replace || webField.isEmpty || target != nil else {
+            guard replace || webField.isEmpty || target != nil || menuIsOpen else {
                 throw CLIError(errorDescription: "The focused web field has text or its value is unknown, and its edit menu opens only with a touch, which moves the caret. No paste action was sent. Use --replace to overwrite the text, or --via-menu with --target-x/--target-y to paste at the point that you press.")
             }
-            try await openEditMenu(of: webField, excluding: baseline, justPressed: target != nil, session: session, logger: logger)
+            if !menuIsOpen {
+                try await openEditMenu(of: webField, excluding: baseline, justPressed: target != nil, session: session, logger: logger)
+            }
         } else if replace {
             let current = try await prepareEditMenu(logger: logger, session: session)
             baseline = PasteEditMenu.baseline(in: current)
@@ -251,7 +256,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
             try await openFocusedEditMenu(session: session, logger: logger)
         }
         try await pasteViaEditMenu(
-            baseline: baseline, emptyTargetConfirmed: emptyTargetConfirmed, keyOpensMenu: webField == nil,
+            baseline: baseline, emptyTargetConfirmed: emptyTargetConfirmed, web: webField != nil,
             calibration: target?.1, session: session,
             verify: { try await board.verify(text: inputText, udid: device.resolved, backend: backend) },
             logger: logger
@@ -352,7 +357,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
             let deadline = clock.now.advanced(by: .seconds(attempt > 0 || justPressed ? menuTimeout : 0))
             repeat {
                 let roots = try await fetchLightweightTree(logger: logger)
-                let items = PasteEditMenu.actionItems(in: roots, excluding: baseline)
+                let items = PasteEditMenu.actionItems(in: roots, excluding: baseline, web: true)
                 // The menu of a selected word has no Select All. The next
                 // touch removes that selection.
                 let complete = !replace || field.isEmpty || items.contains { PasteEditMenu.selectAllLabels.contains($0.label) }
@@ -366,7 +371,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
     private func pasteViaEditMenu(
         baseline: [PasteEditMenu.Item],
         emptyTargetConfirmed: Bool,
-        keyOpensMenu: Bool,
+        web: Bool,
         calibration: OrientationCalibration?,
         session: HIDInteractor.Session?,
         verify: () async throws -> Void,
@@ -374,55 +379,55 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
     ) async throws {
         let initial: [AccessibilityElement]
         do {
-            initial = try await waitForEditMenu(excluding: baseline, logger: logger)
+            initial = try await waitForEditMenu(excluding: baseline, web: web, logger: logger)
         } catch is MenuTimeout {
             let current = try await fetchLightweightTree(logger: logger)
-            guard PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: current, excluding: baseline) == nil else {
+            guard PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: current, excluding: baseline, web: web) == nil else {
                 throw MenuTimeout()
             }
             // Long-press can only move the caret, or Application can arrive
             // during the prior menu's dismissal. Retry invocation once, never
             // the Paste action and never against a visible, unsettled menu.
             // A web field has no such key; its menu is open, so only wait.
-            if keyOpensMenu { try await openFocusedEditMenu(session: session, logger: logger) }
-            initial = try await waitForEditMenu(excluding: baseline, logger: logger)
+            if !web { try await openFocusedEditMenu(session: session, logger: logger) }
+            initial = try await waitForEditMenu(excluding: baseline, web: web, logger: logger)
         }
         var roots = initial
-        let selectAll = PasteEditMenu.item(labels: PasteEditMenu.selectAllLabels, in: roots, excluding: baseline)
+        let selectAll = PasteEditMenu.item(labels: PasteEditMenu.selectAllLabels, in: roots, excluding: baseline, web: web)
         if replace {
             try PasteEditMenu.validateReplacement(selectAll: selectAll, emptyTargetConfirmed: emptyTargetConfirmed)
         }
         if replace, let selectAll {
             try await tapMenuItem(selectAll, roots: roots, calibration: calibration, session: session, logger: logger)
             do {
-                roots = try await waitForEditMenu(excluding: baseline, selectAllMustDisappear: true, logger: logger)
+                roots = try await waitForEditMenu(excluding: baseline, web: web, selectAllMustDisappear: true, logger: logger)
             } catch is MenuTimeout {
                 // Long-pressing again would move the caret and undo Select All.
-                if keyOpensMenu { try await openFocusedEditMenu(session: session, logger: logger) }
-                roots = try await waitForEditMenu(excluding: baseline, selectAllMustDisappear: true, logger: logger)
+                if !web { try await openFocusedEditMenu(session: session, logger: logger) }
+                roots = try await waitForEditMenu(excluding: baseline, web: web, selectAllMustDisappear: true, logger: logger)
             }
         }
-        guard let paste = PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: baseline) else {
+        guard let paste = PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: baseline, web: web) else {
             throw MenuTimeout()
         }
         try await verify()
         let latest = try await fetchLightweightTree(logger: logger)
-        guard PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: latest, excluding: baseline) == paste else {
+        guard PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: latest, excluding: baseline, web: web) == paste else {
             throw CLIError(errorDescription: "The edit menu changed before Paste. No paste action was sent.")
         }
         try await PasteDelivery.perform(
             send: { try await tapMenuItem(paste, roots: latest, calibration: calibration, session: session, logger: logger) },
-            waitForCompletion: { try await waitForMenuDismissal(paste, logger: logger) }
+            waitForCompletion: { try await waitForMenuDismissal(paste, web: web, logger: logger) }
         )
     }
 
-    private func waitForMenuDismissal(_ clicked: PasteEditMenu.Item, logger: SimUseLogger) async throws {
+    private func waitForMenuDismissal(_ clicked: PasteEditMenu.Item, web: Bool, logger: SimUseLogger) async throws {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(menuTimeout))
         var absentSince: ContinuousClock.Instant?
         while clock.now < deadline {
             let roots = try await fetchLightweightTree(logger: logger)
-            if PasteEditMenu.isPresented(in: roots) || PasteEditMenu.items(in: roots).contains(clicked) {
+            if PasteEditMenu.isPresented(in: roots, web: web) || PasteEditMenu.items(in: roots).contains(clicked) {
                 absentSince = nil
             } else {
                 if let absentSince, absentSince.duration(to: clock.now) >= .milliseconds(300) { return }
@@ -454,7 +459,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
     }
 
     private func waitForEditMenu(
-        excluding baseline: [PasteEditMenu.Item], selectAllMustDisappear: Bool = false,
+        excluding baseline: [PasteEditMenu.Item], web: Bool, selectAllMustDisappear: Bool = false,
         logger: SimUseLogger
     ) async throws -> [AccessibilityElement] {
         let clock = ContinuousClock()
@@ -463,7 +468,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         while clock.now < deadline {
             let roots = try await fetchLightweightTree(logger: logger)
             let labels = PasteEditMenu.pasteLabels.union(PasteEditMenu.selectAllLabels)
-            let items = PasteEditMenu.actionItems(in: roots, excluding: baseline).filter { labels.contains($0.label) }
+            let items = PasteEditMenu.actionItems(in: roots, excluding: baseline, web: web).filter { labels.contains($0.label) }
             if readiness.observe(items, at: clock.now, selectAllMustDisappear: selectAllMustDisappear) { return roots }
             try await Task.sleep(for: .milliseconds(120))
         }
