@@ -118,9 +118,10 @@ def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
         return max(values)[1] if values else ""
 
     result = timed(lambda: tool.fill(read, element.input), samples)
-    now = time.monotonic()
-    deadline, last, since = now + TAP_ARRIVAL, value(), now
-    while (now := time.monotonic()) < deadline and (last != element.input or now - since < VALUE_SETTLES):
+    since = time.monotonic()
+    arrival, last = since + TAP_ARRIVAL, value()
+    # The expected text has to stay, also when it arrives at the last moment.
+    while time.monotonic() < (since + VALUE_SETTLES if last == element.input else arrival):
         time.sleep(0.02)
         if (current := value()) != last:
             last, since = current, time.monotonic()

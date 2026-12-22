@@ -303,15 +303,22 @@ class InputTests(unittest.TestCase):
         self.assertEqual(self.score(events((2, "éx"), (1, "é"))), {"a": ["wrong-text"], "b": ["wrong-text"]})
         self.assertEqual(self.score(events()), {"a": ["wrong-text"], "b": ["wrong-text"]})
 
-    def test_a_late_value_replaces_the_expected_one(self):
-        device = FormDevice()
-        device.events = lambda: device.log + (
-            [{"id": e["id"], "value": "éx", "seq": 2, "time": 0} for e in device.log if "value" in e]
-            if any("value" in e for e in device.log) and time.monotonic() - device.filled > 0.05 else [])
-        device.events_of_fill = lambda id, text: (setattr(device, "filled", time.monotonic()),
-                                                  [{"id": id, "value": text, "seq": 1, "time": 0}])[1]
-        with unittest.mock.patch.multiple(run, TAP_ARRIVAL=0.3, VALUE_SETTLES=0.15):
-            self.assertEqual(self.score(device), {"a": ["wrong-text"], "b": ["wrong-text"]})
+    def test_the_expected_value_has_to_stay(self):
+        # (seconds after the fill, value); the arrival budget is 0.2 s.
+        for changes, code in (([(0, "é"), (0.1, "éx")], ["wrong-text"]),
+                              ([(0.15, "é"), (0.3, "éx")], ["wrong-text"]),
+                              ([(0.15, "é")], [])):
+            device = FormDevice(lambda *_: [])
+
+            def events(id, _):
+                filled = time.monotonic()
+                device.events = lambda: device.log + [
+                    {"id": id, "value": value, "seq": seq, "time": 0}
+                    for seq, (delay, value) in enumerate(changes) if time.monotonic() - filled >= delay]
+                return []
+            device.events_of_fill = events
+            with unittest.mock.patch.multiple(run, TAP_ARRIVAL=0.2, VALUE_SETTLES=0.25):
+                self.assertEqual(self.score(device), {"a": code, "b": code})
 
     def test_a_result_from_before_the_inputs_can_be_compared(self):
         element = element_result(match(truth(icon()), [ReadElement("A", Frame(10, 10, 12, 12))])[0][0])
