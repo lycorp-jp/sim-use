@@ -644,6 +644,115 @@ final class BridgeConnectionScopingTests: XCTestCase {
         assertAllRequests(host: "127.0.0.1", port: 18080, authorizedWith: "token-B")
     }
 
+    // MARK: - Init
+
+    /// Android can process the install after the settings read back correctly.
+    /// It then removes the service again, and the bridge never starts.
+    func testInitRegistersTheServiceAgainWhenAndroidRemovesIt() throws {
+        let report = try initialize(removals: 1)
+
+        XCTAssertEqual(report.protocolVersion, BridgeClient.expectedProtocolVersion)
+        XCTAssertEqual(registrations(), 2)
+    }
+
+    /// Android can bind the service and never tell it that it is connected.
+    /// Only a new registration after a removal starts the bridge then.
+    func testInitRestartsARegisteredServiceThatDoesNotStart() throws {
+        _ = try initialize(removals: 0)
+
+        XCTAssertEqual(registrationWrites(), ["put", "delete", "put"])
+    }
+
+    func testInitRestartsARegisteredServiceOnlyOnce() throws {
+        try assertInitFails("timed out waiting for startup", try initialize(removals: 0, startsAt: .max))
+        XCTAssertEqual(registrationWrites(), ["put", "delete", "put"])
+    }
+
+    /// A removal without time for a new registration would leave the bridge off.
+    func testInitKeepsTheRegistrationWithoutTimeForARestart() throws {
+        try assertInitFails(
+            "timed out waiting for startup", try initialize(removals: 0, registrationTimeout: 0.5))
+        XCTAssertEqual(registrationWrites(), ["put"])
+    }
+
+    func testInitDoesNotRemoveOtherAccessibilityServices() throws {
+        try assertInitFails(
+            "timed out waiting for startup", try initialize(removals: 0, otherServices: ":com.example/.Reader"))
+        XCTAssertEqual(registrationWrites(), ["put"])
+    }
+
+    /// All registrations share one budget. The connection in progress when it
+    /// ends is the last one.
+    func testInitStopsWhenAndroidKeepsRemovingTheService() throws {
+        try assertInitFails(
+            "timed out waiting for startup", try initialize(removals: .max, registrationTimeout: 0.1))
+        XCTAssertEqual(registrations(), 1)
+    }
+
+    func testInitDoesNotRepeatAfterAFailureThatTheBridgeReported() throws {
+        try assertInitFails("ports occupied", try initialize(removals: .max, serverError: "ports occupied"))
+        XCTAssertEqual(registrations(), 1)
+    }
+
+    private func assertInitFails(
+        _ message: String, _ run: @autoclosure () throws -> AndroidDeviceController.InitReport,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        XCTAssertThrowsError(try run(), file: file, line: line) {
+            guard case BridgeError.transport(let underlying, _) = $0 else {
+                return XCTFail("Wrong error: \($0)", file: file, line: line)
+            }
+            XCTAssertTrue(underlying.contains(message), underlying, file: file, line: line)
+        }
+    }
+
+    private func registrations() -> Int {
+        registrationWrites().filter { $0 == "put" }.count
+    }
+
+    private func registrationWrites() -> [String] {
+        adbCalls().compactMap { call in
+            ["put", "delete"].first { call.contains("settings \($0) secure enabled_accessibility_services") }
+        }
+    }
+
+    /// Android removes the service after each of the first `removals`
+    /// registrations. The bridge does not start before registration `startsAt`.
+    private func initialize(
+        removals: Int, startsAt: Int = 2, otherServices: String = "",
+        registrationTimeout: TimeInterval = 10, serverError: String? = nil
+    ) throws -> AndroidDeviceController.InitReport {
+        let client = try makeClient(environment: [:])
+        let script = root.appendingPathComponent("adb")
+        let services = root.appendingPathComponent("services").path
+        let puts = root.appendingPathComponent("puts").path
+        let rules = """
+            #!/bin/sh
+            case "$*" in
+              *"settings put secure enabled_accessibility_services"*) for last; do :; done; echo "$last\(otherServices)" > '\(services)'; echo x >> '\(puts)' ;;
+              *"settings get secure enabled_accessibility_services"*) cat '\(services)' ;;
+              *"settings get secure accessibility_enabled"*) echo 1 ;;
+              *"content query"*)
+                count=$(wc -l < '\(puts)')
+                [ "$count" -gt \(removals) ] || echo null > '\(services)'
+                if [ "$count" -lt \(startsAt) ]; then
+                  echo "$*" >> '\(adbLog.path)'
+                  echo 'Row: 0 result={"result":"token-B","server_state":"stopped"\(serverError.map { ",\"server_error\":\"\($0)\"" } ?? "")}'
+                  exit 0
+                fi ;;
+            esac
+
+            """
+        try String(contentsOf: script, encoding: .utf8).replacingOccurrences(of: "#!/bin/sh\n", with: rules)
+            .write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let apk = root.appendingPathComponent("bridge.apk")
+        try Data().write(to: apk)
+        return try AndroidDeviceController(adb: Adb(binaryPath: script.path, defaultTimeout: 5)).initialize(
+            serial: serial, options: .init(apkPath: apk.path), client: client,
+            registrationTimeout: registrationTimeout, startupTimeout: 0.2)
+    }
+
     // MARK: - Responses from another listener
 
     /// Every bridge error is a JSON envelope. Another response shape means

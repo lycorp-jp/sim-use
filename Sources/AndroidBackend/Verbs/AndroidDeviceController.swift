@@ -151,6 +151,16 @@ public final class AndroidDeviceController {
     /// Idempotent: rerunning on an initialized device is a no-op for
     /// every step except APK install (`install -r`).
     public func initialize(serial: String, options: InitOptions = InitOptions()) throws -> InitReport {
+        try initialize(serial: serial, options: options, client: BridgeClient(adb: adb, serial: serial))
+    }
+
+    func initialize(
+        serial: String,
+        options: InitOptions,
+        client: BridgeClient,
+        registrationTimeout: TimeInterval = accessibilityRegistrationTimeout,
+        startupTimeout: TimeInterval = 3
+    ) throws -> InitReport {
         // Step 1: install (or reinstall) APK.
         let apkPath = try options.apkPath ?? Self.bundledAPKPath()
         guard FileManager.default.fileExists(atPath: apkPath) else {
@@ -171,22 +181,59 @@ public final class AndroidDeviceController {
         // Without polling, the first `init` on a real device loses the
         // race and surfaces as an opaque "network connection was lost"
         // at step 6.
-        try waitForAccessibilityRegistration(
-            serial: serial,
-            component: "\(options.packageName)/\(options.serviceClass)",
-            timeout: Self.accessibilityRegistrationTimeout
-        )
-
+        //
         // Step 4: toggle the in-process HTTP server.
-        try AuthTokenFetcher.toggleSocketServer(adb: adb, serial: serial, enabled: true)
-
+        //
         // Steps 5+6: discover the token and port, port-forward, and ping for
         // the protocol_version check. Settings can settle before
         // onServiceConnected publishes the listener, so discovery uses a
         // three-second soft polling budget; adb query duration is additional.
         // A reported bind failure stops polling without another query.
-        let client = BridgeClient(adb: adb, serial: serial)
-        let connected = try client.connectAfterBridgeStart(startupTimeout: 3)
+        //
+        // AMS can also process the install after the settings read back
+        // correctly, and remove the service then. The bridge never starts in
+        // that case, so a failed connection registers the service again. All
+        // registrations share one budget, and an error that the bridge itself
+        // reported is final.
+        //
+        // When the package change interrupts the bind, AMS can also list the
+        // service as bound although the service was never told. It stays like
+        // that until the service is removed and registered again, so do that
+        // once. Leave the setting alone when it lists other services, or when
+        // no time is left to register again.
+        let component = "\(options.packageName)/\(options.serviceClass)"
+        let deadline = Date().addingTimeInterval(registrationTimeout)
+        let connected: (ping: PingResult, remotePort: Int)
+        var restarted = false
+        while true {
+            try waitForAccessibilityRegistration(
+                serial: serial,
+                component: component,
+                timeout: deadline.timeIntervalSinceNow
+            )
+            try AuthTokenFetcher.toggleSocketServer(adb: adb, serial: serial, enabled: true)
+            do {
+                connected = try client.connectAfterBridgeStart(startupTimeout: startupTimeout)
+                break
+            } catch let error as BridgeError {
+                guard case .transport(let underlying, _) = error,
+                      !underlying.hasPrefix(AuthTokenFetcher.startupFailurePrefix),
+                      let settings = try? accessibilitySettings(serial: serial),
+                      Date() < deadline
+                else { throw error }
+                if settings.isRegistered(component) {
+                    guard !restarted,
+                          settings.services == component,
+                          deadline.timeIntervalSinceNow > Self.accessibilityRemovalDelay
+                    else { throw error }
+                    restarted = true
+                    _ = try adb.shell(serial: serial, args: [
+                        "settings", "delete", "secure", "enabled_accessibility_services",
+                    ])
+                    Thread.sleep(forTimeInterval: Self.accessibilityRemovalDelay)
+                }
+            }
+        }
 
         return InitReport(
             serial: serial,
@@ -246,6 +293,28 @@ public final class AndroidDeviceController {
     /// hanging the user.
     static let accessibilityRegistrationTimeout: TimeInterval = 10
 
+    /// AMS reads the setting asynchronously. This gives it time to see that
+    /// the service is gone before `initialize` registers it again.
+    private static let accessibilityRemovalDelay: TimeInterval = 0.5
+
+    private struct AccessibilitySettings {
+        let services: String
+        let enabled: String
+
+        func isRegistered(_ component: String) -> Bool {
+            services.contains(component) && enabled == "1"
+        }
+    }
+
+    private func accessibilitySettings(serial: String) throws -> AccessibilitySettings {
+        func read(_ key: String) throws -> String {
+            try adb.shell(serial: serial, args: ["settings", "get", "secure", key])
+                .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return try AccessibilitySettings(
+            services: read("enabled_accessibility_services"), enabled: read("accessibility_enabled"))
+    }
+
     /// Write the a11y settings and read them back in a loop until they
     /// match the requested values, or the deadline is hit. Each
     /// iteration is ~4 adb shell roundtrips; on emulators it lands on
@@ -265,20 +334,13 @@ public final class AndroidDeviceController {
             _ = try adb.shell(serial: serial, args: [
                 "settings", "put", "secure", "accessibility_enabled", "1",
             ])
-            let services = try adb.shell(serial: serial, args: [
-                "settings", "get", "secure", "enabled_accessibility_services",
-            ]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            let enabled = try adb.shell(serial: serial, args: [
-                "settings", "get", "secure", "accessibility_enabled",
-            ]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            if services.contains(component) && enabled == "1" {
-                return
-            }
-            lastObserved = "enabled_accessibility_services=\(services), accessibility_enabled=\(enabled)"
+            let settings = try accessibilitySettings(serial: serial)
+            if settings.isRegistered(component) { return }
+            lastObserved = "enabled_accessibility_services=\(settings.services), accessibility_enabled=\(settings.enabled)"
             Thread.sleep(forTimeInterval: pollInterval)
         } while Date() < deadline
         throw BridgeError.transport(underlying: """
-            AccessibilityService registration never stuck after \(Int(timeout))s of polling. \
+            AccessibilityService registration never stuck after \(Int(timeout.rounded()))s of polling. \
             Last observed: \(lastObserved). \
             This usually means Android's Restricted Settings is blocking ADB-installed apps \
             from being granted accessibility. Enable it manually under \
