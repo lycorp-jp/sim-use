@@ -12,20 +12,6 @@
 import UIKit
 
 final class SmallIconsSceneController: BaselineSceneController {
-    /// Finds children in a hit test that its tree does not have. UIKit's own
-    /// search does not find children that are not reported.
-    private class HitTestView: UIView {
-        override func accessibilityHitTest(_ point: CGPoint, event: UIEvent?) -> Any? {
-            subviews.last { $0.frame.contains(point) } ?? super.accessibilityHitTest(point, event: event)
-        }
-    }
-
-    /// A group with no children in the tree, as the tab bar is.
-    private final class CollapsedView: HitTestView {
-        override var accessibilityContainerType: UIAccessibilityContainerType { get { .semanticGroup } set {} }
-        override var accessibilityElements: [Any]? { get { [] } set {} }
-    }
-
     private static let symbols = ["star.fill", "heart.fill", "bell.fill", "flag.fill", "bolt.fill", "tag.fill"]
 
     private let content = UIView()
@@ -91,7 +77,7 @@ final class SmallIconsSceneController: BaselineSceneController {
     }
 
     private func gap(_ id: String, y: CGFloat, width: CGFloat) {
-        let box = HitTestView(frame: CGRect(x: 0, y: y, width: 340, height: 100))
+        let box = BaselineHitTestView(frame: CGRect(x: 0, y: y, width: 340, height: 100))
         box.backgroundColor = .secondarySystemBackground
         content.addSubview(box)
         let side = (340 - width) / 2
@@ -123,8 +109,8 @@ final class SmallIconsSceneController: BaselineSceneController {
         register(button, visible: symbol, id: id, name: name, role: "button", tags: ["padded"])
     }
 
-    private func container(_ name: String, _ frame: CGRect) -> CollapsedView {
-        let box = CollapsedView(frame: frame)
+    private func container(_ name: String, _ frame: CGRect) -> BaselineCollapsedView {
+        let box = BaselineCollapsedView(frame: frame)
         box.backgroundColor = .secondarySystemBackground
         box.accessibilityLabel = name
         content.addSubview(box)

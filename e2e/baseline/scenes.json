@@ -18,5 +18,54 @@
       "narrow-1": {"problems": ["missing"], "why": "limit: no search in a container narrower than 100 pt"},
       "gap-narrow-icon": {"problems": ["missing"], "why": "limit: no search in a gap smaller than 60 pt"}
     }
+  },
+  {
+    "id": "ios-crowded-group",
+    "platform": "ios",
+    "screen": "baseline-crowded-group",
+    "known": {
+      "after-0": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"},
+      "after-1": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"},
+      "after-2": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"},
+      "after-3": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"}
+    }
+  },
+  {
+    "id": "ios-dense-controls",
+    "platform": "ios",
+    "screen": "baseline-dense-controls",
+    "known": {
+      "inline-license": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "inline-cookies": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "switch": {"problems": ["false-tap"], "why": "limit: a tap without --duration turns a UISwitch only sometimes", "sometimes": true},
+      "segment-0": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-1": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-2": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"}
+    }
+  },
+  {
+    "id": "ios-dense-controls-scrolled",
+    "platform": "ios",
+    "screen": "baseline-dense-controls-scrolled",
+    "known": {
+      "inline-license": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "inline-cookies": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "switch": {"problems": ["false-tap"], "why": "limit: a tap without --duration turns a UISwitch only sometimes", "sometimes": true},
+      "segment-0": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-1": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-2": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"}
+    }
+  },
+  {
+    "id": "ios-images",
+    "platform": "ios",
+    "screen": "baseline-images",
+    "known": {}
+  },
+  {
+    "id": "ios-images-scrolled",
+    "platform": "ios",
+    "screen": "baseline-images-scrolled",
+    "known": {}
   }
 ]
