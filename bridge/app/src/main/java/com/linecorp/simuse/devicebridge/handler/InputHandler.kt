@@ -22,9 +22,14 @@ class InputHandler {
         root: AccessibilityNodeInfo?,
         text: String,
         clear: Boolean,
-    ): Boolean {
-        val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+    ): InputResult {
+        val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return InputResult.NoFocusedInput
         try {
+            // While a screen is still opening, input focus can sit on a
+            // node that is not a text field at all. Treat that as "no
+            // focused input" without touching the node, so the caller's
+            // retry stays side-effect free.
+            if (!acceptsText(focused)) return InputResult.NoFocusedInput
             val newText = calculateInputText(
                 currentText = focused.text?.toString(),
                 hintText = focused.hintText?.toString(),
@@ -56,7 +61,7 @@ class InputHandler {
                 @Suppress("UNUSED_VARIABLE")
                 val moved = focused.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
             }
-            return ok
+            return if (ok) InputResult.Ok else InputResult.Rejected
         } finally {
             @Suppress("DEPRECATION")
             try { focused.recycle() } catch (_: Exception) {}
@@ -86,7 +91,22 @@ class InputHandler {
             else -> KeyResult.Unsupported
         }
 
+    private fun acceptsText(node: AccessibilityNodeInfo): Boolean =
+        node.isEditable ||
+            node.actionList.orEmpty().any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+
     enum class KeyResult { Performed, Unsupported, Failed }
+
+    /**
+     * Outcome of `inputText`. `NoFocusedInput` (nothing has input
+     * focus, or the focused node is not a text field) is decided
+     * before any node is touched, so a client may safely send the
+     * request again: a field that was just tapped takes focus a moment
+     * later. `Rejected` means a focused text field refused
+     * `ACTION_SET_TEXT`: the framework did not perform the action.
+     * A field that has only just taken focus does this for a moment.
+     */
+    enum class InputResult { Ok, NoFocusedInput, Rejected }
 
     companion object {
         const val KEYCODE_HOME = 3
