@@ -26,6 +26,7 @@ sys.path.insert(0, str(HERE))
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import SCHEMA, Adapter  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
+from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
 
@@ -66,6 +67,7 @@ def tap(device, tool: Adapter, read, target: str, samples: list[float], arrivals
 
 
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
+    device.turn(scene.get("orientation", "portrait"))
     truth = device.open(scene["screen"])
     timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": []}
     for _ in range(cold_reads):
@@ -85,7 +87,8 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
             element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
-    return {"id": scene["id"], "screen": list(truth.screen), "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
+    return {"id": scene["id"], "orientation": scene.get("orientation", "portrait"), "screen": list(truth.screen),
+            "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
             "timing_ms": {k: [round(v, 1) for v in values] for k, values in timing.items()},
             "summary": summarize(elements, names, timing)}
 
@@ -99,6 +102,8 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
           f"wrong targets {s['wrong_targets']}")
     print(f"  extras {s['extras']}, duplicates {s['duplicates']}, unwanted {s['unwanted']}, "
           f"largest frame error {s['frame_error_max']}, unstable reads {scene['unstable_reads']}")
+    if s["optional"]:
+        print(f"  not scored: found {s['optional_found']}/{s['optional']} optional elements")
     for name, ms in s["ms"].items():
         print(f"  {name:<12} median {ms['median']:>7} ms, p95 {ms['p95']:>7} ms ({ms['samples']})")
     clean = True
@@ -126,7 +131,14 @@ def command_run(args: argparse.Namespace) -> int:
     scenes = [s for s in load_scenes() if s["platform"] == args.platform and (not args.scene or s["id"] in args.scene)]
     if not scenes:
         raise SystemExit("no scene matches")
-    device = IOSSimulator(args.device)
+    device = IOSSimulator(args.device, sim_use=args.bin or "sim-use")
+    about = device.describe()
+    skipped = [s for s in scenes if not runs_on(s, about)]
+    scenes = [s for s in scenes if s not in skipped]
+    for scene in skipped:
+        print(f"skip {scene['id']}: only for {', '.join(scene['devices'])}, this is {about['type']}")
+    if not scenes:
+        raise SystemExit("no scene is for this device")
     options = dict(option.split("=", 1) for option in args.tool_option)
     if args.bin:
         options["bin"] = args.bin
@@ -134,7 +146,7 @@ def command_run(args: argparse.Namespace) -> int:
     result = {
         "schema": SCHEMA, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "tool": {"name": tool.name, "version": tool.version(), "options": options},
-        "device": device.describe(), "host": host(), "load_average": round(os.getloadavg()[0], 1), "scenes": [],
+        "device": about, "host": host(), "load_average": round(os.getloadavg()[0], 1), "scenes": [],
     }
     print(f"{tool.name} {result['tool']['version']} on {result['device']}, load {result['load_average']}")
     clean = True
@@ -142,11 +154,12 @@ def command_run(args: argparse.Namespace) -> int:
         for scene in scenes:
             outcome = run_scene(scene, device, tool, args.reads, args.cold_reads)
             result["scenes"].append(outcome)
-            clean = report(outcome, scene["known"] if args.tool is None else {}) and clean
+            clean = report(outcome, known_on(scene, about) if args.tool is None else {}) and clean
     finally:
         tool.close()
         if args.output:
             Path(args.output).write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n")
+        device.turn("portrait")
     return 0 if clean else 1
 
 
@@ -161,10 +174,6 @@ def command_compare(args: argparse.Namespace) -> int:
         print(f"WORSE   {line}")
     print(f"{len(worse)} worse, {len(better)} better")
     return 1 if worse else 0
-
-
-def load_scenes() -> list[dict]:
-    return json.loads((HERE / "scenes.json").read_text())
 
 
 def main() -> int:

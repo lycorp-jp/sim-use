@@ -63,4 +63,4 @@ def differences(old: dict, new: dict) -> list[str]:
 
 def screen(scene: dict) -> dict:
     """The part of the conditions that a rotation or a window size changes."""
-    return {key: scene[key] for key in ("screen", "area", "unit")}
+    return {"orientation": scene.get("orientation", "portrait"), **{key: scene[key] for key in ("screen", "area", "unit")}}

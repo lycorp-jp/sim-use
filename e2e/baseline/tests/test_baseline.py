@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Frame, ReadElement, Truth, TruthElement  # noqa: E402
 from baseline.rotate import RotationError, rotate  # noqa: E402
+from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
 
 AREA = Frame(0, 0, 400, 800)
@@ -117,6 +118,12 @@ class ProblemTests(unittest.TestCase):
         self.assertEqual(triage(["wrong-target"], known), (["wrong-target"], [], ["missing"]))
         self.assertEqual(triage(["missing"], None), (["missing"], [], []))
 
+    def test_a_problem_that_occurs_sometimes_is_not_fixed_when_it_is_absent(self):
+        known = {"problems": ["false-tap"], "why": "limit", "sometimes": True}
+        self.assertEqual(triage([], known), ([], [], []))
+        self.assertEqual(triage(["false-tap"], known), ([], ["false-tap"], []))
+        self.assertEqual(triage(["missing"], known), (["missing"], [], []))
+
     def test_expectations(self):
         self.assertEqual(problems(self.result(expect="absent")), ["unwanted"])
         self.assertEqual(problems(self.result(expect="optional")), [])
@@ -128,7 +135,7 @@ class CompareTests(unittest.TestCase):
         elements = [element_result(found)]
         summary = summarize(elements, [], {"read_warm": [100, 101, 110]})
         self.old = {"host": "h", "device": "d", "scenes": [{
-            "id": "s", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
+            "id": "s", "orientation": "portrait", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
         self.new = copy.deepcopy(self.old)
 
     def test_equal_results(self):
@@ -173,6 +180,26 @@ class FileTests(unittest.TestCase):
         self.assertEqual(len({scene["id"] for scene in scenes}), len(scenes))
         for known in (entry for scene in scenes for entry in scene["known"].values()):
             self.assertTrue(known["problems"] and known["why"])
+
+
+class SceneTests(unittest.TestCase):
+    PHONE = {"type": "iPhone-17", "runtime": "iOS-27-2"}
+    PAD = {"type": "iPad-mini-A17-Pro", "runtime": "iOS-26-5"}
+
+    def test_a_scene_can_be_for_some_devices_only(self):
+        self.assertTrue(runs_on({}, self.PHONE))
+        self.assertFalse(runs_on({"devices": ["iPad"]}, self.PHONE))
+        self.assertTrue(runs_on({"devices": ["iPhone-Duo", "iPad"]}, self.PAD))
+
+    def test_a_known_problem_can_be_for_one_runtime_only(self):
+        scene = {"known": {"a": {"problems": ["missing"], "why": "x"},
+                           "b": {"problems": ["missing"], "why": "y", "runtime": "iOS-26"}}}
+        self.assertEqual(list(known_on(scene, self.PHONE)), ["a"])
+        self.assertEqual(list(known_on(scene, self.PAD)), ["a", "b"])
+
+    def test_the_ids_in_scenes_json_are_unique(self):
+        ids = [scene["id"] for scene in load_scenes()]
+        self.assertEqual(len(set(ids)), len(ids))
 
 
 class RotateTests(unittest.TestCase):
