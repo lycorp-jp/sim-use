@@ -18,5 +18,29 @@
       "narrow-1": {"problems": ["missing"], "why": "limit: no search in a container narrower than 100 pt"},
       "gap-narrow-icon": {"problems": ["missing"], "why": "limit: no search in a gap smaller than 60 pt"}
     }
+  },
+  {
+    "id": "ios-reorder",
+    "platform": "ios",
+    "screen": "baseline-reorder",
+    "before_taps": "trigger",
+    "known": {
+      "save-first": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"},
+      "save-second": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"},
+      "archive": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"},
+      "delete": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"}
+    }
+  },
+  {
+    "id": "ios-reorder-by-tap",
+    "platform": "ios",
+    "screen": "baseline-reorder",
+    "before_taps": "tap:reorder",
+    "known": {
+      "save-first": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"},
+      "save-second": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"},
+      "archive": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"},
+      "delete": {"problems": ["wrong-target"], "why": "by design: @N is the coordinate of the last ui"}
+    }
   }
 ]

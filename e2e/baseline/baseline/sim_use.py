@@ -15,6 +15,8 @@ class SimUse(Adapter):
     def __init__(self, device: str, options: dict[str, str]):
         super().__init__(device, options)
         self.binary = options.get("bin", "sim-use")
+        #: "id" taps `#<id>`, which reads the screen again, where there is one.
+        self.refs = options.get("refs", "alias")
 
     def _run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([self.binary, *arguments], capture_output=True, text=True, timeout=120)
@@ -41,7 +43,8 @@ class SimUse(Adapter):
         ]
 
     def tap(self, element: ReadElement) -> TapResult:
-        done = self._run("tap", str(element.handle), "--device", self.device)
+        target = f"#{element.id}" if self.refs == "id" and element.id else str(element.handle)
+        done = self._run("tap", target, "--device", self.device)
         return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip())
 
     def close(self) -> None:

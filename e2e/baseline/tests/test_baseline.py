@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
-from baseline.contract import Frame, ReadElement, Truth, TruthElement  # noqa: E402
+from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
 from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
+from run import run_scene  # noqa: E402
 
 AREA = Frame(0, 0, 400, 800)
 
@@ -153,6 +154,58 @@ class CompareTests(unittest.TestCase):
 
     def test_a_scene_that_was_not_run_is_worse(self):
         self.assertEqual(len(compare(self.old, {**self.old, "scenes": []})[0]), 1)
+
+
+class ReorderingDevice:
+    """Two buttons that trade places on a trigger or on a tap on the third."""
+
+    def __init__(self):
+        self.order, self.log = ["a", "b", "swap"], []
+
+    def open(self, _: str) -> Truth:
+        return truth(*(icon(id, 10 + 20 * n, tappable=True) for n, id in enumerate(self.order)))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+    def answers(self) -> bytes:
+        return "".join(self.order).encode()
+
+    def trigger(self) -> None:
+        self.order[:2] = reversed(self.order[:2])
+
+    def wait_for_change(self, before: bytes) -> None:
+        assert self.answers() != before
+
+    def touch(self, id: str) -> None:
+        self.log.append({"id": id, "time": 0})
+        if id == "swap":
+            self.trigger()
+
+
+class ReorderTests(unittest.TestCase):
+    def score(self, how: str, by_place: bool) -> dict[str, list[str]]:
+        device = ReorderingDevice()
+
+        class Tool(Adapter):
+            def read(self):
+                return [ReadElement(e.name, e.frame, id=e.id) for e in device.open("").elements]
+
+            def tap(self, element):
+                place = int((element.frame.x - 10) / 20)
+                device.touch(device.order[place] if by_place else element.id)
+                return TapResult(ok=True)
+
+        scene = {"id": "s", "screen": "s", "before_taps": how}
+        result = run_scene(scene, device, Tool("", {}), reads=1, cold_reads=1)
+        self.assertTrue(all(e["tap"] for e in result["elements"]))
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_a_reference_to_the_old_place_taps_the_other_button(self):
+        for how in ("trigger", "tap:swap"):
+            self.assertEqual(self.score(how, by_place=False), {"a": [], "b": [], "swap": []})
+        self.assertEqual(self.score("tap:swap", by_place=True),
+                         {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
 
 
 class FileTests(unittest.TestCase):

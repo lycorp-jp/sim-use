@@ -65,6 +65,22 @@ def tap(device, tool: Adapter, read, target: str, samples: list[float], arrivals
     return {"reported": result.ok, "hit": hit, "received": received, "message": "" if hit else result.message}
 
 
+def change(how: str, device, tool: Adapter, pending: list, timing: dict[str, list[float]]) -> list:
+    """Moves the elements of the scene between the reading and the taps: with
+    a tap of the tool ("tap:<id>"), or without a touch ("trigger"). Returns
+    the elements that are left to tap."""
+    before = device.answers()
+    if how == "trigger":
+        device.trigger()
+    else:
+        for item, element in pending:
+            if how == f"tap:{item.truth.id}":
+                element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
+        pending = [(item, element) for item, element in pending if element["tap"] is None]
+    device.wait_for_change(before)
+    return pending
+
+
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
     truth = device.open(scene["screen"])
     timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": []}
@@ -80,9 +96,12 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
 
     matches, extras = match(truth, reading)
     elements = [element_result(item) for item in matches]
-    for item, element in zip(matches, elements):
-        if item.truth.tappable and item.read is not None and item.truth.expect == "listed":
-            element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
+    pending = [(item, element) for item, element in zip(matches, elements)
+               if item.truth.tappable and item.read is not None and item.truth.expect == "listed"]
+    if how := scene.get("before_taps"):
+        pending = change(how, device, tool, pending, timing)
+    for item, element in pending:
+        element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
     return {"id": scene["id"], "screen": list(truth.screen), "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
