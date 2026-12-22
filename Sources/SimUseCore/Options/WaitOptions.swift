@@ -67,7 +67,8 @@ public struct WaitOptions: ParsableArguments {
         if quiet != nil && !stable {
             throw ValidationError("--quiet only applies with --stable.")
         }
-        for (flag, value) in [("--timeout", timeout), ("--poll-interval", pollInterval), ("--quiet", quiet ?? 1)] where value <= 0 {
+        for (flag, value) in [("--timeout", timeout), ("--poll-interval", pollInterval), ("--quiet", quiet ?? 1)]
+        where !value.isFinite || value <= 0 {
             throw ValidationError(WaitError.invalidDuration(flag: flag).errorDescription ?? "\(flag) must be above 0.")
         }
         if let labelRegex {
@@ -111,15 +112,17 @@ public struct WaitOptions: ParsableArguments {
           sim-use wait --stable --device <id>
           sim-use wait --label "Done" --stable --device <id>   # appears, then rests
 
-        Stable means that two reads at least --quiet seconds apart show the \
-        same elements in the same places. A screen with a running animation or \
-        a ticking counter never becomes stable; wait for an element instead. \
-        Stable also cannot know that a change is still to come: right after an \
-        action whose result you know, wait for that result (an element of the \
-        new screen), not for --stable alone.
+        Stable is about the outline, not the pixels: two reads at least --quiet \
+        seconds apart list the same elements in the same places. An animation \
+        or a video that changes no element does not delay it, and a value that \
+        changes more slowly than --quiet does not prevent it. Stable also \
+        cannot know that a change is still to come: right after an action \
+        whose result you know, wait for that result (an element of the new \
+        screen), not for --stable alone.
 
         Exit code 0 when the condition held. On a timeout the command fails and \
-        says what the last read showed. `wait` does not change the `@N` numbers \
-        of your last `ui`.
+        says what the last read showed. `wait` does not renumber the `@N` of your \
+        last `ui`; if the screen changed since then, read it again before you \
+        use them.
         """
 }

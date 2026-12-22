@@ -57,17 +57,40 @@ public struct IOSSimWaitCommand: SimUseExecutableCommand {
             now: { (clock.now - start).seconds },
             sleep: { try await Task.sleep(for: .seconds($0)) },
             fetch: {
-                // The same read and the same outline as `ui`, so a name
-                // the agent saw there is the name it can wait for. The
-                // alias cache is not written: the caller's `@N` numbers
-                // come from their last `ui` and must survive a wait.
-                let roots = try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger)
-                let outline = OutlineFormatter.render(tree: roots)
-                return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
+                // The same read as `ui`. The alias cache is not written:
+                // `wait` must not renumber the caller's `@N`.
+                let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(for: udid, logger: logger)
+                let decoder = JSONDecoder()
+                let tree: [AccessibilityElement]
+                if let roots = try? decoder.decode([AccessibilityElement].self, from: fetched.data) {
+                    tree = roots
+                } else {
+                    tree = [try decoder.decode(AccessibilityElement.self, from: fetched.data)]
+                }
+                return Self.snapshot(
+                    tree: tree,
+                    routing: fetched.routing,
+                    interfaceSize: fetched.calibration?.uiScreenSize()
+                )
             }
         )
         result.platform = "ios"
         return result
+    }
+
+    /// The outline `ui` would print for this tree. Off the main display the
+    /// interface size comes from CoreDevice, as in `ui`: a rotated
+    /// secondary display keeps its panel-portrait root frame, and without
+    /// the real size the formatter drops elements it takes for off-screen.
+    static func snapshot(
+        tree: [AccessibilityElement],
+        routing: RoutingDisplay,
+        interfaceSize: (width: Double, height: Double)?
+    ) -> WaitSnapshot {
+        var screenSize: (width: Double, height: Double)?
+        if case .secondary = routing { screenSize = interfaceSize }
+        let outline = OutlineFormatter.render(tree: tree, screenSize: screenSize)
+        return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {

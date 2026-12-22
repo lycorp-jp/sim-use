@@ -216,10 +216,12 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
     case nothingToWaitFor
     case invalidPattern(pattern: String, reason: String)
     case invalidDuration(flag: String)
-    /// The selector condition did not hold before the deadline.
+    /// The selector condition did not hold at the deadline.
     case timedOut(selector: String, absent: Bool, timeout: TimeInterval, reads: Int, appLabel: String, entryCount: Int, matchCount: Int)
-    /// The screen kept changing until the deadline.
-    case notStable(timeout: TimeInterval, quiet: TimeInterval, reads: Int, changes: Int, appLabel: String)
+    /// The outline was not seen unchanged for the quiet time before the
+    /// deadline. `changes` is how often it differed from the read before;
+    /// with 0 the deadline came before two reads far enough apart.
+    case notStable(timeout: TimeInterval, quiet: TimeInterval, reads: Int, changes: Int, appLabel: String, entryCount: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -228,7 +230,7 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
         case .invalidPattern(let pattern, let reason):
             return "--label-regex '\(pattern)' is not a valid regular expression: \(reason)"
         case .invalidDuration(let flag):
-            return "\(flag) must be a number of seconds above 0."
+            return "\(flag) must be a finite number of seconds above 0."
         case .timedOut(let selector, let absent, let timeout, let reads, let appLabel, let entryCount, let matchCount):
             let seconds = String(format: "%g", timeout)
             if absent {
@@ -237,9 +239,14 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
             }
             return "Timed out after \(seconds)s: no element matched \(selector). "
                 + "Last screen: \(appLabel), \(entryCount) elements, read \(reads) time(s)."
-        case .notStable(let timeout, let quiet, let reads, let changes, let appLabel):
-            return "The screen did not stay unchanged for \(String(format: "%g", quiet))s within \(String(format: "%g", timeout))s: "
-                + "it changed \(changes) time(s) in \(reads) reads. Last screen: \(appLabel)."
+        case .notStable(let timeout, let quiet, let reads, let changes, let appLabel, let entryCount):
+            let last = "Last screen: \(appLabel), \(entryCount) elements, read \(reads) time(s)."
+            if changes == 0 {
+                return "Timed out after \(String(format: "%g", timeout))s before two reads \(String(format: "%g", quiet))s apart "
+                    + "could be compared; the outline did not change in that time. \(last)"
+            }
+            return "Timed out after \(String(format: "%g", timeout))s: the outline changed \(changes) time(s) and was not seen "
+                + "unchanged for \(String(format: "%g", quiet))s. \(last)"
         }
     }
 
@@ -251,8 +258,10 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
             return absent
                 ? "Nothing was sent to the device. Run `sim-use ui` to see what is still on screen."
                 : "Nothing was sent to the device. Run `sim-use ui` to see the current screen and the names it shows."
-        case .notStable:
-            return "Nothing was sent to the device. A screen with a running animation, a video or a ticking counter never becomes stable: wait for a specific element instead, or raise --timeout."
+        case .notStable(_, _, _, let changes, _, _):
+            return changes == 0
+                ? "Nothing was sent to the device. Raise --timeout, or lower --quiet: the timeout must leave room for two reads that far apart."
+                : "Nothing was sent to the device. Something in the outline keeps changing (a counter, a progress value, a list that still loads). Wait for a specific element instead, or raise --timeout."
         }
     }
 }
@@ -269,95 +278,90 @@ public enum WaitEngine {
     ) async throws -> WaitResult {
         let selector = request.selector.flatMap { $0.isEmpty ? nil : $0 }
         guard selector != nil || request.stable else { throw WaitError.nothingToWaitFor }
-        guard request.timeout > 0 else { throw WaitError.invalidDuration(flag: "--timeout") }
-        guard request.pollInterval > 0 else { throw WaitError.invalidDuration(flag: "--poll-interval") }
-        guard !request.stable || request.quiet > 0 else { throw WaitError.invalidDuration(flag: "--quiet") }
+        guard request.timeout.isFinite, request.timeout > 0 else { throw WaitError.invalidDuration(flag: "--timeout") }
+        guard request.pollInterval.isFinite, request.pollInterval > 0 else { throw WaitError.invalidDuration(flag: "--poll-interval") }
+        guard !request.stable || (request.quiet.isFinite && request.quiet > 0) else {
+            throw WaitError.invalidDuration(flag: "--quiet")
+        }
+
+        var conditions: [String] = []
+        if selector != nil { conditions.append(request.absent ? "absent" : "present") }
+        if request.stable { conditions.append("stable") }
 
         let start = now()
         let deadline = start + request.timeout
         var reads = 0
-        var snapshot = try await fetch()
-        var readAt = now()
-        reads += 1
+        var changes = 0
+        // The outline that is being watched for the quiet time, and when
+        // it was first read. Nil while the selector does not hold.
+        var quietSignature: [WaitSnapshot.Signature]?
+        var quietSince: TimeInterval = 0
 
-        var element: WaitResult.Element?
-        var matchCount: Int?
-        var conditions: [String] = []
+        while true {
+            // Every read except the first starts before the deadline. A
+            // read that is already running may finish after it.
+            let snapshot = try await fetch()
+            let readAt = now()
+            reads += 1
 
-        if let selector {
-            while true {
-                let matches = try selector.matches(in: snapshot.entries)
-                if request.absent ? matches.isEmpty : !matches.isEmpty {
-                    if let first = matches.first, !request.absent {
-                        element = WaitResult.Element(role: first.role, label: first.label, frame: first.frame)
-                        matchCount = matches.count
-                    }
-                    break
+            let matches = try selector?.matches(in: snapshot.entries) ?? []
+            let selectorHolds = selector == nil || (request.absent ? matches.isEmpty : !matches.isEmpty)
+
+            if selectorHolds {
+                // Every answer comes from this read, the last one.
+                let element = request.absent ? nil : matches.first.map {
+                    WaitResult.Element(role: $0.role, label: $0.label, frame: $0.frame)
                 }
-                if now() >= deadline {
+                func result() -> WaitResult {
+                    WaitResult(
+                        condition: conditions.joined(separator: "+"),
+                        elapsed: readAt - start,
+                        reads: reads,
+                        element: element,
+                        matchCount: selector == nil || request.absent ? nil : matches.count,
+                        changes: request.stable ? changes : nil
+                    )
+                }
+                guard request.stable else { return result() }
+
+                let signature = snapshot.signature
+                if let watched = quietSignature, watched == signature {
+                    if readAt - quietSince >= request.quiet { return result() }
+                } else {
+                    if quietSignature != nil { changes += 1 }
+                    quietSignature = signature
+                    quietSince = readAt
+                }
+            } else {
+                // The selector stopped holding: the quiet time starts over
+                // when it holds again.
+                if quietSignature != nil { changes += 1 }
+                quietSignature = nil
+            }
+
+            // Sleep to the next read: the poll interval, or sooner when
+            // the quiet time ends first, and never past the deadline.
+            var pause = request.pollInterval
+            if quietSignature != nil {
+                pause = min(pause, max(quietSince + request.quiet - now(), 0.01))
+            }
+            let remaining = deadline - now()
+            if remaining > 0 {
+                try await sleep(min(pause, remaining))
+            }
+            if now() >= deadline {
+                if !selectorHolds, let selector {
                     throw WaitError.timedOut(
                         selector: selector.summary, absent: request.absent, timeout: request.timeout,
                         reads: reads, appLabel: snapshot.appLabel, entryCount: snapshot.entries.count,
                         matchCount: matches.count
                     )
                 }
-                try await sleep(min(request.pollInterval, max(deadline - now(), 0)))
-                snapshot = try await fetch()
-                readAt = now()
-                reads += 1
+                throw WaitError.notStable(
+                    timeout: request.timeout, quiet: request.quiet, reads: reads, changes: changes,
+                    appLabel: snapshot.appLabel, entryCount: snapshot.entries.count
+                )
             }
-            conditions.append(request.absent ? "absent" : "present")
         }
-
-        var changes: Int?
-        if request.stable {
-            // The screen is stable when a later read equals an earlier one
-            // and at least `quiet` seconds lie between the two. One read
-            // can never prove it.
-            var unchangedSince = readAt
-            var signature = snapshot.signature
-            var changeCount = 0
-            while true {
-                if now() >= deadline {
-                    throw WaitError.notStable(
-                        timeout: request.timeout, quiet: request.quiet, reads: reads,
-                        changes: changeCount, appLabel: snapshot.appLabel
-                    )
-                }
-                let untilQuiet = unchangedSince + request.quiet - now()
-                let pause = max(min(request.pollInterval, untilQuiet), 0.01)
-                try await sleep(min(pause, max(deadline - now(), 0.01)))
-                snapshot = try await fetch()
-                readAt = now()
-                reads += 1
-                let next = snapshot.signature
-                if next != signature {
-                    signature = next
-                    unchangedSince = readAt
-                    changeCount += 1
-                } else if readAt - unchangedSince >= request.quiet {
-                    break
-                }
-            }
-            changes = changeCount
-            if let selector, !request.absent {
-                // Report the element where it came to rest.
-                let matches = try selector.matches(in: snapshot.entries)
-                if let first = matches.first {
-                    element = WaitResult.Element(role: first.role, label: first.label, frame: first.frame)
-                    matchCount = matches.count
-                }
-            }
-            conditions.append("stable")
-        }
-
-        return WaitResult(
-            condition: conditions.joined(separator: "+"),
-            elapsed: now() - start,
-            reads: reads,
-            element: element,
-            matchCount: matchCount,
-            changes: changes
-        )
     }
 }

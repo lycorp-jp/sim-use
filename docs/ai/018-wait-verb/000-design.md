@@ -61,11 +61,17 @@ which is the wrong answer to "is it there yet".
 
 ### What stable means
 
-Two reads show the same screen when the entries are equal in role, label,
-value, frame, states and identifiers, in the same order. The `@N` numbers are
-not compared. The screen is stable when a read equals the read before it and
-at least `--quiet` seconds lie between the first of the equal reads and the
+Stable is a statement about the outline, not about the pixels. Two reads
+show the same outline when the entries are equal in role, label, value,
+frame, states and identifiers, in the same order. The `@N` numbers are not
+compared. The outline is stable when a read equals an earlier read and at
+least `--quiet` seconds lie between the first of the equal reads and the
 last. One read never proves it.
+
+With a selector and `--stable`, the selector must hold on every read of the
+quiet time. A read where it does not hold starts the quiet time over, and
+the reported element comes from the last read. A match that was there once
+and went away is not a success.
 
 The default quiet time is 0.5 s on iOS and 0.3 s on Android. On iOS a push or
 a sheet has its final frames in the accessibility tree from the first frame
@@ -75,12 +81,30 @@ transitions run for 0.3 to 0.5 s, so half a second without a change covers
 them. On Android a read takes about 0.1 s and the tree follows the
 animation, so 0.3 s is enough to see two equal reads after it ends.
 
+### Deadline
+
+No read starts at or after the deadline. A read that is already running may
+finish after it, and its result counts. Durations must be finite, so a wait
+cannot hold the device's command queue forever.
+
+A timeout names what was not reached. For a selector it is the selector and
+the number of matches on the last read. For stable it says whether the
+outline kept changing, or whether the deadline came before two reads far
+enough apart could be compared; the two cases have different hints.
+
 ### What it does not touch
 
-`wait` does not write the alias cache. The `@N` numbers of the caller's last
-`ui` stay valid across a wait. On Android this needed a `writeCache`
-parameter on `AndroidDeviceController.describeUI`; on iOS the command calls
-the fetcher and the outline formatter directly.
+`wait` does not write the alias cache, so it does not renumber the `@N` of
+the caller's last `ui`. That is not a promise that those numbers are still
+right: `@N` is a stored coordinate, and after the screen changed the caller
+must read it again. On Android this needed a `writeCache` parameter on
+`AndroidDeviceController.describeUI`.
+
+On iOS the command uses the same fetch as `ui` and renders the outline with
+the same interface size. Off the main display the application root keeps the
+panel's portrait frame while a rotated interface is wider; without the size
+from CoreDevice the formatter drops elements it takes for off-screen, and
+`--absent` could succeed for an element that `ui` lists.
 
 The bridge and its protocol version do not change. The service already
 receives window-change events and drops them; using them would need a new
@@ -109,14 +133,16 @@ with every installed bridge.
   before the keyboard started to appear: the tree was unchanged for 0.3 s
   first. After an action with a known result the caller must wait for that
   result (an element appears or goes away). The help text says so.
-- A screen with a running animation, a video or a counter never becomes
-  stable. The error says so and suggests waiting for an element.
+- Stable does not see pixels. An animation or a video that changes no
+  outline entry does not delay it. A value that changes more slowly than
+  the quiet time (a one-second counter with `--quiet 0.3`) does not prevent
+  it either.
 - The status bar clock changes once a minute; a wait that crosses the minute
   takes one more quiet period.
 - An iOS read takes about 0.7 s, so `--stable` takes at least two reads,
   about 1.5 s.
-- A success can be reported slightly after `--timeout`: the deadline is
-  checked before each sleep, not during a read.
+- A success can be reported slightly after `--timeout` when the last read
+  started before the deadline and finished after it.
 - Physical iOS devices are refused, like the other verbs that need more than
   the audit channel.
 
@@ -124,7 +150,11 @@ with every installed bridge.
 
 - `Tests/SimUseCoreTests/WaitEngineTests.swift`: the matcher and the loop on
   a fake clock (appears late, times out, absent, stable after movement, never
-  stable, selector then stable, invalid requests).
+  stable, selector then stable, a match that goes away again, a match that
+  flickers and then stays, no read after the deadline, durations that are
+  not finite).
+- `Tests/IOSSimWaitSnapshotTests.swift`: the outline on a rotated secondary
+  display keeps an element beyond the root frame.
 - `Tests/WaitTests.swift` (iOS E2E): the delayed element of the Playground's
   batch screen, a timeout, absent, stable, and the alias cache staying
   byte-identical.
