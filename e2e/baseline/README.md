@@ -14,7 +14,7 @@ python3 e2e/baseline/run.py run --device <UDID> --bin .build/debug/sim-use --out
 python3 e2e/baseline/run.py compare /tmp/old.json /tmp/new.json
 ```
 
-`run` exits with 1 when an element has a problem that `scenes.json` does not list as known. `compare` exits with 1 when something is worse. Times are comparable only between runs on the same machine, the same device and with no other load.
+`run` exits with 1 when an element has a problem that `scenes.json` does not list as known. `compare` exits with 1 when something is worse. Times are comparable only between runs with no other load. `compare` does not compare them when the machine, the device or the size of the screen is different.
 
 | Problem | Meaning |
 | --- | --- |
@@ -23,7 +23,7 @@ python3 e2e/baseline/run.py compare /tmp/old.json /tmp/new.json
 | `misnamed` | The place is correct and the name is not. |
 | `unwanted` | The scene hides the element from accessibility, but the tool reported it. |
 | `false-tap` | The tool reported a tap that no element received. |
-| `wrong-target` | A different element received the tap. |
+| `wrong-target` | A different element received the tap. A touch on the background is a `false-tap` or `tap-failed`. |
 | `tap-failed` | The tool reported an error and no element received the tap. |
 
 Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `tap` the duration of the tap command, and `tap_arrival` the time from its start until the app received the touch.
@@ -63,7 +63,7 @@ The runner deletes the files of the last run, starts the app on the screen and w
 
 `events.jsonl` has one line for each touch, `{"id": "plain-8", "time": 1782144000.123}`. `id` is absent when no element received the touch. `time` is seconds since 1970 on the clock of the host.
 
-A known problem stays in the scene. Add the element to `known` in `scenes.json` with the issue or the limit that explains it, `{"sheet-cancel": "#187"}`; the runner says `FIXED` when it no longer occurs.
+A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs.
 
 ## Score another tool
 

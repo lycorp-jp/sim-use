@@ -72,6 +72,7 @@ class Truth:
 
     scene: str
     unit: str
+    screen: tuple[float, float]
     area: Frame
     elements: tuple[TruthElement, ...]
 
@@ -95,7 +96,7 @@ class Truth:
         # A small device can push elements off the screen. Nobody can read
         # those, so they are not part of the answers.
         visible = tuple(element for element in elements if area.contains(element.frame.center))
-        return cls(scene=data["scene"], unit=data["unit"], area=area, elements=visible)
+        return cls(scene=data["scene"], unit=data["unit"], screen=tuple(data["screen"]), area=area, elements=visible)
 
 
 @dataclass(frozen=True)

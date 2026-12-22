@@ -23,15 +23,17 @@ class Match:
 def match(truth: Truth, reading: list[ReadElement]) -> tuple[list[Match], list[ReadElement]]:
     """Pairs each true element with at most one reading, the best pairs first.
 
-    An id decides alone. Without one the frames must overlap, because a tool
-    that reports the right name in the wrong place sends the tap there. Also
-    returns the readings in the scene's area that belong to no element."""
+    An id of the scene decides alone. Without one the frames must overlap,
+    because a tool that reports the right name in the wrong place sends the
+    tap there. Also returns the readings in the scene's area that belong to
+    no element."""
+    ids = {element.id for element in truth.elements}
     candidates = []
     for t, element in enumerate(truth.elements):
         for r, read in enumerate(reading):
             overlap = element.overlap(read.frame)
-            same_id = bool(read.id) and read.id == element.id
-            if same_id or overlap >= SAME_ELEMENT:
+            same_id = read.id == element.id
+            if same_id or (read.id not in ids and overlap >= SAME_ELEMENT and not covered(truth, element, read)):
                 candidates.append((same_id, read.name == element.name, overlap, -t, -r))
     matches = [Match(element) for element in truth.elements]
     used: set[int] = set()
@@ -44,13 +46,25 @@ def match(truth: Truth, reading: list[ReadElement]) -> tuple[list[Match], list[R
     for r, read in enumerate(reading):
         if r in used or not truth.area.contains(read.frame.center):
             continue
-        same_place = [m for m in matches if m.truth.overlap(read.frame) >= SAME_ELEMENT]
-        if same_place:
-            same_place[0].duplicates.append(read)
+        same = [m for m in matches if m.truth.id == read.id] or [
+            m for m in matches
+            if m.truth.overlap(read.frame) >= SAME_ELEMENT and not covered(truth, m.truth, read)]
+        if same:
+            same[0].duplicates.append(read)
         elif not any(read.frame.contains(e.frame.center) for e in truth.elements):
             # A reading around other elements is their container, not an error.
             extras.append(read)
     return matches, extras
+
+
+def covered(truth: Truth, element: TruthElement, read: ReadElement) -> bool:
+    """True when `element` is hidden and a listed one in the same place
+    explains the reading as well. A place alone does not show that a tool saw
+    the layer behind; the name of that layer does."""
+    if element.expect != "absent":
+        return False
+    front = [e for e in truth.elements if e.expect == "listed" and e.overlap(read.frame) >= SAME_ELEMENT]
+    return bool(front) and (read.name != element.name or any(e.name == read.name for e in front))
 
 
 def element_result(item: Match) -> dict:
@@ -84,12 +98,21 @@ def problems(element: dict) -> list[str]:
     if not element["named"]:
         found.append("misnamed")
     if (tap := element["tap"]) and not tap["hit"]:
-        if tap["received"]:
+        # A touch on the background has no id, so no element received it.
+        if any(tap["received"]):
             found.append("wrong-target")
         else:
             # The tool must not report an action that did not happen.
             found.append("false-tap" if tap["reported"] else "tap-failed")
     return found
+
+
+def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], list[str]]:
+    """Splits the problems of an element into (new, known, no longer there).
+    An entry in scenes.json covers only the codes that it names."""
+    expected = known["problems"] if known else []
+    return ([c for c in codes if c not in expected], [c for c in codes if c in expected],
+            [c for c in expected if c not in codes])
 
 
 def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:

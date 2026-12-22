@@ -8,10 +8,14 @@ from .score import problems
 #: A median must grow by this factor, and also pass the old p95, to count as
 #: slower. Smaller changes are in the noise of a simulator.
 SLOWER = 1.2
+#: The conditions of a whole run.
+MACHINE = ("host", "device")
 
 
 def compare(old: dict, new: dict) -> tuple[list[str], list[str]]:
-    """Returns (worse, better), one line for each change."""
+    """Returns (worse, better), one line for each change. Compares times only
+    when the conditions were the same."""
+    same_machine = all(old[key] == new[key] for key in MACHINE)
     worse: list[str] = []
     better: list[str] = []
     before = {scene["id"]: scene for scene in old["scenes"]}
@@ -34,6 +38,8 @@ def compare(old: dict, new: dict) -> tuple[list[str], list[str]]:
             x, y = a["summary"][key], b["summary"][key]
             if x != y:
                 (worse if y > x else better).append(f"{scene_id}: {key} {x} -> {y}")
+        if not same_machine or screen(a) != screen(b):
+            continue
         for name in sorted(a["summary"]["ms"].keys() & b["summary"]["ms"].keys()):
             x, y = a["summary"]["ms"][name], b["summary"]["ms"][name]
             line = f"{scene_id}: {name} {x['median']} -> {y['median']} ms"
@@ -46,5 +52,15 @@ def compare(old: dict, new: dict) -> tuple[list[str], list[str]]:
 
 def differences(old: dict, new: dict) -> list[str]:
     """Conditions that make the times of two results not comparable."""
-    keys = ("host", "device")
-    return [f"{key}: {old[key]} / {new[key]}" for key in keys if old[key] != new[key]]
+    lines = [f"{key}: {old[key]} / {new[key]}" for key in MACHINE if old[key] != new[key]]
+    after = {scene["id"]: scene for scene in new["scenes"]}
+    for a in old["scenes"]:
+        b = after.get(a["id"])
+        if b and screen(a) != screen(b):
+            lines.append(f"screen of {a['id']}: {screen(a)} / {screen(b)}")
+    return lines
+
+
+def screen(scene: dict) -> dict:
+    """The part of the conditions that a rotation or a window size changes."""
+    return {key: scene[key] for key in ("screen", "area", "unit")}

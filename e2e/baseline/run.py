@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import SCHEMA, Adapter  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
-from baseline.score import element_result, match, problems, summarize  # noqa: E402
+from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
 
 #: How long a touch can take to arrive after the tool returned.
@@ -84,12 +84,13 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
         if item.truth.tappable and item.read is not None and item.truth.expect == "listed":
             element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
-    return {"id": scene["id"], "elements": elements, "extras": names, "unstable_reads": unstable,
+    area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
+    return {"id": scene["id"], "screen": list(truth.screen), "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
             "timing_ms": {k: [round(v, 1) for v in values] for k, values in timing.items()},
             "summary": summarize(elements, names, timing)}
 
 
-def report(scene: dict, known: dict[str, str]) -> bool:
+def report(scene: dict, known: dict[str, dict]) -> bool:
     """Prints one scene. Returns False when it has a problem nobody recorded."""
     s = scene["summary"]
     print(f"\n{scene['id']}")
@@ -102,15 +103,15 @@ def report(scene: dict, known: dict[str, str]) -> bool:
         print(f"  {name:<12} median {ms['median']:>7} ms, p95 {ms['p95']:>7} ms ({ms['samples']})")
     clean = True
     for element in scene["elements"]:
-        codes = problems(element)
-        reason = known.get(element["id"])
-        if codes and reason:
-            print(f"  known    {element['id']}: {', '.join(codes)} ({reason})")
-        elif codes:
+        new, expected, fixed = triage(problems(element), known.get(element["id"]))
+        why = known.get(element["id"], {}).get("why")
+        if expected:
+            print(f"  known    {element['id']}: {', '.join(expected)} ({why})")
+        if fixed:
+            print(f"  FIXED    {element['id']}: no longer {', '.join(fixed)}, update scenes.json ({why})")
+        if new:
             clean = False
-            print(f"  PROBLEM  {element['id']}: {', '.join(codes)}")
-        elif reason:
-            print(f"  FIXED    {element['id']}: remove it from scenes.json ({reason})")
+            print(f"  PROBLEM  {element['id']}: {', '.join(new)}")
     for extra in scene["extras"]:
         print(f"  extra    {extra}")
     return clean
@@ -152,7 +153,7 @@ def command_run(args: argparse.Namespace) -> int:
 def command_compare(args: argparse.Namespace) -> int:
     old, new = (json.loads(Path(path).read_text()) for path in (args.old, args.new))
     for line in differences(old, new):
-        print(f"note: different {line}; do not compare the times")
+        print(f"note: different {line}; its times are not compared")
     worse, better = compare(old, new)
     for line in better:
         print(f"better  {line}")
