@@ -198,7 +198,7 @@ public enum OutlineFormatter {
             entries.append(Outline.Entry(
                 aliases: Outline.Aliases(at: index + 1, list: listAlias),
                 role: role,
-                label: rawLabel(for: element),
+                label: element.displayName,
                 frame: item.frame,
                 region: region,
                 states: stateTags(for: element),
@@ -397,16 +397,6 @@ public enum OutlineFormatter {
 
     // MARK: - Per-element rendering helpers
 
-    private static func rawLabel(for element: AccessibilityElement) -> String {
-        if let label = element.normalizedLabel, !label.isEmpty {
-            return label
-        }
-        if let value = element.normalizedValue, !value.isEmpty {
-            return value
-        }
-        return ""
-    }
-
     private static func stateTags(for element: AccessibilityElement) -> [String] {
         var tags: [String] = []
 
@@ -426,10 +416,10 @@ public enum OutlineFormatter {
            let value = element.normalizedValue,
            !value.isEmpty,
            // A label-less element already surfaces its value in the
-           // label slot (`rawLabel` fallback); repeating it as a tag
+           // label slot (`displayName`); repeating it as a tag
            // would double-print. Same guard as Android's
            // `AndroidClassifier.effectiveValue` (text == label → nil).
-           value != rawLabel(for: element)
+           value != element.displayName
         {
             let rendered = escapeAndTruncate(value, maxGraphemes: 30)
             tags.append("value=\"\(rendered)\"")

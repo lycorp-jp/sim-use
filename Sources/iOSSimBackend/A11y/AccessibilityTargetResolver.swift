@@ -387,7 +387,9 @@ public struct AccessibilityTargetResolver {
             // agent copies back never equals the newline-bearing label.
             // The fallback only runs when the exact pass found nothing,
             // so existing exact matches are never altered.
-            let matches = SelectorTextMatcher.filterEquals(allElements, query: rawValue) { $0.AXLabel }
+            let matches = matchesByName(allElements) { elements, name in
+                SelectorTextMatcher.filterEquals(elements, query: rawValue, text: name)
+            }
             return try selectBestLabelMatch(
                 matches,
                 kind: "--label",
@@ -403,7 +405,9 @@ public struct AccessibilityTargetResolver {
                 fallbackPool: allElements
             )
         case .labelContains(let rawValue):
-            let matches = SelectorTextMatcher.filterContains(allElements, needle: rawValue) { $0.AXLabel }
+            let matches = matchesByName(allElements) { elements, name in
+                SelectorTextMatcher.filterContains(elements, needle: rawValue, text: name)
+            }
             return try selectBestLabelMatch(
                 matches,
                 kind: "--label-contains",
@@ -421,10 +425,12 @@ public struct AccessibilityTargetResolver {
                     reason: error.localizedDescription
                 )
             }
-            let matches = allElements.filter { element in
-                guard let label = element.normalizedLabel else { return false }
-                let range = NSRange(label.startIndex..<label.endIndex, in: label)
-                return regex.firstMatch(in: label, options: [], range: range) != nil
+            let matches = matchesByName(allElements) { elements, name in
+                elements.filter { element in
+                    guard let label = name(element)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+                    let range = NSRange(label.startIndex..<label.endIndex, in: label)
+                    return regex.firstMatch(in: label, options: [], range: range) != nil
+                }
             }
             return try selectBestLabelMatch(
                 matches,
@@ -433,6 +439,18 @@ public struct AccessibilityTargetResolver {
                 fallbackPool: allElements
             )
         }
+    }
+
+    /// Match labels first. The outline shows the value of an element that has
+    /// no label in the label position, so when no label matches, match those
+    /// names too. An element with a matching label always wins.
+    private static func matchesByName(
+        _ elements: [AccessibilityElement],
+        filter: ([AccessibilityElement], (AccessibilityElement) -> String?) -> [AccessibilityElement]
+    ) -> [AccessibilityElement] {
+        let labelled = filter(elements) { $0.AXLabel }
+        if !labelled.isEmpty { return labelled }
+        return filter(elements.filter { $0.normalizedLabel?.isEmpty != false }) { $0.AXValue }
     }
 
     private static func selectUniqueMatch(
@@ -495,7 +513,7 @@ public struct AccessibilityTargetResolver {
         )
     }
 
-    /// Pull a de-duplicated, capped list of `AXLabel` strings to surface in
+    /// Pull a de-duplicated, capped list of outline names to surface in
     /// the error hint. When `pool` (the matched set) is empty we sample
     /// from `fallback` (the post-element-type tree) so `notFound` still
     /// shows what is reachable on screen.
@@ -507,7 +525,8 @@ public struct AccessibilityTargetResolver {
         var seen = Set<String>()
         var ordered: [String] = []
         for element in source {
-            guard let label = element.normalizedLabel, !label.isEmpty else { continue }
+            let label = element.displayName
+            guard !label.isEmpty else { continue }
             if seen.insert(label).inserted {
                 ordered.append(label)
                 if ordered.count >= candidateCap { break }
@@ -524,7 +543,7 @@ public struct AccessibilityTargetResolver {
         matches.prefix(candidateCap).map { element in
             let type = element.type.map { " [\($0)]" } ?? ""
             let id = element.normalizedUniqueId.flatMap { $0.isEmpty ? nil : " #\($0)" } ?? ""
-            return "'\(element.normalizedLabel ?? "")'\(type)\(id)"
+            return "'\(element.displayName)'\(type)\(id)"
         }
     }
 

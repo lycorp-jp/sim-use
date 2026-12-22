@@ -99,6 +99,12 @@ public struct AccessibilityElement: Decodable {
         AXValue?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The name that the outline shows: the label, or the value when there is no label.
+    public var displayName: String {
+        if let label = normalizedLabel, !label.isEmpty { return label }
+        return normalizedValue ?? ""
+    }
+
     public var isActionable: Bool {
         guard let type else {
             return false
