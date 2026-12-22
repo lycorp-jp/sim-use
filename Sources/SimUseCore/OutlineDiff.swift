@@ -13,7 +13,10 @@ public struct OutlineDiff: Equatable, Sendable {
         public let alias: Int?
         public let role: String
         public let label: String
+        /// Nil for an element of the cached read, where only the
+        /// fingerprint is kept.
         public let value: String?
+        public let valueDigest: String?
         public let frame: Outline.Frame
         public let states: [String]
         public let uniqueId: String?
@@ -27,12 +30,14 @@ public struct OutlineDiff: Equatable, Sendable {
             frame: Outline.Frame,
             states: [String],
             uniqueId: String?,
-            resourceId: String?
+            resourceId: String?,
+            valueDigest: String? = nil
         ) {
             self.alias = alias
             self.role = role
             self.label = label
             self.value = value
+            self.valueDigest = valueDigest ?? value.map(OutlineDiff.digest)
             self.frame = frame
             self.states = states
             self.uniqueId = uniqueId
@@ -52,10 +57,26 @@ public struct OutlineDiff: Equatable, Sendable {
             )
         }
 
+        /// An element of the last `ui`, from the alias cache. The cache
+        /// keeps the centre and the size, and a fingerprint of the value.
+        public init(_ entry: OutlineCache.Payload.Entry) {
+            self.init(
+                alias: entry.aliases.at,
+                role: entry.role,
+                label: entry.label,
+                value: nil,
+                frame: Outline.Frame(x: entry.x - entry.w / 2, y: entry.y - entry.h / 2, width: entry.w, height: entry.h),
+                states: entry.states ?? [],
+                uniqueId: entry.uniqueId,
+                resourceId: entry.resourceId,
+                valueDigest: entry.valueDigest
+            )
+        }
+
         /// Everything except the alias: two reads number the same element
         /// differently when something above it appeared.
         fileprivate func sameContent(as other: Item) -> Bool {
-            role == other.role && label == other.label && value == other.value && frame == other.frame
+            role == other.role && label == other.label && valueDigest == other.valueDigest && frame == other.frame
                 && states == other.states && uniqueId == other.uniqueId && resourceId == other.resourceId
         }
 
@@ -191,6 +212,19 @@ public struct OutlineDiff: Equatable, Sendable {
         }
     }
 
+    /// A stable fingerprint of a value (FNV-1a, 64 bit), so that the alias
+    /// cache can tell whether a value changed without holding it. It keeps
+    /// the text off the disk; it is not a protection for short values that
+    /// can be guessed.
+    public static func digest(_ value: String) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in value.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return String(hash, radix: 16)
+    }
+
     private static func distance(_ a: Outline.Frame, _ b: Outline.Frame) -> Int {
         let dx = (a.x + a.width / 2) - (b.x + b.width / 2)
         let dy = (a.y + a.height / 2) - (b.y + b.height / 2)
@@ -226,7 +260,12 @@ public struct OutlineDiff: Equatable, Sendable {
         case .changed(let old, let new):
             var parts: [String] = []
             if old.label != new.label { parts.append("\(quoted(old.label)) -> \(quoted(new.label))") }
-            if old.value != new.value { parts.append("value \(quoted(old.value ?? "")) -> \(quoted(new.value ?? ""))") }
+            if old.valueDigest != new.valueDigest {
+                // The cached read has no old value to show, only that it differs.
+                parts.append(old.value == nil && old.valueDigest != nil
+                    ? "value now \(quoted(new.value ?? ""))"
+                    : "value \(quoted(old.value ?? "")) -> \(quoted(new.value ?? ""))")
+            }
             if old.states != new.states {
                 parts.append("\(old.states.isEmpty ? "(none)" : old.states.joined(separator: ",")) -> "
                     + "\(new.states.isEmpty ? "(none)" : new.states.joined(separator: ","))")

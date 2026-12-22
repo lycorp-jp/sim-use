@@ -53,7 +53,9 @@ nothing to compare, "no change" would be a statement without evidence.
 ### What it is compared with
 
 The baseline is the last read the agent made, which is what the alias cache
-holds. It is taken before the action is sent and does not move while the
+holds. The cache keeps a fingerprint of each value and not the value, so the
+content of a text field is not written to disk; a changed value is printed
+with its new text only. It is taken before the action is sent and does not move while the
 command watches the screen. The agent's picture of the screen comes from that
 read, so the differences are what it needs to bring its picture up to date.
 
@@ -80,8 +82,8 @@ agent may hold the old number. Runs are merged into ranges (`@3..@9 are now
 @4..@10`). A removed element is printed with its old number.
 
 New numbers are given only when all of this holds: the screen settled, the
-lines were not cut at the limit, the text was not withheld, and the alias
-cache was written. Only the last, stable read writes the cache and the
+lines were not cut at the limit, the text was not withheld, the same app is
+in front as at the last read, and the alias cache was written. Only the last, stable read writes the cache and the
 snapshot id; the reads in between do not touch it. In every other case the
 text asks for a new `ui` before a number is used.
 
@@ -95,7 +97,15 @@ so that the typed text or its echo in a field does not come back (013). A
 ### Limits
 
 The watch ends after 3 s. The quiet time is the one `wait --stable` uses
-(0.5 s on iOS, 0.3 s on Android). At most 30 change lines are printed; when
+(0.5 s).
+
+A screen that shows no change at all is watched for at least 1 s before the
+action is reported as `no_change`. On the Android 16 emulator the first
+change after a tap that opens a page came 0.23 to 0.39 s after the tap
+returned, and later on a device that had just booted; with the quiet time
+alone the command reported `no_change` and the page opened afterwards. A
+change that was seen needs only the quiet time after it, so the extra time
+is paid only by actions without a visible effect. At most 30 change lines are printed; when
 the difference is larger the text says how many were left out and asks for
 `ui`. A new screen is the usual reason, and a full read is the better answer
 to it than a long difference.

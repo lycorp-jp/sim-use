@@ -69,12 +69,32 @@ struct ActionSettleTests {
         #expect(result.observation.text.contains("sim-use wait"))
     }
 
-    @Test("a result that arrives after the quiet time is not seen: no change, with the advice to wait")
+    @Test("a result that starts after the quiet time but within the idle time is seen")
+    func slowStart() async {
+        let before = [entry("Submit", at: 1)]
+        let stage = Stage { $0 < 0.8 ? before : before + [entry("Thanks", role: "StaticText", at: 2, y: 100)] }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.added == 1)
+        #expect(result.observation.aliasesUsable)
+    }
+
+    @Test("a result that arrives after the idle time is not seen: no change, with the advice to wait")
     func lateResult() async {
         let before = [entry("Submit", at: 1)]
-        let stage = Stage { $0 < 1.0 ? before : before + [entry("Thanks", role: "StaticText", at: 2, y: 100)] }
+        let stage = Stage { $0 < 2.0 ? before : before + [entry("Thanks", role: "StaticText", at: 2, y: 100)] }
         let result = await stage.observe(baseline: before, settings: quick)
         #expect(result.observation.outcome == .noChange)
+        #expect(result.observation.seconds >= 1.0)
+        #expect(result.observation.seconds < 2.0)
+    }
+
+    @Test("a change that was seen needs only the quiet time, not the idle time")
+    func seenChangeIsQuick() async {
+        let before = [entry("Submit", at: 1)]
+        let stage = Stage { $0 < 0.05 ? before : [entry("Done", at: 1)] }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .changed)
         #expect(result.observation.seconds < 1.0)
     }
 

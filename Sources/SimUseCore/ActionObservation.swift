@@ -44,6 +44,14 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     public let elementCount: Int?
     /// Why the read after the action failed, for `unknown`.
     public let readError: String?
+    /// The read this observation was compared with, and the read it
+    /// ended on. The second is set only when that read became the alias
+    /// table, so it is the id `ui` would have reported for it.
+    public var baselineSnapshotId: String? = nil
+    public var snapshotId: String? = nil
+    /// Set when another app is in front than at the last read, as
+    /// `old -> new`. The numbers are then not offered.
+    public var appChange: String? = nil
 
     public init(
         outcome: Outcome,
@@ -101,6 +109,9 @@ public struct ActionObservation: Codable, Equatable, Sendable {
             out.append("The changed lines are not shown because the action entered text. Run `sim-use ui` to see the screen.")
         }
         out.append(contentsOf: lines)
+        if let appChange {
+            out.append("Another app is in front now (\(appChange)): run `sim-use ui` to read it.")
+        }
         if !renumbered.isEmpty, aliasesUsable {
             out.append("renumbered: " + renumbered.joined(separator: "; "))
         }
@@ -119,6 +130,11 @@ public enum ActionSettle {
         public var quiet: TimeInterval
         public var timeout: TimeInterval
         public var pollInterval: TimeInterval
+        /// How long a screen that shows no change is watched before the
+        /// action is reported as without a visible effect. An app can
+        /// take longer than the quiet time to start its answer; a change
+        /// that was seen needs only the quiet time after it.
+        public var idle: TimeInterval
         public var lineLimit: Int
         /// Set for actions that enter text.
         public var withholdText: Bool
@@ -127,12 +143,14 @@ public enum ActionSettle {
             quiet: TimeInterval,
             timeout: TimeInterval = 3,
             pollInterval: TimeInterval = 0.25,
+            idle: TimeInterval = 1,
             lineLimit: Int = 30,
             withholdText: Bool = false
         ) {
             self.quiet = quiet
             self.timeout = timeout
             self.pollInterval = pollInterval
+            self.idle = idle
             self.lineLimit = lineLimit
             self.withholdText = withholdText
         }
@@ -161,9 +179,31 @@ public enum ActionSettle {
             selector: nil, absent: false, stable: true,
             quiet: settings.quiet, timeout: settings.timeout, pollInterval: settings.pollInterval
         )
-        let outcome: WaitEngine.Outcome
+        var outcome: WaitEngine.Outcome
+        var extraReads = 0
         do {
             outcome = try await WaitEngine.observe(request, now: now, sleep: sleep, fetch: fetch)
+            // Nothing moved during the quiet time and the screen is the
+            // one of the last read: the answer may not have started yet.
+            // Look once more when the idle time is over, and follow the
+            // screen from there if it moved.
+            if case .met(let result, let first) = outcome, (result.changes ?? 0) == 0,
+               baseline.map({ OutlineDiff.between(old: $0, new: first.entries.map(OutlineDiff.Item.init)).isEmpty }) ?? true {
+                let remaining = settings.idle - (now() - start)
+                if remaining > 0, (try? await sleep(remaining)) != nil, let later = try? await fetch() {
+                    extraReads = 1
+                    let left = settings.timeout - (now() - start)
+                    if later.signature == first.signature || left <= 0 {
+                        outcome = .met(result, last: later)
+                    } else {
+                        let follow = WaitRequest(
+                            selector: nil, absent: false, stable: true,
+                            quiet: settings.quiet, timeout: left, pollInterval: settings.pollInterval
+                        )
+                        outcome = try await WaitEngine.observe(follow, now: now, sleep: sleep, fetch: fetch)
+                    }
+                }
+            }
         } catch {
             return Result(
                 observation: ActionObservation(
@@ -181,11 +221,11 @@ public enum ActionSettle {
         case .met(let result, let snapshot):
             settled = true
             last = snapshot
-            reads = result.reads
+            reads = result.reads + extraReads
         case .notMet(let error, let snapshot):
             settled = false
             last = snapshot
-            if case .notStable(_, _, let count, _, _, _) = error { reads = count } else { reads = 0 }
+            if case .notStable(_, _, let count, _, _, _) = error { reads = count + extraReads } else { reads = extraReads }
         }
         let seconds = now() - start
 

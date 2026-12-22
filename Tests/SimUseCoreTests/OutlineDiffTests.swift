@@ -136,4 +136,28 @@ struct OutlineDiffTests {
         let diff = OutlineDiff.between(old: [], new: [item("Say \"hi\"\nnow", alias: 1)])
         #expect(diff.lines() == ["+ @1  Button  \"Say \\\"hi\\\" now\"  (0,0 100x40)"])
     }
+
+    @Test("the cached read keeps no value, only whether it changed")
+    func cachedBaseline() throws {
+        let field = Outline.Entry(
+            aliases: Outline.Aliases(at: 2), role: "TextField", label: "Name",
+            frame: Outline.Frame(x: 10, y: 20, width: 101, height: 41), region: Outline.Region(kind: "content"), states: [], value: "secret-old"
+        )
+        let outline = Outline(text: "", entries: [field], lists: [], screen: Outline.Frame(x: 0, y: 0, width: 400, height: 800), appLabel: "App")
+        let payload = OutlineCache.makePayload(outline: outline, udid: "u")
+        let stored = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        #expect(!stored.contains("secret-old"))
+
+        let cached = payload.entries.map(OutlineDiff.Item.init)
+        // The frame comes back from the stored centre and size.
+        #expect(cached[0].frame == field.frame)
+        #expect(OutlineDiff.between(old: cached, new: [OutlineDiff.Item(field)]).isEmpty)
+
+        let edited = Outline.Entry(
+            aliases: Outline.Aliases(at: 2), role: "TextField", label: "Name",
+            frame: field.frame, region: Outline.Region(kind: "content"), states: [], value: "new"
+        )
+        let diff = OutlineDiff.between(old: cached, new: [OutlineDiff.Item(edited)])
+        #expect(diff.lines() == ["~ @2  TextField  \"Name\"  value now \"new\""])
+    }
 }

@@ -67,6 +67,11 @@ public enum OutlineCache {
             public let sourceIndex: Int?
             public let states: [String]?
             public let region: Outline.Region?
+            /// A fingerprint of the entry's value, for comparing a later
+            /// read with this one. The value itself is not stored: it can
+            /// be the content of a text field. Nil when the entry has no
+            /// value and in caches written before the field existed.
+            public let valueDigest: String?
             public let x: Int
             public let y: Int
             /// Full frame width / height preserved for future swipe
@@ -86,7 +91,8 @@ public enum OutlineCache {
                 resourceId: String? = nil,
                 sourceIndex: Int? = nil,
                 states: [String]? = nil,
-                region: Outline.Region? = nil
+                region: Outline.Region? = nil,
+                valueDigest: String? = nil
             ) {
                 self.aliases = aliases
                 self.role = role
@@ -100,6 +106,7 @@ public enum OutlineCache {
                 self.sourceIndex = sourceIndex
                 self.states = states
                 self.region = region
+                self.valueDigest = valueDigest
             }
         }
     }
@@ -152,7 +159,8 @@ public enum OutlineCache {
                 resourceId: entry.resourceId,
                 sourceIndex: outline.sourceIndices.indices.contains(index) ? outline.sourceIndices[index] : nil,
                 states: entry.states.isEmpty ? nil : entry.states,
-                region: entry.region
+                region: entry.region,
+                valueDigest: entry.value.map(OutlineDiff.digest)
             )
         }
         return Payload(

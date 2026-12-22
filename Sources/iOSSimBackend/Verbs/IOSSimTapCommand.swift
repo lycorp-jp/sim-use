@@ -80,6 +80,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         /// envelope hoists it to the top-level `advisory` key. See
         /// `CommandAdvisoryProviding` for the contract.
         public var commandAdvisory: CommandAdvisory? = nil
+        /// What the screen did after the tap was sent. Nil with
+        /// `--no-wait` and on physical iOS.
+        public var settle: ActionObservation? = nil
 
         public init(x: Double, y: Double, commandAdvisory: CommandAdvisory? = nil) {
             self.x = x
@@ -117,6 +120,12 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             return "Sent \(action ?? "Activate") to '\(label ?? "")' [\(role ?? "")]\(id)"
         }
 
+        /// The success line, followed by what changed on the screen
+        /// when the tap waited for it.
+        public var outputText: String {
+            settle.map { summaryLine + "\n" + $0.text } ?? summaryLine
+        }
+
         private enum CodingKeys: String, CodingKey {
             case x
             case y
@@ -125,6 +134,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             case label
             case identifier
             case kind
+            case settle
         }
     }
 
@@ -428,7 +438,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line(result.summaryLine)
+        .line(result.outputText)
     }
 
     /// The `@N` cache was written by a `describe-ui` run whose screen
