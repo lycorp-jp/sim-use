@@ -88,12 +88,16 @@ public enum AndroidProcessLister {
     /// per-serial cache, removing one `adb shell` round-trip per command.
     /// `ps` is still read fresh, so liveness timing is unaffected and no
     /// false positives are introduced (issue #81 perf follow-up).
+    ///
+    /// The bridge is left out: sim-use stops it itself, for example when
+    /// `init` installs it again, and that is not an app crash.
     public static func livenessSnapshot(serial: String, adb: Adb = Adb()) -> AppSnapshot? {
-        snapshot(
+        guard let all = snapshot(
             serial: serial,
             installedPackages: cachedInstalledThirdPartyPackages(serial: serial, adb: adb),
             adb: adb
-        )
+        ) else { return nil }
+        return AppSnapshot(appsByPid: all.appsByPid.filter { $0.value != BridgeClient.bridgePackageName })
     }
 
     /// Read `pm list packages -3` → third-party allowlist, or nil when the
