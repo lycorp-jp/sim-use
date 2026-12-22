@@ -23,7 +23,7 @@ Run these checks. Abort with a clear error if any fails.
    git clone git@github.com:lycorp-jp/homebrew-tap.git ../lycorp-jp-homebrew-tap
    ```
    If it exists, verify it's clean and pull latest.
-7. Android bridge toolchain: `scripts/build-bridge.sh --check` succeeds.
+7. Android bridge: `scripts/build-bridge.sh` succeeds. It builds the APK that Step 7.5 installs; without it, the E2E run can test an old APK.
 7.5. **E2E confidence suites are green** (see `docs/ai/003-e2e-confidence-suite/`):
    ```bash
    make e2e            # iOS + Android scripted E2E vs Playground, in sequence
