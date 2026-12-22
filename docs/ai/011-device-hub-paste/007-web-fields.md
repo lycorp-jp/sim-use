@@ -43,7 +43,7 @@ iPhone 17 and iPhone 17 Pro simulators, iOS 27.2, in English and Chinese:
 | --- | --- |
 | Accept an anonymous group as a menu when each child has the `MenuItem` trait and none has `WebContent`, and one label is an editing action | UIKit sets this trait on its own callout. A web page can ask for the menu item role, but its elements have `WebContent`. The provenance rules of 006 for modal menus do not change. |
 | Also accept items without a group in an application or a window, one menu for each row | iOS 27 gives them no other common parent. The items of one bar are in one row, and two bars stay ambiguous. |
-| An orientation that is not the first choice needs a second probe when the hit was not the probed element | The hit-test can return the nearest element instead of nothing. If the probed element is really there in the first choice, that one wins. Portrait still needs one probe. |
+| An orientation that is not the first choice needs a second probe when the hit was not the probed element | The hit-test can return the nearest element instead of nothing. If the hit of the second probe is the probed element or a part of it, and covers the expected point, the first choice wins. The probe limit does not change. Portrait still needs one probe. |
 | Open the menu with a touch only for a focused web field | Native fields keep the Application key, which preserves the caret. |
 | Refuse default paste when the web field has text, or its value is unknown | The touch moves the caret, so the text could go to a wrong position while the command reports success. The error names `--replace` and `--via-menu`. A password field is in this group. |
 | Wait for the menu after each touch, for `--menu-timeout` | Another touch closes a menu that is late. |

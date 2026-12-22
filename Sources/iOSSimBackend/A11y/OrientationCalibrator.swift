@@ -271,12 +271,14 @@ public enum OrientationCalibrator {
             // element can cover the projection of a wrong candidate. So when
             // the hit is not the probed element, a winner that is not the
             // first choice must not take the place of a candidate under
-            // which the probed element is really there.
-            if retained.count == 1, let prior = priorOrder.first, retained != [prior], candidates.contains(prior),
+            // which the probed element is really there. The check can miss
+            // too, so its hit must also cover the expected center.
+            if probesUsed < maxProbes, retained.count == 1, let prior = priorOrder.first, retained != [prior], candidates.contains(prior),
                !isProbed(hitFrame, rect) {
                 probesUsed += 1
                 if let check = try? await probe(prior.uiToFramebuffer(center, native: probeCanvas)),
-                   let checkFrame = frameRect(of: check), isProbed(checkFrame, rect) {
+                   let checkFrame = frameRect(of: check), isProbed(checkFrame, rect),
+                   checkFrame.insetBy(dx: -containmentSlack, dy: -containmentSlack).contains(center) {
                     candidates = [prior]
                     break
                 }
