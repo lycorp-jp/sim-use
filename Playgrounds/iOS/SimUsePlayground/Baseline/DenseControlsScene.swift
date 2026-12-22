@@ -104,7 +104,8 @@ final class DenseControlsSceneController: BaselineScrollSceneController, UITextV
         content.addSubview(toggle)
         register(toggle, id: "switch", name: "Wi-Fi", role: "switch", on: .valueChanged, tags: ["native"])
 
-        // No segment is selected, so the first tap on each one is a change.
+        // The control does not keep a selection, so each tap is a change.
+        segments.isMomentary = true
         segments.frame = CGRect(x: 100, y: y, width: 240, height: 32)
         segments.addAction(UIAction { [weak self] _ in
             guard let self else { return }
