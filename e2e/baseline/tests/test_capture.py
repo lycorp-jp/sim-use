@@ -37,7 +37,7 @@ class CaptureTests(unittest.TestCase):
             decode(pixels, 17, 0)
 
     def test_only_drawn_frames_inside_the_observed_interval_count(self):
-        result = video_score([1, 2, 4, 5, 6, 7], [2, 2, 4, 6, 6], [0, .05, .19, .3, .4])
+        result = video_score({i: i / 10 for i in (1, 2, 4, 5, 6, 7)}, [2, 2, 4, 6, 6], [0, .05, .19, .3, .4])
         self.assertEqual(result['missed'], [5])
         self.assertEqual(result['drawn'], 4)
         self.assertEqual(result['repeated'], 2)
@@ -47,14 +47,14 @@ class CaptureTests(unittest.TestCase):
         for numbers, pts, error in [([], [], 'frozen'), ([1], [0], 'frozen'),
                                     ([2, 2], [0, .1], 'frozen'), ([2, 1], [0, .2], 'reversed'),
                                     ([1, 3], [0, .1], 'unknown'), ([1, 2], [0, 0], 'timeline')]:
-            self.assertIn(error, video_score([1, 2], numbers, pts)['issues'])
+            self.assertIn(error, video_score({1: 0, 2: .1}, numbers, pts)['issues'])
 
     def test_timeline_must_cover_the_recording_and_show_motion(self):
         # A single final hold does not count as loss or extend the motion.
-        short = video_score([1, 2], [1, 2, 2], [0, .1, 4.9], 5)
+        short = video_score({1: 0, 2: .1}, [1, 2, 2], [0, .1, 4.9], 5)
         self.assertIn('stalled', short['issues'])
-        self.assertIn('duration', video_score([1, 2], [1, 2], [0, .1], 5)['issues'])
-        self.assertFalse(video_score([1, 2, 3], [1, 2, 3, 3], [0, 2, 4, 4.5], 5)['issues'])
+        self.assertIn('duration', video_score({1: 0, 2: .1}, [1, 2], [0, .1], 5)['issues'])
+        self.assertFalse(video_score({1: 0, 2: 2, 3: 4}, [1, 2, 3, 3], [0, 2, 4, 4.5], 5)['issues'])
 
     def test_sample_size_and_orientation_are_independent_checks(self):
         from baseline.capture import read_sample
@@ -63,6 +63,23 @@ class CaptureTests(unittest.TestCase):
             read_sample({'size': [900, 400], 'grid': grid()}, 17, 0, [200, 450])
         with self.assertRaisesRegex(ValueError, 'corners'):
             read_sample({'size': [400, 900], 'grid': grid()}, 17, 1, [450, 200])
+
+    def test_pts_alone_cannot_prove_motion(self):
+        draws = {i: i / 10 for i in range(6, 60)}
+        stalled = video_score(draws, [6, 6, 6, 7, 7], [0, .1, 3.6, 4.8, 4.99], 5)
+        self.assertIn('stalled', stalled['issues'])
+        sparse = video_score(draws, [6, 9, 54, 54], [0, .3, 4.8, 4.99], 5)
+        self.assertFalse(sparse['issues'])
+        self.assertEqual(sparse['drawn'], 49)
+
+    def test_android_age_is_not_a_timing_gate(self):
+        old = {'platform': 'android', 'orientation': 'portrait', 'host': {}, 'device': {},
+               'screen': [1080, 2400], 'issues': [], 'ms': {'age_at_return': {'median': 31, 'p95': 31}}}
+        new = dict(old, ms={'age_at_return': {'median': 69, 'p95': 69}})
+        self.assertEqual(compare_capture(old, new), ([], []))
+        old['ms']['screenshot'] = {'median': 31, 'p95': 31}
+        new['ms']['screenshot'] = {'median': 69, 'p95': 69}
+        self.assertEqual(compare_capture(old, new)[0], ['screenshot: 31 -> 69 ms'])
 
     def test_clock_bound(self):
         self.assertEqual(freshness(10, 10.1, (2, .005), 12.03), (70, 5))

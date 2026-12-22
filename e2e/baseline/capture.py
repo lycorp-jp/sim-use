@@ -172,7 +172,7 @@ def analyze(directory, shots, draws, screen, turns):
             continue
         ids.append(number)
         pts.append(sample['pts'])
-    video = video_score([r['id'] for r in draws], ids, pts, RECORD_SECONDS)
+    video = video_score({r['id']: r['uptime'] for r in draws}, ids, pts, RECORD_SECONDS)
     issues.update('mp4:' + issue for issue in video['issues'])
     if ids and min(ids) < shots[-1]['ready_id'] - 1:
         issues.add('mp4:stale')

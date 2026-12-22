@@ -39,7 +39,7 @@ def decode(grid, run: int, turns: int) -> int:
     return word & 0xffff
 
 
-def video_score(drawn: list[int], frames: list[int], pts: list[float],
+def video_score(drawn: dict[int, float], frames: list[int], pts: list[float],
                 requested: float | None = None) -> dict:
     issues = []
     seen = set(frames)
@@ -62,11 +62,15 @@ def video_score(drawn: list[int], frames: list[int], pts: list[float],
     # by seconds of a held picture, must not look like a perfect capture.
     if requested and not requested / 2 <= duration <= requested * 1.5:
         issues.append('duration')
-    if changes and changes[-1] - changes[0] < duration / 2:
+    # A long PTS interval can separate two pictures the app drew only
+    # 100 ms apart. Compare spans, not timestamps from different clocks.
+    draw_span = drawn[last] - drawn[first] if first in drawn and last in drawn else 0
+    if changes and min(changes[-1] - changes[0], draw_span) < duration / 2:
         issues.append('stalled')
     return {'issues': issues, 'drawn': len(window), 'missed': sorted(set(window) - seen),
             'samples': len(frames), 'repeated': sum(a == b for a, b in zip(frames, frames[1:])),
-            'max_gap_ms': round(longest * 1000, 1), 'duration_s': round(duration, 3)}
+            'max_gap_ms': round(longest * 1000, 1), 'duration_s': round(duration, 3),
+            'draw_span_s': round(draw_span, 3)}
 
 
 def freshness(start: float, end: float, clock: tuple[float, float] | None, draw: float):
@@ -87,6 +91,8 @@ def compare_capture(old: dict, new: dict) -> tuple[list[str], list[str]]:
     better = sorted(set(old['issues']) - set(new['issues']))
     if all(old[k] == new[k] for k in CONDITIONS):
         for name in old['ms'].keys() & new['ms'].keys():
+            if name == 'age_at_return' and old['platform'] == 'android':
+                continue  # Clock probe error can exceed the difference between runs.
             a, b = old['ms'][name], new['ms'][name]
             line = f"{name}: {a['median']} -> {b['median']} ms"
             if b['median'] > max(a['median'] * SLOWER, a['p95']):

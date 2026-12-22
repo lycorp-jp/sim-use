@@ -141,6 +141,8 @@ orientation and the platform, never from a best fit to the colors.
   The iOS simulator shares the host clock. On Android the smallest of three
   `adb` clock probes gives an offset and an error bound (half a round trip
   plus 1 ms). Omit the age when the bound exceeds 25 ms or the clock is invalid.
+  On Android, show the age for diagnosis only. The clock error can hide a
+  difference between two runs. Compare only the command time there.
 - **Video:** the grid changes about ten times a second. `missed` lists draw
   numbers from the app log absent between the first and last observed IDs.
   This measures missed *updates*, not encoder packet loss. A draw callback is
@@ -150,7 +152,8 @@ orientation and the platform, never from a best fit to the colors.
 - **Exit status:** a wrong corner, corrupt code, stale picture, unknown or
   reversed ID, non-increasing PTS or frozen capture fails the run. To exclude
   near-empty samples, the timeline must span 50–150% of the five-second command
-  window and changes must span at least half the timeline. These are validity
+  window. Changes must span at least half the timeline on both the video clock
+  and the app monotonic clock. These are validity
   checks, not performance goals. Compare lists new and resolved issues and uses
   the UI baseline's median and p95 rule only for matching conditions. Inspect
   missed updates and gaps across repeated idle runs before drawing conclusions.
