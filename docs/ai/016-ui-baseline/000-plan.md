@@ -57,3 +57,6 @@ The work has these parts. The first one fixes the contract, and the others are i
 - For each scene: a run with sim-use, a check of the answers against a screenshot, and one deliberate error (a wrong frame or a tap that is not sent) that the score must show.
 
 ## Amendments
+
+- 2026-12-23: The iOS native scenes have one state each: another scroll position or overlay is another scene. Orientation and simulator types are fields in `scenes.json`, so one run covers what the device can show.
+- 2026-12-23: An element that the view around it cuts off is `absent`. UIKit leaves the rows below an iPad form sheet in the accessibility tree with their full frame, so a tool that lists them offers a tap that reaches nothing.

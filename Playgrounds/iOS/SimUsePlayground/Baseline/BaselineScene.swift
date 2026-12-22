@@ -110,11 +110,21 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        recordMisses(in: view)
+        buildScene()
+    }
+
+    /// False while something that belongs to the scene, such as a sheet or a
+    /// keyboard, is not on the screen yet. The answers wait for it.
+    var isSettled: Bool { true }
+
+    /// Records the touches on `view` that no control received. A sheet and a
+    /// keyboard are outside the view of the scene and need their own call.
+    func recordMisses(in view: UIView) {
         let miss = UITapGestureRecognizer(target: self, action: #selector(backgroundTapped))
         miss.cancelsTouchesInView = false
         miss.delegate = self
         view.addGestureRecognizer(miss)
-        buildScene()
     }
 
     /// Subclasses add their views here and register the ones to score.
@@ -151,6 +161,12 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
             tappable: tappable, tags: tags))
     }
 
+    /// Forgets the elements with `tag`, for a part of the scene that UIKit
+    /// builds again each time it appears.
+    func removeRegistrations(tagged tag: String) {
+        registrations.removeAll { $0.tags.contains(tag) }
+    }
+
     func recordTouch(_ id: String) { recorder.record(id: id) }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -164,20 +180,25 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
         if view.window != nil, transitionCoordinator == nil { publish() }
     }
 
-    private func publish() {
-        guard let screen = view.window?.windowScene?.screen else { return }
+    func publish() {
+        guard isSettled, let screen = view.window?.windowScene?.screen else { return }
         let space = screen.coordinateSpace
         let area = view.convert(view.bounds.inset(by: view.safeAreaInsets), to: space)
         recorder.publish(
             screen: screen.bounds.size,
             area: area,
             elements: registrations.map { item in
+                // The window of a keyboard has a screen object of its own, and
+                // UIKit does not convert between two of them.
+                let space = item.view.window?.screen.coordinateSpace ?? space
                 let frame = item.view.convert(item.rect(), to: space)
                 let isOffscreen = !area.contains(CGPoint(x: frame.midX, y: frame.midY))
+                let isClipped = !isOffscreen && item.view.isClipped(item.rect())
                 return BaselineRecorder.Element(
                     id: item.id, name: item.name, role: item.role, frame: frame.values,
                     visible: item.visible.map { $0.convert($0.bounds, to: space).values },
-                    expect: item.expect, tappable: item.tappable, tags: item.tags + (isOffscreen ? ["offscreen"] : []))
+                    expect: isClipped ? .absent : item.expect, tappable: item.tappable,
+                    tags: item.tags + (isOffscreen ? ["offscreen"] : []) + (isClipped ? ["clipped"] : []))
             })
     }
 
@@ -244,6 +265,20 @@ class BaselineScrollSceneController: BaselineSceneController {
             scrollView.contentOffset.y = max(end, -scrollView.adjustedContentInset.top)
         }
         super.viewDidAppear(animated)
+    }
+}
+
+private extension UIView {
+    /// Whether a view around this one hides the middle of `rect`, as a sheet
+    /// that is smaller than the screen does with the rest of its list. The
+    /// part of a scroll view that is behind a bar is hidden too.
+    func isClipped(_ rect: CGRect) -> Bool {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        return sequence(first: self, next: \.superview).dropFirst().contains { parent in
+            guard parent.clipsToBounds else { return false }
+            let inset = (parent as? UIScrollView)?.adjustedContentInset ?? .zero
+            return !parent.bounds.inset(by: inset).contains(convert(center, to: parent))
+        }
     }
 }
 

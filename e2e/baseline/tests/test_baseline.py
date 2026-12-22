@@ -197,6 +197,11 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(list(known_on(scene, self.PHONE)), ["a"])
         self.assertEqual(list(known_on(scene, self.PAD)), ["a", "b"])
 
+    def test_a_known_problem_can_be_limited_to_a_device(self):
+        scene = {"known": {"a": {"problems": ["unwanted"], "why": "x", "devices": ["iPad"]}}}
+        self.assertEqual(list(known_on(scene, self.PHONE)), [])
+        self.assertEqual(list(known_on(scene, self.PAD)), ["a"])
+
     def test_the_ids_in_scenes_json_are_unique(self):
         ids = [scene["id"] for scene in load_scenes()]
         self.assertEqual(len(set(ids)), len(ids))

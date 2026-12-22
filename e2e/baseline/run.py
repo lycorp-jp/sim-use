@@ -85,6 +85,7 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
     for item, element in zip(matches, elements):
         if item.truth.tappable and item.read is not None and item.truth.expect == "listed":
             element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
+            time.sleep(scene.get("pause", 0))
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
     return {"id": scene["id"], "orientation": scene.get("orientation", "portrait"), "screen": list(truth.screen),
@@ -117,8 +118,10 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
         if new:
             clean = False
             print(f"  PROBLEM  {element['id']}: {', '.join(new)}")
-    for extra in scene["extras"]:
+    for extra in scene["extras"][:10]:
         print(f"  extra    {extra}")
+    if len(scene["extras"]) > 10:
+        print(f"  extra    and {len(scene['extras']) - 10} more, see --output")
     return clean
 
 

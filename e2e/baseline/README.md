@@ -40,6 +40,7 @@ An entry in `scenes.json` has `id`, `platform`, `screen`, `known` and these opti
 | --- | --- |
 | `orientation` | The interface orientation, with the names of `sim-use ios rotate`. The runner turns the device before it opens the scene. Default: `portrait`. |
 | `devices` | The beginnings of the simulator types that the scene is for, for example `["iPad"]`. The runner says which scenes it skips. |
+| `pause` | Seconds to wait after each tap, for a scene that opens its content again after one. Default: 0. |
 
 The runner deletes the files of the last run, starts the app on the screen and waits for the answers. On iOS they are in the app's data container, in `Documents/baseline/<scene>/`.
 
@@ -65,12 +66,12 @@ The runner deletes the files of the last run, starts the app on the screen and w
 - Frames are `[x, y, width, height]` in the coordinates that the user sees, after rotation. `unit` is `pt` on iOS and `px` on Android.
 - `area` is the part of the screen that belongs to the scene. The runner ignores elements outside it, in the answers and in the readings. The app gives those the tag `offscreen`.
 - `frame` is the area that accepts touches. `visible` is the drawn part when that is smaller, and a tool can report either one.
-- `expect` is `listed`, `absent` (hidden from accessibility on purpose) or `optional` (counted, not scored). Use `optional` when the app does not tell accessibility what it shows, so a tool is right with and without the element.
+- `expect` is `listed`, `absent` (hidden from accessibility on purpose, or cut off by the view around it) or `optional` (counted, not scored). Use `optional` when the app does not tell accessibility what it shows, so a tool is right with and without the element.
 - `id` is unique in the scene. The app also sets it as the accessibility identifier when the platform has one.
 
 `events.jsonl` has one line for each touch, `{"id": "plain-8", "time": 1782144000.123}`. `id` is absent when no element received the touch. `time` is seconds since 1970 on the clock of the host.
 
-A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. Add `"runtime": "iOS-26"` when the problem occurs only on the runtimes that begin with it, and `"sometimes": true` when it does not occur in every run.
+A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. Add `"runtime": "iOS-26"` when the problem occurs only on the runtimes that begin with it, `"devices": ["iPad"]` when it occurs only on those simulator types, and `"sometimes": true` when it does not occur in every run.
 
 `baseline/rotate.py` turns a simulator and waits until the app reports the new orientation. Other tests can use it without a scene.
 
