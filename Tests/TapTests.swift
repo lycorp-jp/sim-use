@@ -14,11 +14,33 @@ struct TapTests {
         let id = try #require(cached.snapshotId)
         #expect(read.output.contains(id))
         let back = try #require(cached.entries.first { $0.uniqueId == "BackButton" })
-        try await TestHelpers.runSimUseCommand("tap @\(back.aliases.at)", simulatorUDID: udid)
+        // Checking the target does not rewrite the alias table. Without
+        // `--no-wait` the read after the action would.
+        try await TestHelpers.runSimUseCommand("tap @\(back.aliases.at) --no-wait", simulatorUDID: udid)
         #expect(try OutlineCache.read(udid: udid) == cached)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let state = try await TestHelpers.getUIState()
         #expect(UIStateParser.findElementContainingLabel(in: state, containing: "Tap Count:") == nil)
+    }
+
+    @Test("A tap prints what changed and makes the settled screen the alias table")
+    func tapPrintsWhatChanged() async throws {
+        let udid = try #require(defaultSimulatorUDID)
+        try await TestHelpers.launchPlaygroundApp(to: "tap-test")
+        try await TestHelpers.runSimUseCommand("ui", simulatorUDID: udid)
+        let before = try #require(try OutlineCache.read(udid: udid).snapshotId)
+
+        let tap = try await TestHelpers.runSimUseCommand("tap -x 200 -y 400", simulatorUDID: udid)
+        #expect(tap.output.contains("sent, changed:"), "Output: \(tap.output)")
+        #expect(tap.output.contains("Tap Count: 1"), "Output: \(tap.output)")
+        let after = try #require(try OutlineCache.read(udid: udid).snapshotId)
+        #expect(after != before)
+
+        // `--no-wait` prints only that the action was sent and leaves
+        // the table as it is.
+        let plain = try await TestHelpers.runSimUseCommand("tap -x 200 -y 400 --no-wait", simulatorUDID: udid)
+        #expect(!plain.output.contains("sent,"))
+        #expect(try OutlineCache.read(udid: udid).snapshotId == after)
     }
 
     @Test("Basic tap registers on screen")
