@@ -325,7 +325,7 @@ public struct AccessibilityTargetResolver {
             allElements = allElements.filter { effective.contains($0.frame) }
         }
 
-        let matchedElement = try matchElement(query: query, in: allElements)
+        let matchedElement = try matchElement(query: query, in: allElements, screen: shownScreen(of: roots))
 
         guard let frame = matchedElement.frame else {
             throw ElementResolutionError.invalidFrame(reason: "Matched element has no frame.")
@@ -344,7 +344,8 @@ public struct AccessibilityTargetResolver {
 
     private static func matchElement(
         query: AccessibilityQuery,
-        in allElements: [AccessibilityElement]
+        in allElements: [AccessibilityElement],
+        screen: Outline.Frame
     ) throws -> AccessibilityElement {
         switch query {
         case .id(let rawValue):
@@ -387,7 +388,7 @@ public struct AccessibilityTargetResolver {
             // agent copies back never equals the newline-bearing label.
             // The fallback only runs when the exact pass found nothing,
             // so existing exact matches are never altered.
-            let matches = matchesByName(allElements) { elements, name in
+            let matches = matchesByName(allElements, screen: screen) { elements, name in
                 SelectorTextMatcher.filterEquals(elements, query: rawValue, text: name)
             }
             return try selectBestLabelMatch(
@@ -405,7 +406,7 @@ public struct AccessibilityTargetResolver {
                 fallbackPool: allElements
             )
         case .labelContains(let rawValue):
-            let matches = matchesByName(allElements) { elements, name in
+            let matches = matchesByName(allElements, screen: screen) { elements, name in
                 SelectorTextMatcher.filterContains(elements, needle: rawValue, text: name)
             }
             return try selectBestLabelMatch(
@@ -425,7 +426,7 @@ public struct AccessibilityTargetResolver {
                     reason: error.localizedDescription
                 )
             }
-            let matches = matchesByName(allElements) { elements, name in
+            let matches = matchesByName(allElements, screen: screen) { elements, name in
                 elements.filter { element in
                     guard let label = name(element)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
                     let range = NSRange(label.startIndex..<label.endIndex, in: label)
@@ -443,14 +444,26 @@ public struct AccessibilityTargetResolver {
 
     /// Match labels first. The outline shows the value of an element that has
     /// no label in the label position, so when no label matches, match those
-    /// names too. An element with a matching label always wins.
+    /// names too. An element with a matching label always wins. Only elements
+    /// that the outline shows can match by such a name.
     private static func matchesByName(
         _ elements: [AccessibilityElement],
+        screen: Outline.Frame,
         filter: ([AccessibilityElement], (AccessibilityElement) -> String?) -> [AccessibilityElement]
     ) -> [AccessibilityElement] {
         let labelled = filter(elements) { $0.AXLabel }
         if !labelled.isEmpty { return labelled }
-        return filter(elements.filter { $0.normalizedLabel?.isEmpty != false }) { $0.AXValue }
+        let unlabelled = elements.filter {
+            $0.normalizedLabel?.isEmpty != false && OutlineFormatter.shownFrame(of: $0, inside: screen) != nil
+        }
+        return filter(unlabelled) { $0.AXValue }
+    }
+
+    private static func shownScreen(of roots: [AccessibilityElement]) -> Outline.Frame {
+        guard roots.contains(where: { $0.type == "Application" }), let frame = AXDisplayFrame.frame(in: roots) else {
+            return Outline.Frame(x: 0, y: 0, width: 0, height: 0)
+        }
+        return Outline.Frame(x: 0, y: 0, width: Int(frame.width.rounded()), height: Int(frame.height.rounded()))
     }
 
     private static func selectUniqueMatch(
@@ -513,10 +526,11 @@ public struct AccessibilityTargetResolver {
         )
     }
 
-    /// Pull a de-duplicated, capped list of outline names to surface in
+    /// Pull a de-duplicated, capped list of `AXLabel` strings to surface in
     /// the error hint. When `pool` (the matched set) is empty we sample
     /// from `fallback` (the post-element-type tree) so `notFound` still
-    /// shows what is reachable on screen.
+    /// shows what is reachable on screen. Values stay out: an unrelated error
+    /// must not repeat the text that someone typed into a field.
     private static func candidateLabels(
         for pool: [AccessibilityElement],
         fallback: [AccessibilityElement] = []
@@ -525,8 +539,7 @@ public struct AccessibilityTargetResolver {
         var seen = Set<String>()
         var ordered: [String] = []
         for element in source {
-            let label = element.displayName
-            guard !label.isEmpty else { continue }
+            guard let label = element.normalizedLabel, !label.isEmpty else { continue }
             if seen.insert(label).inserted {
                 ordered.append(label)
                 if ordered.count >= candidateCap { break }

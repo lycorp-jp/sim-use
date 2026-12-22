@@ -558,4 +558,39 @@ struct OutlineNameResolverTests {
             #expect(candidates.allSatisfy { $0.contains("'hello world'") })
         }
     }
+
+    @Test("an element that the outline leaves out does not match by its value", arguments: queries)
+    func offScreenValue(query: AccessibilityQuery) throws {
+        func roots(_ fields: [[String: Any]]) throws -> [AccessibilityElement] {
+            try decodeRoots([[
+                "type": "Application", "AXLabel": "X",
+                "frame": ["x": 0, "y": 0, "width": 200, "height": 400], "children": fields,
+            ]])
+        }
+        func field(y: Int) -> [String: Any] {
+            ["type": "TextField", "AXValue": "hello world", "frame": ["x": 0, "y": y, "width": 100, "height": 40]]
+        }
+        let point = try AccessibilityTargetResolver.resolveCenterPoint(
+            roots: roots([field(y: 100), field(y: 900)]), query: query)
+        #expect(point.y == 120)
+        #expect(throws: ElementResolutionError.self) {
+            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots([field(y: 900)]), query: query)
+        }
+    }
+
+    @Test("a failed search does not show the text of an unlabeled field")
+    func notFoundHidesValues() throws {
+        let roots = [
+            try makeElement(type: "Button", label: "Send"),
+            try makeElement(type: "TextField", value: "private draft"),
+        ]
+        do {
+            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: .label("Cancel"))
+            Issue.record("Expected notFound")
+        } catch let error as ElementResolutionError {
+            let text = "\(error.localizedDescription) \(error.hint ?? "")"
+            #expect(text.contains("Send"))
+            #expect(!text.contains("private draft"))
+        }
+    }
 }

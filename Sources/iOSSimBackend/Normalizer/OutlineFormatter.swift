@@ -314,29 +314,34 @@ public enum OutlineFormatter {
 
     private static func roundAndFilter(inside screen: Outline.Frame) -> (Collected) -> Rounded? {
         return { collected in
-            guard let frame = collected.element.frame else { return nil }
-            guard frame.width > 0, frame.height > 0 else { return nil }
-
-            let rounded = Outline.Frame(
-                x: Int(frame.x.rounded()),
-                y: Int(frame.y.rounded()),
-                width: Int(frame.width.rounded()),
-                height: Int(frame.height.rounded())
-            )
-
-            // Drop elements fully outside the app frame. Only reject if
-            // there's a known screen size; the --point path can return a
-            // subtree whose wrapper has no frame, and we'd rather show
-            // those elements than filter everything out.
-            if screen.width > 0, screen.height > 0 {
-                if rounded.x + rounded.width <= 0 { return nil }
-                if rounded.y + rounded.height <= 0 { return nil }
-                if rounded.x >= screen.width { return nil }
-                if rounded.y >= screen.height { return nil }
-            }
-
-            return Rounded(collected: collected, frame: rounded)
+            shownFrame(of: collected.element, inside: screen).map { Rounded(collected: collected, frame: $0) }
         }
+    }
+
+    /// The rounded frame of an element that the outline shows, or nil for an
+    /// element with no usable frame or one fully outside `screen`.
+    static func shownFrame(of element: AccessibilityElement, inside screen: Outline.Frame) -> Outline.Frame? {
+        guard let frame = element.frame else { return nil }
+        guard frame.width > 0, frame.height > 0 else { return nil }
+
+        let rounded = Outline.Frame(
+            x: Int(frame.x.rounded()),
+            y: Int(frame.y.rounded()),
+            width: Int(frame.width.rounded()),
+            height: Int(frame.height.rounded())
+        )
+
+        // Drop elements fully outside the app frame. Only reject if
+        // there's a known screen size; the --point path can return a
+        // subtree whose wrapper has no frame, and we'd rather show
+        // those elements than filter everything out.
+        if screen.width > 0, screen.height > 0 {
+            if rounded.x + rounded.width <= 0 { return nil }
+            if rounded.y + rounded.height <= 0 { return nil }
+            if rounded.x >= screen.width { return nil }
+            if rounded.y >= screen.height { return nil }
+        }
+        return rounded
     }
 
     // MARK: - Dedup
