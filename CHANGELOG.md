@@ -15,7 +15,7 @@ iOS input now reports when reliable delivery requires the per-device daemon, and
 
 ### Fixed
 
-- `sim-use android init` now replaces an installed bridge that was built on another machine or is newer, such as when you switch between a Homebrew release and a local build. It used to stop at `INSTALL_FAILED_UPDATE_INCOMPATIBLE` until you ran `adb uninstall` yourself.
+- `sim-use android init` now replaces an installed bridge that was built on another machine or is newer, such as when you switch between a Homebrew release and a local build. It used to stop at `INSTALL_FAILED_UPDATE_INCOMPATIBLE` until you ran `adb uninstall` yourself. (#203)
 - iPhone Duo: taps and other touch input on the cover display reach the app when the simulator was booted with Device Hub closed. Before, they reported success but were lost until a `fold` or `rotate` command ran. (#198)
 - With `SIM_USE_NO_DAEMON=1`, iOS Simulator commands such as tap and key report when they need the daemon, such as when Device Hub is open or a tap targets an app on a non-main display. Rotation still works without the daemon. (#175, #194 — thanks @mvanhorn!)
 
