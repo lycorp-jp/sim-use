@@ -23,6 +23,7 @@ python3 e2e/baseline/run.py compare /tmp/old.json /tmp/new.json
 | `misnamed` | The place is correct and the name is not. |
 | `unwanted` | The scene hides the element from accessibility, but the tool reported it. |
 | `false-tap` | The tool reported a tap that no element received. |
+| `untested` | The tap that had to change the scene first did not arrive, so there was nothing to test. |
 | `wrong-target` | A different element received the tap. A touch on the background is a `false-tap` or `tap-failed`. |
 | `tap-failed` | The tool reported an error and no element received the tap. |
 
@@ -65,14 +66,14 @@ The runner deletes the files of the last run, starts the app on the screen and w
 
 ### A scene that changes after the reading
 
-`"before_taps"` in `scenes.json` changes the scene once, between the last reading and the first tap. The taps then use references that are out of date:
+`"before_taps"` in `scenes.json` changes the scene between the reading and the tap, so the tap uses a reference that is out of date. Each element gets a new scene and a new reading, because a tool can drop its references at its first tap:
 
 - `"trigger"`: the runner posts a notification and the app changes by itself. The tool cannot know about it. The scene passes the action to `onTrigger`.
 - `"tap:<id>"`: the tool taps an element of the scene first. A tool can use that to refuse older references.
 
 In both cases the scene must publish its answers again. A tool that finds the element again is right. A tool that refuses gets `tap-failed`, and one that taps the old place gets `wrong-target`, which is worse because the caller does not know.
 
-A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs.
+A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. With `"ref"`, the entry is only for taps with that kind of reference (`TapResult.ref`): `alias` or `id` for sim-use.
 
 ## Score another tool
 
@@ -98,6 +99,7 @@ python3 e2e/baseline/run.py run --device <UDID> --tool other_tool.py --tool-opti
 - `self.device` is the UDID and `self.options` has the values of `--tool-option`.
 - `read` returns every element that the tool shows to an agent, in the unit of the scene. Convert pixels before you return them. Do not remove elements or correct names.
 - `handle` is for the adapter only. Put the reference there that the tool gives to an agent, and use it in `tap`, so that the score covers the tool's own way to find the element again.
+- `ref` in the result is optional. It names the kind of reference that the tool used, if it has more than one.
 - `ok` is what the tool said. The runner gets the real result from the app.
 - The runner times `read` and `tap`. Keep a server or a session open in the object if the tool is used that way, and close it in `close`. `reset` must drop such state, or `read_cold` has no meaning.
 - `baseline/sim_use.py` is a complete example. Its option `refs=id` taps `#<id>` instead of `@N`.

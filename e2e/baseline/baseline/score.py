@@ -97,6 +97,8 @@ def problems(element: dict) -> list[str]:
         found.append("misplaced")
     if not element["named"]:
         found.append("misnamed")
+    if element.get("untested"):
+        found.append("untested")
     if (tap := element["tap"]) and not tap["hit"]:
         # A touch on the background has no id, so no element received it.
         if any(tap["received"]):
@@ -105,6 +107,14 @@ def problems(element: dict) -> list[str]:
             # The tool must not report an action that did not happen.
             found.append("false-tap" if tap["reported"] else "tap-failed")
     return found
+
+
+def applicable(known: dict | None, element: dict) -> dict | None:
+    """The entry of scenes.json, unless it is about another kind of reference
+    than the one that the tool used for this element."""
+    if known is None or "ref" not in known or known["ref"] == (element["tap"] or {}).get("ref"):
+        return known
+    return None
 
 
 def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], list[str]]:

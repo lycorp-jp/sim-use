@@ -43,9 +43,9 @@ class SimUse(Adapter):
         ]
 
     def tap(self, element: ReadElement) -> TapResult:
-        target = f"#{element.id}" if self.refs == "id" and element.id else str(element.handle)
-        done = self._run("tap", target, "--device", self.device)
-        return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip())
+        by_id = self.refs == "id" and element.id
+        done = self._run("tap", f"#{element.id}" if by_id else str(element.handle), "--device", self.device)
+        return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip(), ref="id" if by_id else "alias")
 
     def close(self) -> None:
         self.reset()
