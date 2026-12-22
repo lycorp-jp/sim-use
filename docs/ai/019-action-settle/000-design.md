@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | In progress: the commands on both platforms use the observation; device checks are running |
+| **Status** | Implemented on both platforms; in review |
 | **Anchor date** | 2026-12-23 |
 | **Primary PRs** | (not opened yet) |
 | **Related** | [018-wait-verb](../018-wait-verb/000-design.md), [013-type-stdin](../013-type-stdin/), [016-ui-baseline](../016-ui-baseline/000-plan.md) |
