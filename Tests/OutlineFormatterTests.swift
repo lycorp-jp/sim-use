@@ -231,6 +231,54 @@ struct OutlineFormatterRegionTests {
 
 @Suite("OutlineFormatter State Tags")
 struct OutlineFormatterStateTests {
+    private func checkStates(_ role: String, value: Any?, enabled: Bool = true, expected: [String]) throws {
+        var control: [String: Any] = [
+            "type": role, "AXLabel": "Option", "enabled": enabled,
+            "frame": ["x": 10, "y": 100, "width": 40, "height": 40],
+        ]
+        control["AXValue"] = value
+        let app: [String: Any] = [
+            "type": "Application", "AXLabel": "X", "children": [control],
+            "frame": ["x": 0, "y": 0, "width": 200, "height": 400],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: [app])
+        let outline = try render(String(decoding: data, as: UTF8.self))
+        let entry = try #require(outline.entries.first)
+        #expect(entry.states == expected)
+        let suffix = (["(10,100 40x40)"] + expected).joined(separator: "  ")
+        #expect(outline.text.hasSuffix(suffix + "\n"))
+        if expected.contains("unchecked") {
+            #expect(entry.value == "0")
+        }
+    }
+
+    @Test("Binary toggles distinguish off from on", arguments: ["CheckBox", "Switch"])
+    func binaryToggle(role: String) throws {
+        try checkStates(role, value: "0", expected: ["unchecked"])
+        try checkStates(role, value: 0, expected: ["unchecked"])
+        try checkStates(role, value: "1", expected: ["selected"])
+        try checkStates(role, value: 1, expected: ["selected"])
+    }
+
+    @Test("Missing and nonstandard values preserve existing toggle tags")
+    func nonBinaryValues() throws {
+        try checkStates("CheckBox", value: nil, expected: [])
+        try checkStates("CheckBox", value: "", expected: [])
+        try checkStates("CheckBox", value: "On", expected: [])
+        try checkStates("Switch", value: "On", expected: [#"value="On""#])
+    }
+
+    @Test("Unchecked precedes disabled")
+    func disabledToggle() throws {
+        try checkStates("CheckBox", value: "0", enabled: false, expected: ["unchecked", "disabled"])
+    }
+
+    @Test("Unselected choices stay untagged", arguments: ["Tab", "RadioButton", "SegmentedControl"])
+    func unselectedChoice(role: String) throws {
+        try checkStates(role, value: "0", expected: [])
+        try checkStates(role, value: 0, expected: [])
+    }
+
     @Test("RadioButton with AXValue=1 is selected")
     func selectedRadio() throws {
         let outline = try render(#"""
