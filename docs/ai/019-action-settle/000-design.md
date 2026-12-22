@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Implemented on both platforms; in review |
 | **Anchor date** | 2026-12-23 |
-| **Primary PRs** | (not opened yet) |
+| **Primary PRs** | [#220](https://github.com/lycorp-jp/sim-use/pull/220) |
 | **Related** | [018-wait-verb](../018-wait-verb/000-design.md), [013-type-stdin](../013-type-stdin/), [016-ui-baseline](../016-ui-baseline/000-plan.md) |
 
 ## Problem
