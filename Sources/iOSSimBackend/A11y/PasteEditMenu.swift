@@ -39,7 +39,7 @@ enum PasteEditMenu {
         case absent
         case typed
         case modal(ModalMenu)
-        case callout(AccessibilityElement)
+        case callout([AccessibilityElement])
         case ambiguous
     }
 
@@ -188,7 +188,7 @@ enum PasteEditMenu {
         } else {
             switch presentation(in: roots, web: web) {
             case .modal(let menu): candidates = items(in: menu.groups)
-            case .callout(let group): candidates = items(in: [group])
+            case .callout(let actions): candidates = items(in: actions)
             case .absent, .typed, .ambiguous: candidates = []
             }
         }
@@ -240,24 +240,37 @@ enum PasteEditMenu {
         return Item(label: "Dismiss edit menu", frame: CGRect(x: point.x - 0.5, y: point.y - 0.5, width: 1, height: 1))
     }
 
-    /// The non-modal bar that a long press opens, for example in a web field.
-    /// UIKit gives each of its items the MenuItem trait. Web content can ask
-    /// for the same role, but its elements also have the WebContent trait.
-    private static func calloutGroups(in elements: [AccessibilityElement]) -> [AccessibilityElement] {
-        elements.filter { element in
-            guard element.type == "Group", element.normalizedUniqueId?.isEmpty != false,
-                  element.normalizedLabel?.isEmpty != false,
-                  let children = element.children, !children.isEmpty else { return false }
-            return children.allSatisfy {
-                $0.traits?.contains("MenuItem") == true && $0.traits?.contains("WebContent") != true
-            } && items(in: children).contains { editingLabels.contains($0.label) }
+    /// The items of each non-modal bar that a long press opens, for example in
+    /// a web field. UIKit gives each item the MenuItem trait. Web content can
+    /// ask for the same role, but its elements also have the WebContent trait.
+    private static func callouts(in elements: [AccessibilityElement]) -> [[AccessibilityElement]] {
+        func isAction(_ element: AccessibilityElement) -> Bool {
+            element.traits?.contains("MenuItem") == true && element.traits?.contains("WebContent") != true
         }
+        let bars = elements.flatMap { element -> [[AccessibilityElement]] in
+            let children = element.children ?? []
+            switch element.type {
+            case "Group":
+                guard element.normalizedUniqueId?.isEmpty != false, element.normalizedLabel?.isEmpty != false,
+                      children.allSatisfy(isAction) else { return [] }
+                return [children]
+            case "Application", "Window":
+                // iOS 27 has no group around the items. The items of one bar
+                // are in one row, so another row is another bar.
+                return Array(Dictionary(grouping: children.filter { isAction($0) && $0.frame != nil }) {
+                    $0.frame?.y.rounded()
+                }.values)
+            default:
+                return []
+            }
+        }
+        return bars.filter { items(in: $0).contains { editingLabels.contains($0.label) } }
     }
 
     /// Points just below and above an open callout, where its field is.
     static func pointsBesideCallout(in roots: [AccessibilityElement]) -> [CGPoint] {
-        guard case .callout(let group) = presentation(in: roots, web: true) else { return [] }
-        let bar = items(in: [group]).reduce(CGRect.null) { $0.union($1.frame) }
+        guard case .callout(let actions) = presentation(in: roots, web: true) else { return [] }
+        let bar = items(in: actions).reduce(CGRect.null) { $0.union($1.frame) }
         return [bar.maxY + 22, bar.minY - 22].flatMap { y in
             [0.5, 0.15, 0.85].map { CGPoint(x: bar.minX + bar.width * $0, y: y) }
         }
@@ -339,7 +352,7 @@ enum PasteEditMenu {
             ))
         }
         guard !candidates.isEmpty else {
-            let callouts = web ? calloutGroups(in: flat) : []
+            let callouts = web ? callouts(in: flat) : []
             // Two callouts can belong to different fields.
             return callouts.isEmpty ? .absent : callouts.count == 1 ? .callout(callouts[0]) : .ambiguous
         }

@@ -258,6 +258,37 @@ struct PasteEditMenuTests {
         """.utf8))
     }
 
+    /// iOS 27 puts the items directly in the application.
+    private func ungroupedCallout(secondRow: Bool = false, traits: String = "\"MenuItem\"") throws -> [AccessibilityElement] {
+        try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","AXLabel":"Safari","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"StaticText","AXLabel":"粘贴","traits":[\(traits)],"frame":{"x":20.000000000000004,"y":266,"width":62,"height":44}},
+          {"type":"StaticText","AXLabel":"选择","traits":[\(traits)],"frame":{"x":82,"y":266,"width":62,"height":44}},
+          {"type":"StaticText","AXLabel":"全选","traits":[\(traits)],"frame":{"x":144,"y":\(secondRow ? 400 : 266),"width":62,"height":44}},
+          {"type":"Group","AXLabel":"工具栏","AXUniqueId":"Toolbar","frame":{"x":0,"y":816,"width":402,"height":48}}
+        ]}]
+        """.utf8))
+    }
+
+    @Test("Callout items without a group are a menu only for a web field")
+    func ungroupedCalloutIsMenu() throws {
+        let roots = try ungroupedCallout()
+        #expect(!PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.isPresented(in: roots, web: true))
+        #expect(PasteEditMenu.baseline(in: roots, web: true).isEmpty)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).map(\.label) == ["粘贴", "选择", "全选"])
+        #expect(PasteEditMenu.pointsBesideCallout(in: roots).contains { CGRect(x: 8, y: 219, width: 370, height: 38).contains($0) })
+        #expect(try !PasteEditMenu.isPresented(in: ungroupedCallout(traits: "\"MenuItem\",\"WebContent\""), web: true))
+        #expect(try !PasteEditMenu.isPresented(in: ungroupedCallout(traits: "\"StaticText\""), web: true))
+    }
+
+    @Test("Callout items in two rows are never combined")
+    func ungroupedCalloutsAreAmbiguous() throws {
+        let roots = try ungroupedCallout(secondRow: true)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).isEmpty)
+        #expect(throws: (any Error).self) { try PasteEditMenu.validatePresentation(in: roots, web: true) }
+    }
+
     @Test("The callout of a long press is a menu only for a web field")
     func calloutIsMenu() throws {
         let roots = try callout()
