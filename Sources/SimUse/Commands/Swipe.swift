@@ -38,6 +38,8 @@ struct Swipe: SimUseExecutableCommand {
 
     @OptionGroup var device: DeviceOptions
 
+    @OptionGroup var settle: SettleOptions
+
     @OptionGroup var json: JSONOutputOptions
 
     var jsonOutput: Bool { json.enabled }
@@ -56,7 +58,7 @@ struct Swipe: SimUseExecutableCommand {
     /// happens to consume them as Doubles but the user-facing
     /// numbers stay readable.
     func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ Swipe \(result.coordinates.displaySummary) completed successfully")
+        CommandOutput.line("✓ Swipe \(result.coordinates.displaySummary) completed successfully").adding(result.settle)
     }
 
     func validate() throws {
@@ -106,6 +108,7 @@ struct Swipe: SimUseExecutableCommand {
         sub.preDelay = preDelay
         sub.postDelay = postDelay
         sub.device = device
+        sub.settle = settle
         sub.json = json
         return sub
     }
@@ -117,6 +120,8 @@ struct Swipe: SimUseExecutableCommand {
     /// `pre-delay` / `post-delay` honored via `Task.sleep` around
     /// the bridge call — mirrors `Gesture.swift`'s `executeAndroid`.
     private func executeAndroid() async throws -> ExecutionResult {
+        // The caller's last read, before anything is sent.
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         let coords = try coordinates.resolve()
         let durationMs = max(1, Int((duration ?? 0.3) * 1000))
         if let preDelay, preDelay > 0 {
@@ -133,6 +138,8 @@ struct Swipe: SimUseExecutableCommand {
         if let postDelay, postDelay > 0 {
             try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
         }
-        return ExecutionResult(coordinates: coords)
+        var execution = ExecutionResult(coordinates: coords)
+        execution.settle = await watch?.observe()
+        return execution
     }
 }

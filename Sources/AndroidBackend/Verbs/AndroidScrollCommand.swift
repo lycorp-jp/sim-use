@@ -17,6 +17,8 @@ public struct AndroidScrollCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: AndroidDeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @Option(name: .customLong("direction"), help: "up | down | left | right.")
     public var direction: Direction
 
@@ -39,6 +41,8 @@ public struct AndroidScrollCommand: SimUseExecutableCommand {
         public let startY: Int
         public let endX: Int
         public let endY: Int
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
     }
 
     public var simulatorUDIDForDaemon: String? { device.resolved }
@@ -71,14 +75,17 @@ public struct AndroidScrollCommand: SimUseExecutableCommand {
         case .left:  (sx, sy, ex, ey) = (cx - half, cy, cx + half, cy)
         }
         let client = controller.bridge(serial: device.resolved)
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         try client.swipe(startX: sx, startY: sy, endX: ex, endY: ey, durationMs: durationMs)
-        return ExecutionResult(startX: sx, startY: sy, endX: ex, endY: ey)
+        var result = ExecutionResult(startX: sx, startY: sy, endX: ex, endY: ey)
+        result.settle = await watch?.observe()
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
         CommandOutput(
             stdout: "✓ Scroll \(direction.rawValue) completed successfully\n",
             stderr: "scroll \(direction.rawValue) (\(result.startX),\(result.startY)) → (\(result.endX),\(result.endY))\n"
-        )
+        ).adding(result.settle)
     }
 }

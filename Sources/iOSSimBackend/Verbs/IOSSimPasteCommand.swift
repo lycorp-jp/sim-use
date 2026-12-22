@@ -15,6 +15,8 @@ import SimUseCore
 /// an explicit target. Both paths use the native Paste action, not typing.
 public struct IOSSimPasteCommand: SimUseExecutableCommand {
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -83,6 +85,8 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: DeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -118,7 +122,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         return DaemonInlineInput.inliningText(text, into: arguments)
     }
 
-    public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
+    public func format(_ result: ExecutionResult) -> CommandOutput { CommandOutput.empty.adding(result.settle) }
 
     public func validate() throws {
         try Self.validateOptions(
@@ -184,7 +188,12 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
     }
 
     public func execute() async throws -> ExecutionResult {
-        try await execute(in: nil)
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
+        var result = try await execute(in: nil)
+        // The changed lines would carry the pasted text back.
+        result.settle = await watch?.observe(withholdText: true, logger: SimUseLogger())
+        return result
     }
 
     func execute(in session: HIDInteractor.Session?) async throws -> ExecutionResult {

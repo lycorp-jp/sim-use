@@ -42,3 +42,14 @@ public struct CommandOutput: Equatable {
         CommandOutput(stdout: text)
     }
 }
+
+extension CommandOutput {
+    /// Adds what the screen did after the action to stdout, below the
+    /// command's own line.
+    public func adding(_ settle: ActionObservation?) -> CommandOutput {
+        guard let settle else { return self }
+        var output = self
+        output.stdout += settle.text + "\n"
+        return output
+    }
+}

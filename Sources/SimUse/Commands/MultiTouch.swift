@@ -98,6 +98,8 @@ struct MultiTouch: SimUseExecutableCommand {
 
     @OptionGroup var device: DeviceOptions
 
+    @OptionGroup var settle: SettleOptions
+
     @OptionGroup var json: JSONOutputOptions
 
     var jsonOutput: Bool { json.enabled }
@@ -109,7 +111,7 @@ struct MultiTouch: SimUseExecutableCommand {
     var simulatorUDIDForDaemon: String? { device.resolved }
 
     func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ multi-touch (\(x1),\(y1))/(\(x2),\(y2)) → (\(x1End),\(y1End))/(\(x2End),\(y2End)) completed")
+        CommandOutput.line("✓ multi-touch (\(x1),\(y1))/(\(x2),\(y2)) → (\(x1End),\(y1End))/(\(x2End),\(y2End)) completed").adding(result.settle)
     }
 
     func validate() throws {
@@ -165,11 +167,14 @@ struct MultiTouch: SimUseExecutableCommand {
         sub.postDelay = postDelay
         sub.coordinateSpace = coordinateSpace
         sub.device = device
+        sub.settle = settle
         sub.json = json
         return sub
     }
 
     private func executeAndroid() async throws -> ExecutionResult {
+        // The caller's last read, before anything is sent.
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         if let preDelay, preDelay > 0 {
             try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
         }
@@ -186,6 +191,8 @@ struct MultiTouch: SimUseExecutableCommand {
         if let postDelay, postDelay > 0 {
             try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
         }
-        return ExecutionResult()
+        var result = ExecutionResult()
+        result.settle = await watch?.observe()
+        return result
     }
 }

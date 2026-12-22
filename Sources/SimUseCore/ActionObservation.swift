@@ -261,3 +261,56 @@ public enum ActionSettle {
         return Result(observation: observation, settled: usable ? last : nil)
     }
 }
+
+extension ActionSettle {
+    /// The caller's last read, taken from the alias cache before the
+    /// action is sent. It does not move while the screen is watched.
+    public struct Baseline: Sendable {
+        public let items: [OutlineDiff.Item]?
+        public let snapshotId: String?
+        public let appPackage: String?
+
+        public static func read(udid: String, home: URL = OutlineCache.homeDirectory) -> Baseline {
+            guard let payload = try? OutlineCache.read(udid: udid, home: home) else {
+                return Baseline(items: nil, snapshotId: nil, appPackage: nil)
+            }
+            return Baseline(
+                items: payload.entries.map(OutlineDiff.Item.init),
+                snapshotId: payload.snapshotId,
+                appPackage: payload.appPackage
+            )
+        }
+    }
+
+    /// The last step, shared by both platforms: name the reads, and make
+    /// the last read the alias table when its numbers are offered.
+    /// `payload` is the cache form of the read the watch ended on.
+    public static func conclude(
+        _ result: Result,
+        baseline: Baseline,
+        payload: OutlineCache.Payload?,
+        udid: String,
+        home: URL = OutlineCache.homeDirectory
+    ) -> ActionObservation {
+        var observation = result.observation
+        observation.baselineSnapshotId = baseline.snapshotId
+
+        if let old = baseline.appPackage, let new = payload?.appPackage, !old.isEmpty, !new.isEmpty, old != new {
+            observation.appChange = "\(old) -> \(new)"
+            observation.aliasesUsable = false
+            return observation
+        }
+        guard result.settled != nil, let payload else { return observation }
+        do {
+            try OutlineCache.writePayload(payload, udid: udid, home: home)
+            observation.snapshotId = payload.snapshotId
+        } catch {
+            // The printed numbers have no table behind them: take them
+            // back, and drop the old table so that it is not used with
+            // the numbers of this screen.
+            OutlineCache.invalidate(udid: udid, home: home)
+            observation.aliasesUsable = false
+        }
+        return observation
+    }
+}

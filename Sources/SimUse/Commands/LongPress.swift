@@ -48,6 +48,8 @@ struct LongPress: SimUseExecutableCommand {
 
     @OptionGroup var multiTouch: MultiTouchOptions
 
+    @OptionGroup var settle: SettleOptions
+
     @OptionGroup var device: DeviceOptions
 
     @OptionGroup var json: JSONOutputOptions
@@ -78,7 +80,7 @@ struct LongPress: SimUseExecutableCommand {
     func execute() async throws -> ExecutionResult {
         switch PlatformRouter.resolve(udid: device.resolved) {
         case .android:
-            return try executeAndroid()
+            return try await executeAndroid()
         case .iOSDevice:
             throw TargetCapabilityError.physicalIOS(
                 verb: "long-press",
@@ -94,9 +96,9 @@ struct LongPress: SimUseExecutableCommand {
         // x/y are always present here — long-press rejects physical iOS
         // (the only coordinate-less producer) in its platform switch.
         guard let x = result.x, let y = result.y else {
-            return .line(result.summaryLine)
+            return .line(result.outputText)
         }
-        return .line("✓ Long-press at (\(x), \(y)) completed successfully")
+        return CommandOutput.line("✓ Long-press at (\(x), \(y)) completed successfully").adding(result.settle)
     }
 
     /// iOS path: hand off to the tap executor with `--duration` carried
@@ -113,7 +115,8 @@ struct LongPress: SimUseExecutableCommand {
             duration: duration,
             multiTouch: multiTouch,
             device: device,
-            json: json
+            json: json,
+            settle: settle
         )
     }
 
@@ -123,11 +126,14 @@ struct LongPress: SimUseExecutableCommand {
     /// with `start == end` is the Android-native long-press shape
     /// (`AccessibilityService.dispatchGesture` cannot hold a stroke
     /// across calls).
-    private func executeAndroid() throws -> ExecutionResult {
+    private func executeAndroid() async throws -> ExecutionResult {
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         let result = try AndroidLongPressCommand.performLongPress(
             serial: device.resolved, alias: alias, targeting: targeting,
             duration: duration, multiTouch: multiTouch
         )
-        return ExecutionResult(x: result.x, y: result.y)
+        var execution = ExecutionResult(x: result.x, y: result.y)
+        execution.settle = await watch?.observe()
+        return execution
     }
 }

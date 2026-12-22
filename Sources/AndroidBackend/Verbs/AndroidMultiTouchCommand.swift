@@ -20,6 +20,8 @@ public struct AndroidMultiTouchCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: AndroidDeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @Option(name: .customLong("x1"), help: "First finger start X (pixels).")
     public var x1: Double
 
@@ -68,6 +70,8 @@ public struct AndroidMultiTouchCommand: SimUseExecutableCommand {
     public init() {}
 
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -98,6 +102,7 @@ public struct AndroidMultiTouchCommand: SimUseExecutableCommand {
     }
 
     public func execute() async throws -> ExecutionResult {
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         try Self.performMultiTouch(
             udid: device.resolved,
             startP1: (x1, y1),
@@ -108,11 +113,13 @@ public struct AndroidMultiTouchCommand: SimUseExecutableCommand {
             preDelay: preDelay,
             postDelay: postDelay
         )
-        return ExecutionResult()
+        var result = ExecutionResult()
+        result.settle = await watch?.observe()
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        CommandOutput(stderr: "multi-touch (\(x1),\(y1))/(\(x2),\(y2)) → (\(x1End),\(y1End))/(\(x2End),\(y2End))\n")
+        CommandOutput(stderr: "multi-touch (\(x1),\(y1))/(\(x2),\(y2)) → (\(x1End),\(y1End))/(\(x2End),\(y2End))\n").adding(result.settle)
     }
 
     /// Reusable Android multi-touch entry point. Top-level

@@ -78,6 +78,8 @@ public enum ButtonType: String, CaseIterable, ExpressibleByArgument {
 /// platform via `PlatformRouter` and forwards iOS UDIDs through here.
 public struct IOSSimButtonCommand: SimUseExecutableCommand {
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -101,6 +103,8 @@ public struct IOSSimButtonCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: DeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -114,7 +118,7 @@ public struct IOSSimButtonCommand: SimUseExecutableCommand {
     public var simulatorUDIDForDaemon: String? { device.resolved }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ \(buttonType.description) press completed successfully")
+        CommandOutput.line("✓ \(buttonType.description) press completed successfully").adding(result.settle)
     }
 
     public func validate() throws {
@@ -145,6 +149,8 @@ public struct IOSSimButtonCommand: SimUseExecutableCommand {
         try await setup(logger: logger)
         try await performGlobalSetup(logger: logger)
 
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
         logger.info().log("Pressing \(buttonType.description)")
         if let duration {
             logger.info().log("Duration: \(duration) seconds")
@@ -162,6 +168,8 @@ public struct IOSSimButtonCommand: SimUseExecutableCommand {
 
         try await HIDInteractor.performHIDEvent(buttonEvent, for: device.resolved, logger: logger)
         logger.info().log("\(buttonType.description) press completed successfully")
-        return ExecutionResult()
+        var result = ExecutionResult()
+        result.settle = await watch?.observe(logger: logger)
+        return result
     }
 }

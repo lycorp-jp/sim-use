@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | In progress: the comparison and the observation loop are implemented with unit tests; the commands do not use them yet |
+| **Status** | In progress: the commands on both platforms use the observation; device checks are running |
 | **Anchor date** | 2026-12-23 |
 | **Primary PRs** | (not opened yet) |
 | **Related** | [018-wait-verb](../018-wait-verb/000-design.md), [013-type-stdin](../013-type-stdin/), [016-ui-baseline](../016-ui-baseline/000-plan.md) |
@@ -92,7 +92,7 @@ text asks for a new `ui` before a number is used.
 After `type` and `paste` the command reports only the outcome and the counts.
 The changed lines are withheld, in the text output, in `--json` and in logs,
 so that the typed text or its echo in a field does not come back (013). A
-`batch` with an input step is treated the same way.
+`batch` with a `type`, `paste` or `key-sequence` step is treated the same way.
 
 ### Limits
 
@@ -111,6 +111,10 @@ the difference is larger the text says how many were left out and asks for
 to it than a long difference.
 
 In a `batch` only the last step is observed.
+
+`touch` is not observed. With `--down` or `--up` alone it is half of an
+action, and the screen in between is not a result. `key`, `key-combo` and
+`key-sequence` on their own are not observed either in this change.
 
 ## Alternatives not taken
 

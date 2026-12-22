@@ -35,6 +35,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
     @OptionGroup public var multiTouch: MultiTouchOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var device: DeviceOptions
 
     @OptionGroup public var json: JSONOutputOptions
@@ -159,7 +161,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             duration: duration,
             multiTouch: multiTouch,
             device: device,
-            json: json
+            json: json,
+            settle: settle
         )
     }
 
@@ -177,9 +180,12 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         duration: Double?,
         multiTouch: MultiTouchOptions,
         device: DeviceOptions,
-        json: JSONOutputOptions
+        json: JSONOutputOptions,
+        settle: SettleOptions
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
         let jsonOutput = json.enabled
         let frameFilter = Self.frameFilter(from: targeting)
         try await performEssentialSetup(logger: logger)
@@ -406,7 +412,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         }
 
         logger.info().log("Tap completed successfully")
-        return ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
+        var result = ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
+        result.settle = await watch?.observe(logger: logger)
+        return result
     }
 
     private static func verifiedTarget(

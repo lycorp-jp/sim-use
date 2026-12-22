@@ -121,7 +121,7 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
             x: x.map(Double.init), y: y.map(Double.init), point: point
         )
         // The caller's last read, before anything is sent.
-        let baseline = AndroidActionSettle.Baseline.read(udid: device.resolved)
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         let result = try Self.performTap(
             udid: device.resolved,
             alias: alias,
@@ -134,7 +134,7 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
             x: Double(result.x),
             y: Double(result.y),
             description: result.description,
-            settle: settle.noWait ? nil : await AndroidActionSettle.observe(udid: device.resolved, baseline: baseline)
+            settle: await watch?.observe()
         )
     }
 

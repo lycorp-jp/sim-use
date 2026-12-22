@@ -145,7 +145,8 @@ struct Tap: SimUseExecutableCommand {
             duration: duration,
             multiTouch: multiTouch,
             device: device,
-            json: json
+            json: json,
+            settle: settle
         )
     }
 
@@ -175,7 +176,7 @@ struct Tap: SimUseExecutableCommand {
             frame: frameFilter
         )
         let explicit = try TapCoordinateResolver.resolve(x: targeting.pointX, y: targeting.pointY, point: targeting.point)
-        let baseline = AndroidActionSettle.Baseline.read(udid: device.resolved)
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         let result = try AndroidTapCommand.performTap(
             udid: device.resolved,
             alias: alias,
@@ -186,9 +187,7 @@ struct Tap: SimUseExecutableCommand {
             multiTouch: multiTouch
         )
         var execution = ExecutionResult(x: Double(result.x), y: Double(result.y))
-        if !settle.noWait {
-            execution.settle = await AndroidActionSettle.observe(udid: device.resolved, baseline: baseline)
-        }
+        execution.settle = await watch?.observe()
         return execution
     }
 
