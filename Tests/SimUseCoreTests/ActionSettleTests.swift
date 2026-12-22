@@ -168,4 +168,78 @@ struct ActionSettleTests {
         #expect(!result.observation.aliasesUsable)
         #expect(result.settled == nil)
     }
+
+    // MARK: - The baseline and the alias table
+
+    private func temporaryHome() throws -> URL {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("settle-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        return home
+    }
+
+    private func payload(_ entries: [Outline.Entry], app: String) -> OutlineCache.Payload {
+        let outline = Outline(text: "", entries: entries, lists: [], screen: Outline.Frame(x: 0, y: 0, width: 400, height: 800), appLabel: app)
+        return OutlineCache.makePayload(outline: outline, udid: "u", appPackage: app)
+    }
+
+    @Test("without a cache there is no baseline")
+    func noCache() throws {
+        let baseline = ActionSettle.Baseline.read(udid: "u", home: try temporaryHome())
+        #expect(baseline.items == nil && baseline.snapshotId == nil)
+    }
+
+    @Test("a settled read becomes the alias table and both reads are named")
+    func settledReadIsWritten() async throws {
+        let home = try temporaryHome()
+        let before = [entry("Loading", role: "StaticText", at: 1)]
+        let old = payload(before, app: "app.one")
+        try OutlineCache.writePayload(old, udid: "u", home: home)
+        let baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+
+        let after = [entry("Done", at: 1, y: 100)]
+        let stage = Stage { _ in after }
+        let result = await stage.observe(baseline: before, settings: quick)
+        let new = payload(after, app: "app.one")
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: new, udid: "u", home: home)
+
+        #expect(observation.baselineSnapshotId == old.snapshotId)
+        #expect(observation.snapshotId == new.snapshotId)
+        #expect(observation.aliasesUsable)
+        #expect(try OutlineCache.read(udid: "u", home: home).snapshotId == new.snapshotId)
+    }
+
+    @Test("another app in front: the table stays and the numbers are not offered")
+    func anotherApp() async throws {
+        let home = try temporaryHome()
+        let before = [entry("Open", at: 1)]
+        let old = payload(before, app: "app.one")
+        try OutlineCache.writePayload(old, udid: "u", home: home)
+        let baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+
+        let after = [entry("Other", at: 1)]
+        let stage = Stage { _ in after }
+        let result = await stage.observe(baseline: before, settings: quick)
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(after, app: "app.two"), udid: "u", home: home)
+
+        #expect(observation.appChange == "app.one -> app.two")
+        #expect(!observation.aliasesUsable)
+        #expect(observation.snapshotId == nil)
+        #expect(try OutlineCache.read(udid: "u", home: home).snapshotId == old.snapshotId)
+    }
+
+    @Test("a screen that did not settle does not replace the table")
+    func notSettledKeepsTheTable() async throws {
+        let home = try temporaryHome()
+        let before = [entry("Open", at: 1)]
+        let old = payload(before, app: "app.one")
+        try OutlineCache.writePayload(old, udid: "u", home: home)
+        let baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+
+        let stage = Stage { time in [entry("Frame \(Int(time * 10))", at: 1)] }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .notSettled)
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(before, app: "app.one"), udid: "u", home: home)
+        #expect(observation.snapshotId == nil)
+        #expect(try OutlineCache.read(udid: "u", home: home).snapshotId == old.snapshotId)
+    }
 }
