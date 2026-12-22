@@ -23,10 +23,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from baseline.android import AndroidEmulator  # noqa: E402
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import SCHEMA, Adapter  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
-from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.score import SAME_ELEMENT, applicable, element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
 from baseline.web import WebPage  # noqa: E402
 
@@ -54,21 +55,45 @@ def timed(call, samples: list[float]):
     return result
 
 
-def tap(device, tool: Adapter, read, target: str, samples: list[float], arrivals: list[float]) -> dict:
+def tap(device, tool: Adapter, read, target: str, samples: list[float], arrivals: list[float],
+        *, first_read_ms: list[float] | None = None) -> dict:
     def touches() -> list[dict]:
         return [event for event in device.events() if "value" not in event]
 
+    before = device.answers() if first_read_ms is not None else None
     seen = len(touches())
     started = time.time()
     result = timed(lambda: tool.tap(read), samples)
+    # Even one adb round trip here can hide a stale snapshot.
+    first, read_error = None, None
+    if first_read_ms is not None:
+        try:
+            first = timed(tool.read, first_read_ms)
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            read_error = str(error)
     deadline = time.monotonic() + TAP_ARRIVAL
     while not (events := touches()[seen:]) and time.monotonic() < deadline:
         time.sleep(0.02)
     received = [event.get("id") for event in events]
     hit = received == [target]
-    if hit:
+    if hit and getattr(device, "platform", None) != "android":
         arrivals.append((events[0]["time"] - started) * 1000)
-    return {"reported": result.ok, "hit": hit, "received": received, "ref": result.ref, "message": "" if hit else result.message}
+    outcome = {"reported": result.ok, "hit": hit, "received": received, "ref": result.ref,
+               "message": result.message if not hit or first_read_ms is not None else ""}
+    if read_error is not None:
+        outcome.update(read_problem="read-failed", read_error=read_error)
+    elif first is not None:
+        outcome["first_read"] = [{"id": e.id, "name": e.name, "frame": vars(e.frame), "role": e.role} for e in first]
+        if hit:
+            after = device.wait_for_change(before)
+            if not after:
+                outcome["read_problem"] = "no-transition"
+            elif any(e.name == read.name or (read.id and e.id == read.id) for e in first):
+                outcome["read_problem"] = "stale-read"
+            elif not after.elements or any(not m.read or m.read.name != m.truth.name or
+                                           m.truth.overlap(m.read.frame) < SAME_ELEMENT for m in match(after, first)[0]):
+                outcome["read_problem"] = "missing-after-tap"
+    return outcome
 
 
 def tap_after_change(how: str, scene: dict, device, tool: Adapter, elements: list[dict], timing: dict[str, list[float]]) -> None:
@@ -153,7 +178,9 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
     else:
         for item, element in pending:
             if item.truth.input is None:
-                element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
+                immediate = scene.get("read_after_tap") == item.truth.id
+                element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"],
+                                     first_read_ms=timing.setdefault("first_read", []) if immediate else None)
             else:
                 # The keyboard of the field before can move the page.
                 found = fresh_reading(scene, device, tool)
@@ -206,7 +233,7 @@ def command_run(args: argparse.Namespace) -> int:
     scenes = [s for s in load_scenes() if s["platform"] == args.platform and (not args.scene or s["id"] in args.scene)]
     if not scenes:
         raise SystemExit("no scene matches")
-    device = IOSSimulator(args.device)
+    device = AndroidEmulator(args.device) if args.platform == "android" else IOSSimulator(args.device)
     options = dict(option.split("=", 1) for option in args.tool_option)
     if args.bin:
         options["bin"] = args.bin
@@ -258,8 +285,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="score a tool on the scenes")
-    run.add_argument("--device", required=True, help="simulator UDID")
-    run.add_argument("--platform", choices=["ios"], default="ios")
+    run.add_argument("--device", required=True, help="simulator UDID or emulator serial")
+    run.add_argument("--platform", choices=["ios", "android"], default="ios")
     run.add_argument("--scene", action="append", help="only this scene; repeat for more")
     run.add_argument("--bin", help="the sim-use to test (default: the one on PATH)")
     run.add_argument("--tool", help="Python file with the adapter of another tool")

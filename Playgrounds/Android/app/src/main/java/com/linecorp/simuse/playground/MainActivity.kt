@@ -86,6 +86,12 @@ class MainActivity : Activity() {
 
     private fun render(intent: Intent?) {
         val requested = intent?.getStringExtra(EXTRA_SCREEN)
+        val launch = intent?.getStringExtra("launch")
+        if (requested != null && requested.startsWith("baseline-") && launch != null) {
+            currentScreen = requested
+            BaselineScene(this, requested, launch).show(container)
+            return
+        }
         showScreen(normalize(requested))
     }
 

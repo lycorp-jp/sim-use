@@ -246,6 +246,100 @@ class ReorderTests(unittest.TestCase):
         self.assertIsNone(applicable(None, {"tap": None}))
 
 
+class AndroidTests(unittest.TestCase):
+    def test_an_old_launch_or_the_wrong_units_cannot_supply_answers(self):
+        from baseline.android import AndroidEmulator
+        device = AndroidEmulator("emulator-5554")
+        data = {"schema": 1, "scene": "baseline-test", "unit": "px", "screen": [100, 200],
+                "area": [0, 0, 100, 200], "elements": []}
+        with unittest.mock.patch.object(device, "shell", return_value="1"), unittest.mock.patch.object(device, "answers") as answers:
+            answers.return_value = json.dumps(dict(data, run="old")).encode()
+            with self.assertRaisesRegex(RuntimeError, "answers"):
+                device.open("baseline-test", timeout=.05)
+            answers.side_effect = lambda: json.dumps(dict(data, run=device.run, unit="pt")).encode()
+            with self.assertRaisesRegex(ValueError, "px"):
+                device.open("baseline-test", timeout=1)
+
+    def test_an_empty_scene_cannot_pass(self):
+        from baseline.android import AndroidEmulator
+        device = AndroidEmulator("emulator-5554")
+        device.screen, device.run = "baseline-icons", "now"
+        data = {"schema": 1, "run": "now", "scene": device.screen, "unit": "px", "screen": [100, 200],
+                "area": [0, 0, 100, 200], "elements": []}
+        with unittest.mock.patch.object(device, "answers", return_value=json.dumps(data).encode()):
+            with self.assertRaisesRegex(ValueError, "no visible"):
+                device.wait_for_change(b"", timeout=1)
+
+    def test_emulator_only_and_complete_events(self):
+        from baseline.android import AndroidEmulator
+        with self.assertRaises(ValueError):
+            AndroidEmulator("physical")
+        device = AndroidEmulator("emulator-5554")
+        device.run = "new"
+        with unittest.mock.patch.object(device, "shell", return_value='{"run":"old","id":"b"}\n{"run":"new","id":"a"}\n{"id":'):
+            self.assertEqual([e["id"] for e in device.events()], ["a"])
+
+
+class FirstReadTests(unittest.TestCase):
+    def measure(self, names, received="a", changed=True):
+        calls = []
+
+        class Device:
+            platform = "android"
+
+            def open(self, screen):
+                return truth(icon("a", tappable=True))
+
+            def events(self):
+                calls.append("events")
+                return [{"id": received, "time": 0}] if "tap" in calls else []
+
+            def answers(self):
+                calls.append("answers")
+                return b"before"
+
+            def wait_for_change(self, before):
+                calls.append("wait")
+                return truth(icon("b")) if changed else None
+
+        class Tool(Adapter):
+            def read(self):
+                calls.append("read")
+                if "tap" in calls and names is None:
+                    raise RuntimeError("read failed")
+                return [ReadElement(n, icon().frame) for n in (names if "tap" in calls else ["A"])]
+
+            def tap(self, element):
+                calls.append("tap")
+                return TapResult(True, "Sent")
+
+        scene = {"id": "s", "screen": "s", "read_after_tap": "a"}
+        result = run.run_scene(scene, Device(), Tool("", {}), reads=0, cold_reads=0)
+        self.assertEqual(calls[calls.index("tap"):][:2], ["tap", "read"])
+        self.assertEqual(calls.count("read"), 2)
+        self.assertNotIn("tap_arrival", result["summary"]["ms"])
+        element = result["elements"][0]
+        self.assertEqual(element["tap"]["message"], "Sent")
+        if names is None:
+            self.assertEqual(element["tap"]["read_error"], "read failed")
+        else:
+            self.assertEqual([e["name"] for e in element["tap"]["first_read"]], names)
+        return problems(element)
+
+    def test_first_read_is_not_replaced_by_a_retry(self):
+        self.assertEqual(self.measure(["B"]), [])
+        self.assertEqual(self.measure(["A"]), ["stale-read"])
+        self.assertEqual(self.measure(["A", "B"]), ["stale-read"])
+        self.assertEqual(self.measure([]), ["missing-after-tap"])
+
+    def test_read_error_does_not_lose_the_tap_result(self):
+        self.assertEqual(self.measure(None), ["read-failed"])
+
+    def test_check_arrival_before_blame(self):
+        self.assertEqual(self.measure(["A"], received="other"), ["wrong-target"])
+        self.assertEqual(self.measure(["A"], changed=False), ["no-transition"])
+
+
 class WebTests(unittest.TestCase):
     def test_the_marker_places_the_page_on_the_screen(self):
         element = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": [],
