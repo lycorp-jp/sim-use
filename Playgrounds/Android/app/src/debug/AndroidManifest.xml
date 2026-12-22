@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:networkSecurityConfig="@xml/baseline_network">
+        <!-- The test runner launches this activity from the adb shell. -->
+        <activity
+            android:name=".BaselineWebActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+    </application>
+</manifest>

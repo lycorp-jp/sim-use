@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 import uuid
+from contextlib import contextmanager
 
 from .contract import Truth
 
@@ -46,6 +47,36 @@ class AndroidEmulator:
         if not truth:
             raise RuntimeError(f"no answers for {screen}; check the debug Playground and keyboard settings")
         return truth
+
+    def reverse(self, *args: str) -> None:
+        done = subprocess.run(["adb", "-s", self.serial, "reverse", *args], text=True, capture_output=True, timeout=30)
+        if done.returncode:
+            raise RuntimeError(f"adb reverse: {done.stderr.strip()}")
+
+    @contextmanager
+    def webview(self, port: int):
+        if self.shell("getprop", "ro.kernel.qemu").strip() != "1":
+            raise ValueError("use an Android emulator")
+        # Repeated tcp:0 mappings can terminate the adb 37 server. Use the
+        # port the host allocated, and fail rather than replace a listener.
+        self.reverse("--no-rebind", f"tcp:{port}", f"tcp:{port}")
+        try:
+            self.run = uuid.uuid4().hex
+            self.shell("am", "start", "-S", "-W", "-n", f"{PACKAGE}/.BaselineWebActivity",
+                       "--ei", "port", str(port), "-e", "launch", self.run)
+            yield
+        finally:
+            # Stop the WebView before revoking the mapping.
+            try:
+                self.shell("am", "force-stop", PACKAGE)
+            finally:
+                self.reverse("--remove", f"tcp:{port}")
+
+    def web_layout(self) -> dict:
+        layout = json.loads(self._file("web.json") or "{}")
+        if layout.get("run") != self.run:
+            raise RuntimeError("no WebView layout for this launch")
+        return layout
 
     def _file(self, name: str) -> str:
         path = f"files/baseline/{name}"

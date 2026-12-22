@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -56,7 +57,8 @@ class PageServer:
                 pass
 
         self._http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://localhost:{self._http.server_port}/"
+        self.port = self._http.server_port
+        self.url = f"http://localhost:{self.port}/"
         threading.Thread(target=self._http.serve_forever, daemon=True).start()
 
     def wait_for_truth(self, timeout: float = 30) -> dict:
@@ -78,16 +80,28 @@ class PageServer:
 class WebPage:
     """A web scene on a device, with the same interface as the device has for
     its own scenes. `screen` is "safari" or a screen of the Playground, which
-    gets the address in BASELINE_URL."""
+    gets the address in BASELINE_URL on iOS or the loopback port on Android."""
 
     def __init__(self, device):
         self.device = device
+        self.platform = device.platform
+        self.resources = ExitStack()
         self.server: PageServer | None = None
 
     def open(self, screen: str) -> Truth:
         # A new address, so that nothing from the page before can arrive.
         self.close()
         self.server = PageServer()
+        self.resources.callback(self.server.close)
+        if self.platform == "android":
+            try:
+                self.resources.enter_context(self.device.webview(self.server.port))
+                page = self.server.wait_for_truth()
+                layout = self.device.web_layout()
+                return place_at(page, layout["origin"], layout["screen"], self.device.unit, page["ratio"])
+            except BaseException:
+                self.close()
+                raise
         if screen == "safari":
             self.device.open_url(self.server.url)
         else:
@@ -103,8 +117,7 @@ class WebPage:
         return list(self.server.log)
 
     def close(self) -> None:
-        if self.server is not None:
-            self.server.close()
+        self.resources.close()
 
 
 def place(page: dict, square: tuple[float, float, float], screen: tuple[int, int], unit: str) -> Truth:
@@ -115,6 +128,12 @@ def place(page: dict, square: tuple[float, float, float], screen: tuple[int, int
     if abs(pixels / page["ratio"] - 1) > 0.02:
         raise RuntimeError(f"the page is zoomed: {pixels:.2f} pixels for each CSS pixel, expected {page['ratio']}; "
                            "set the page zoom of the browser to 100%")
+    return place_at(page, (left, top), screen, unit, pixels)
+
+
+def place_at(page: dict, origin: tuple[float, float], screen: tuple[int, int], unit: str, pixels: float) -> Truth:
+    """Translate CSS rectangles from a viewport origin in screen pixels."""
+    left, top = origin
     scale = 1.0 if unit == "pt" else pixels
 
     def frame(values: list[float]) -> list[float]:

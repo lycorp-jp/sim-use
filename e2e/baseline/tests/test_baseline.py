@@ -366,6 +366,64 @@ class FirstReadTests(unittest.TestCase):
         self.assertEqual(self.measure(["A"], changed=False), ["no-transition"])
 
 
+class AndroidWebTests(unittest.TestCase):
+    def setUp(self):
+        from baseline.android import AndroidEmulator
+        from baseline.web import WebPage
+        self.device = AndroidEmulator("emulator-5554")
+        self.web = WebPage(self.device)
+        self.addCleanup(self.web.close)
+        patch = unittest.mock.patch("baseline.web.PageServer")
+        self.server = patch.start().return_value
+        self.addCleanup(patch.stop)
+        self.server.port = 23456
+        self.server.wait_for_truth.return_value = {
+            "ratio": 2.625, "area": [0, 0, 340, 400], "elements": [
+                {"id": "web", "name": "Web", "role": "button", "frame": [8, 16, 20, 12],
+                 "expect": "listed", "tappable": True, "tags": ["web"]}]}
+        self.calls = unittest.mock.Mock()
+        self.device.reverse = self.calls.reverse
+        self.device.shell = self.calls.shell
+        self.device.shell.return_value = "1"
+
+    def test_app_origin_and_css_ratio_need_no_screenshot(self):
+        self.device._file = lambda _: json.dumps({"run": self.device.run, "origin": [11, 63], "screen": [1080, 2400]})
+        answer = self.web.open("baseline-web")
+        self.assertEqual(answer.elements[0].frame, Frame(32, 105, 52.5, 31.5))
+        self.assertEqual(answer.screen, (1080, 2400))
+        self.assertEqual((answer.unit, self.web.platform), ("px", "android"))
+        self.web.close()
+        self.web.close()
+        self.assertEqual(self.device.reverse.call_args_list, [
+            unittest.mock.call("--no-rebind", "tcp:23456", "tcp:23456"), unittest.mock.call("--remove", "tcp:23456")])
+
+    def test_stop_requests_before_removing_a_live_mapping(self):
+        with self.device.webview(23456):
+            pass
+        self.assertEqual(self.calls.mock_calls[-2:], [
+            unittest.mock.call.shell("am", "force-stop", "com.linecorp.simuse.playground"),
+            unittest.mock.call.reverse("--remove", "tcp:23456")])
+
+    def test_failed_launch_cleans_up_its_own_forward(self):
+        self.device.shell.side_effect = ["1", RuntimeError("launch failed"), ""]
+        with self.assertRaisesRegex(RuntimeError, "launch failed"):
+            self.web.open("baseline-web")
+        self.device.reverse.assert_called_with("--remove", "tcp:23456")
+        self.server.close.assert_called_once()
+
+    def test_failed_binding_removes_no_forward(self):
+        self.device.reverse.side_effect = RuntimeError("bind failed")
+        with self.assertRaisesRegex(RuntimeError, "bind failed"):
+            self.web.open("baseline-web")
+        self.assertEqual(self.device.reverse.call_count, 1)
+
+    def test_reject_layout_from_previous_launch(self):
+        self.device._file = lambda _: '{"run":"old"}'
+        with self.assertRaisesRegex(RuntimeError, "layout"):
+            self.web.open("baseline-web")
+        self.device.reverse.assert_called_with("--remove", "tcp:23456")
+
+
 class WebTests(unittest.TestCase):
     def test_the_marker_places_the_page_on_the_screen(self):
         element = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": [],
