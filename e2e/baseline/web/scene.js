@@ -3,6 +3,8 @@
 
 const TAPPABLE = ["button", "link", "checkbox", "input"];
 
+let count = 0;
+
 function send(path, body) {
   // A simple request, so that the frame of another origin can send it too.
   fetch(`/${path}`, { method: "POST", mode: "no-cors", keepalive: true, body: JSON.stringify(body) });
@@ -48,6 +50,6 @@ function listen(root) {
   for (const element of marked(root)) element.addEventListener("click", () => {});
   root.addEventListener("input", (event) => {
     const { id } = event.target.dataset;
-    if (event.target.type === "text") send("event", { id, value: event.target.value, time: now() });
+    if (event.target.type === "text") send("event", { id, value: event.target.value, seq: ++count, time: now() });
   }, true);
 }

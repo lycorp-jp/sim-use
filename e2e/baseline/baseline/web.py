@@ -82,9 +82,12 @@ class WebPage:
 
     def __init__(self, device):
         self.device = device
-        self.server = PageServer()
+        self.server: PageServer | None = None
 
     def open(self, screen: str) -> Truth:
+        # A new address, so that nothing from the page before can arrive.
+        self.close()
+        self.server = PageServer()
         if screen == "safari":
             self.device.open_url(self.server.url)
         else:
@@ -100,7 +103,8 @@ class WebPage:
         return list(self.server.log)
 
     def close(self) -> None:
-        self.server.close()
+        if self.server is not None:
+            self.server.close()
 
 
 def place(page: dict, square: tuple[float, float, float], screen: tuple[int, int], unit: str) -> Truth:
@@ -108,6 +112,9 @@ def place(page: dict, square: tuple[float, float, float], screen: tuple[int, int
     the width of the marker in pixels, `screen` the size in pixels."""
     left, top, width = square
     pixels = width / page["marker"]
+    if abs(pixels / page["ratio"] - 1) > 0.02:
+        raise RuntimeError(f"the page is zoomed: {pixels:.2f} pixels for each CSS pixel, expected {page['ratio']}; "
+                           "set the page zoom of the browser to 100%")
     scale = 1.0 if unit == "pt" else pixels
 
     def frame(values: list[float]) -> list[float]:

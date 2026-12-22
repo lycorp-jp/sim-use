@@ -122,6 +122,8 @@ class TapResult:
 
     ok: bool
     message: str = ""
+    #: The kind of reference that the tool used, when it has more than one.
+    ref: str = ""
 
 
 class Adapter:
