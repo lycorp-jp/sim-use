@@ -352,8 +352,11 @@ class ActionRouter(
         // the root we just borrowed is on us to recycle, same
         // Binder-reference leak class handlePaste was fixed for.
         return try {
-            val ok = inputHandler.inputText(root, text, clear)
-            if (ok) HttpResponse(200, successJson()) else badRequest("no_focused_input")
+            when (inputHandler.inputText(root, text, clear)) {
+                InputHandler.InputResult.Ok -> HttpResponse(200, successJson())
+                InputHandler.InputResult.NoFocusedInput -> badRequest("no_focused_input")
+                InputHandler.InputResult.Rejected -> badRequest("input_rejected")
+            }
         } finally {
             @Suppress("DEPRECATION")
             try { root.recycle() } catch (_: Exception) {}

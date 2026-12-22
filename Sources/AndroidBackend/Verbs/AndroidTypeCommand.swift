@@ -92,6 +92,80 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
         controller: AndroidDeviceController = AndroidDeviceController()
     ) throws {
         let client = controller.bridge(serial: udid)
-        try client.inputText(text, clear: clear)
+        do {
+            try waitingForFocusedInput {
+                try client.inputText(text, clear: clear)
+            }
+        } catch {
+            throw friendlier(error)
+        }
+    }
+
+    /// How long `type` keeps retrying while no field has input focus.
+    static let focusWaitTimeout: TimeInterval = 5
+
+    /// Bridge codes that mean "the tapped field is not ready yet".
+    /// `no_focused_input`: nothing that takes text has input focus; the
+    /// bridge touched no node. `input_rejected`: the focused field
+    /// refused `ACTION_SET_TEXT`. On an emulator a field that has just
+    /// taken focus refuses for a few hundred milliseconds more. A
+    /// refusal means the bridge got no confirmation that the action
+    /// ran; ten device runs in append mode showed no doubled text. The
+    /// framework also answers "refused" when its own 5-second wait for
+    /// the app times out, which uses up this window, so that case is
+    /// not sent again. Timeouts and transport errors are never retried.
+    static let fieldNotReadyCodes: Set<String> = ["no_focused_input", "input_rejected"]
+
+    /// Run `attempt`, retrying while the bridge reports that no field is
+    /// ready for text. A tap that opens a screen or reveals a field
+    /// returns before the field can take text, so a `type` sent right
+    /// after it used to fail outright.
+    ///
+    /// `timeout` bounds the retry window only: no attempt starts after
+    /// it, but a bridge request in flight keeps its own timeout.
+    static func waitingForFocusedInput(
+        timeout: TimeInterval = focusWaitTimeout,
+        pollInterval: TimeInterval = 0.2,
+        uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        _ attempt: () throws -> Void
+    ) throws {
+        let deadline = uptime() + timeout
+        while true {
+            do {
+                return try attempt()
+            } catch let error as BridgeError {
+                guard case .applicationError(_, let code?, _) = error, fieldNotReadyCodes.contains(code) else { throw error }
+                let remaining = deadline - uptime()
+                guard remaining > 0 else { throw error }
+                sleep(min(pollInterval, remaining))
+                guard uptime() <= deadline else { throw error }
+            }
+        }
+    }
+
+    /// Replace the bare bridge codes of a failed `type` with what the
+    /// caller can do about them. Mirror of
+    /// `AndroidPasteCommand.friendlier`.
+    public static func friendlier(_ error: Error) -> Error {
+        guard case BridgeError.applicationError(_, let code, _) = error else {
+            return error
+        }
+        switch code {
+        case "no_focused_input":
+            return BridgeError.applicationError(
+                status: "error",
+                code: "no_focused_input",
+                message: "No text field has input focus. Tap the field first (`sim-use tap`), then run `sim-use type` again."
+            )
+        case "input_rejected":
+            return BridgeError.applicationError(
+                status: "error",
+                code: "input_rejected",
+                message: "The focused field kept refusing the text (ACTION_SET_TEXT). Check with `sim-use ui` that the field is editable and enabled; for a custom editor try `sim-use paste`."
+            )
+        default:
+            return error
+        }
     }
 }
