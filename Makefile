@@ -1,4 +1,4 @@
-.PHONY: help build test e2e e2e-ios e2e-ios-duo e2e-android e2e-matrix eval clean viewer sync-skills
+.PHONY: help build test e2e e2e-changed e2e-ios e2e-ios-duo e2e-android e2e-matrix eval clean viewer sync-skills
 
 # pipefail below needs bash; macOS /bin/sh is bash-in-posix-mode but
 # being explicit costs nothing.
@@ -29,6 +29,7 @@ help:
 	@echo "  make viewer  Rebuild the Viewer SPA into Sources/SimUse/Resources/viewer/"
 	@echo "  make test    Run unit tests (no simulator needed)"
 	@echo "  make e2e     Run BOTH iOS + Android E2E suites in sequence (~15 min iOS alone)"
+	@echo "  make e2e-changed  Run only the E2E suites that cover the files this branch changed"
 	@echo "  make e2e-ios      Run iOS E2E tests on a booted simulator (~15 min for a full green run)"
 	@echo "  make e2e-ios-duo  Run the display-routing / fold / rotate E2E suites on an iPhone Duo"
 	@echo "  make e2e-android  Run Android E2E tests on a connected device/emulator"
@@ -70,6 +71,12 @@ e2e:
 	echo "== Android E2E =="; ./scripts/test-runner-android.sh || fail=1; \
 	if [ $$fail -ne 0 ]; then echo "❌ e2e: one or more platforms failed"; exit 1; fi; \
 	echo "✅ e2e: iOS + Android green"
+
+# Selective E2E: maps the files that differ from the base branch to the
+# suites that cover them (table in scripts/e2e-changed.sh) and runs only
+# those. `make e2e-changed ARGS=--print` shows the plan without running it.
+e2e-changed:
+	./scripts/e2e-changed.sh $(ARGS)
 
 # iOS simulator E2E: builds the CLI + Playground fixture, installs it on the
 # booted simulator, and runs the iOS suites. A full green run is ~15 min
