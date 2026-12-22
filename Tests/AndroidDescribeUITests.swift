@@ -19,7 +19,9 @@ struct AndroidDescribeUITests {
         let serial = try AndroidE2E.requireSerial()
         let before = try OutlineCache.read(udid: serial)
         #expect(before.snapshotId != nil)
-        let tap = try await AndroidE2E.run("tap '#1'", allowFailure: true)
+        // Checking the target does not rewrite the alias table. Without
+        // `--no-wait` the read after the action would.
+        let tap = try await AndroidE2E.run("tap '#1' --no-wait", allowFailure: true)
         #expect(try OutlineCache.read(udid: serial) == before)
         #expect(tap.exitCode == 0, "tap '#1' should resolve the first list cell. Output: \(tap.output)")
     }

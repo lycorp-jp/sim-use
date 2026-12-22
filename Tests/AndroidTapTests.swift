@@ -57,4 +57,28 @@ struct AndroidTapTests {
         #expect(AndroidE2E.trailingInt(ui.label(resourceId: "long_press_count")) == 1)
         #expect(AndroidE2E.trailingInt(ui.label(resourceId: "tap_count")) == 0)
     }
+
+    @Test("a tap that opens a screen prints what changed, with numbers that work")
+    func tapPrintsWhatChanged() async throws {
+        try await AndroidE2E.launch(screen: "menu")
+        _ = try await AndroidE2E.describeUI()
+        let tap = try await AndroidE2E.run("tap '#menu_text_input'")
+        #expect(tap.output.contains("sent, changed:"), "Output: \(tap.output)")
+
+        // The new screen's button is in the changed lines with its new
+        // number, and that number can be tapped without another `ui`.
+        let line = try #require(
+            tap.output.split(separator: "\n").first { $0.hasPrefix("+ @") && $0.contains("#focus_button") },
+            "Output: \(tap.output)"
+        )
+        let alias = try #require(line.split(separator: " ").dropFirst().first)
+        let second = try await AndroidE2E.run("tap \(alias)", allowFailure: true)
+        #expect(second.exitCode == 0, "Output: \(second.output)")
+
+        // `--no-wait` prints only that the action was sent.
+        try await AndroidE2E.launch(screen: "menu")
+        _ = try await AndroidE2E.describeUI()
+        let plain = try await AndroidE2E.run("tap '#menu_text_input' --no-wait")
+        #expect(!plain.output.contains("sent,"))
+    }
 }
