@@ -315,6 +315,27 @@ struct OutlineFormatterStateTests {
         #expect(outline.entries.first?.states == ["disabled"])
     }
 
+    @Test("the element that receives typed text is focused")
+    func editingField() throws {
+        let outline = try render(#"""
+        [
+          {
+            "type": "Application", "AXLabel": "X",
+            "frame": { "x": 0, "y": 0, "width": 200, "height": 400 },
+            "children": [
+              { "type": "TextField", "AXLabel": "Name", "AXValue": "Ann",
+                "traits": ["TextEntry", "IsEditing"],
+                "frame": { "x": 10, "y": 100, "width": 180, "height": 40 } },
+              { "type": "TextField", "AXLabel": "City",
+                "traits": ["TextEntry"],
+                "frame": { "x": 10, "y": 150, "width": 180, "height": 40 } }
+            ]
+          }
+        ]
+        """#)
+        #expect(outline.entries.map(\.states) == [["focused", "value=\"Ann\""], []])
+    }
+
     @Test("TextField AXValue surfaces a quoted value tag")
     func textFieldValue() throws {
         let outline = try render(#"""
