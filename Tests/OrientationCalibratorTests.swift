@@ -131,6 +131,31 @@ struct OrientationCalibratorTests {
         #expect(result.advisory == nil)
     }
 
+    @Test("the nearest element to a blank point does not prove a rotation")
+    func nearestElementHit() async {
+        // Safari on iOS 27 with an open edit menu: a point between the
+        // buttons of the toolbar returns a button beside it, and a blank
+        // point of the page returns a field whose frame also covers the menu
+        // item that was probed.
+        let native = NativePortraitSize(width: 402, height: 874)
+        let toolbar = CGRect(x: 0, y: 816, width: 402, height: 48)
+        let paste = CGRect(x: 20, y: 266, width: 62, height: 44)
+        let button = CGRect(x: 75, y: 821, width: 40, height: 38)
+        let notes = CGRect(x: 8, y: 276, width: 370, height: 88)
+        let result = await OrientationCalibrator.calibrate(
+            native: native,
+            uiScreenSize: (402, 874),
+            discriminators: [toolbar, paste],
+            probe: { point in
+                let hit = toolbar.contains(point) ? button : paste.contains(point) ? paste : notes
+                return ["frame": ["x": hit.minX, "y": hit.minY, "width": hit.width, "height": hit.height] as [String: Any]]
+            },
+            logger: quietLogger
+        )
+        #expect(result.orientation == .portrait)
+        #expect(result.advisory == nil)
+    }
+
     @Test("centered discriminators are skipped without probing")
     func centeredSkipped() async {
         let centered = CGRect(x: 377, y: 565, width: 80, height: 80) // center of 834×1210
@@ -145,7 +170,9 @@ struct OrientationCalibratorTests {
             discriminators: [centered, offCenter]
         )
         #expect(result.orientation == .portraitUpsideDown)
-        #expect(probes == 1) // the centered rect never reached the probe
+        // The centered rect never reached the probe. The hit is not the probed
+        // element, so one more probe rules out portrait.
+        #expect(probes == 2)
     }
 
     @Test("full-screen wrapper hits are uninformative, not fatal")

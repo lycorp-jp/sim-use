@@ -266,6 +266,21 @@ public enum OrientationCalibrator {
                 candidates.append(candidates.removeFirst())
                 continue
             }
+            // A miss can return the nearest element instead of nothing: web
+            // content does this for its blank parts. The frame of that
+            // element can cover the projection of a wrong candidate. So when
+            // the hit is not the probed element, a winner that is not the
+            // first choice must not take the place of a candidate under
+            // which the probed element is really there.
+            if retained.count == 1, let prior = priorOrder.first, retained != [prior], candidates.contains(prior),
+               !isProbed(hitFrame, rect) {
+                probesUsed += 1
+                if let check = try? await probe(prior.uiToFramebuffer(center, native: probeCanvas)),
+                   let checkFrame = frameRect(of: check), isProbed(checkFrame, rect) {
+                    candidates = [prior]
+                    break
+                }
+            }
             candidates = retained
         }
 
@@ -707,6 +722,11 @@ public enum OrientationCalibrator {
         let dx = rect.midX - x
         let dy = rect.midY - y
         return dx * dx + dy * dy
+    }
+
+    /// The hit is the probed element itself or a part of it.
+    private static func isProbed(_ hit: CGRect, _ rect: CGRect) -> Bool {
+        rect.insetBy(dx: -containmentSlack, dy: -containmentSlack).contains(hit)
     }
 
     private static func hasSeparatedPair(_ points: [CGPoint], minSeparation: Double) -> Bool {
