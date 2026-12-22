@@ -4,7 +4,8 @@ import SimUseCore
 
 /// Match only native menu subtrees, not app controls with the same label.
 /// Modal menus require verified provenance and an app-control baseline.
-/// Work record: docs/ai/011-device-hub-paste/006-modal-menu-provenance.md.
+/// Work records: docs/ai/011-device-hub-paste/006-modal-menu-provenance.md
+/// and 007-web-fields.md.
 enum PasteEditMenu {
     struct Item: Equatable {
         let label: String
@@ -38,6 +39,7 @@ enum PasteEditMenu {
         case absent
         case typed
         case modal(ModalMenu)
+        case callout([AccessibilityElement])
         case ambiguous
     }
 
@@ -125,9 +127,7 @@ enum PasteEditMenu {
     }
 
     static func emptyEditingTargetConfirmed(in roots: [AccessibilityElement]) -> Bool {
-        let editing = roots.flatMap { $0.flattened() }.filter {
-            $0.traits?.contains("IsEditing") == true && $0.traits?.contains("TextEntry") == true
-        }
+        let editing = editingTargets(in: roots)
         guard editing.count == 1, let target = editing.first,
               target.enabled != false, target.type != "SecureTextField",
               target.traits?.contains("SecureTextField") != true else { return false }
@@ -145,13 +145,13 @@ enum PasteEditMenu {
     ) async throws -> [AccessibilityElement] {
         let before = try await fetch()
         try validatePresentation(in: before)
-        guard isPresented(in: before) else { return before }
+        guard coversApp(in: before) else { return before }
         try await dismiss(before)
         let deadline = now().advanced(by: .seconds(timeout))
         var absentSince: ContinuousClock.Instant?
         while now() < deadline {
             let roots = try await fetch()
-            if isPresented(in: roots) {
+            if coversApp(in: roots) {
                 absentSince = nil
             } else {
                 if let absentSince, absentSince.duration(to: now()) >= .milliseconds(300) { return roots }
@@ -185,10 +185,12 @@ enum PasteEditMenu {
         let candidates: [Item]
         if !menus.isEmpty {
             candidates = items(in: menus)
-        } else if case .modal(let menu) = presentation(in: roots) {
-            candidates = items(in: menu.groups)
         } else {
-            candidates = []
+            switch presentation(in: roots) {
+            case .modal(let menu): candidates = items(in: menu.groups)
+            case .callout(let groups): candidates = items(in: groups)
+            case .absent, .typed, .ambiguous: candidates = []
+            }
         }
         return candidates.filter { !$0.isPreexisting(in: baseline) }
     }
@@ -200,6 +202,20 @@ enum PasteEditMenu {
     static func isPresented(in roots: [AccessibilityElement]) -> Bool {
         if case .absent = presentation(in: roots) { return false }
         return true
+    }
+
+    /// A callout does not cover the app. The next touch or caret movement
+    /// replaces it, so only the other menus must close first.
+    private static func coversApp(in roots: [AccessibilityElement]) -> Bool {
+        if case .callout = presentation(in: roots) { return false }
+        return isPresented(in: roots)
+    }
+
+    /// The controls that were there before the menu, without the actions of a
+    /// menu that is already open.
+    static func baseline(in roots: [AccessibilityElement]) -> [Item] {
+        let actions = isPresented(in: roots) ? actionItems(in: roots, excluding: []) : []
+        return items(in: roots).filter { !actions.contains($0) }
     }
 
     static func validatePresentation(in roots: [AccessibilityElement]) throws {
@@ -227,6 +243,38 @@ enum PasteEditMenu {
             screen.contains(point) && !controls.contains { $0.insetBy(dx: -4, dy: -4).contains(point) }
         }) else { return nil }
         return Item(label: "Dismiss edit menu", frame: CGRect(x: point.x - 0.5, y: point.y - 0.5, width: 1, height: 1))
+    }
+
+    /// The non-modal bar that a long press opens, for example in a web field.
+    /// UIKit gives each of its items the MenuItem trait. Web content can ask
+    /// for the same role, but its elements also have the WebContent trait.
+    private static func calloutGroups(in elements: [AccessibilityElement]) -> [AccessibilityElement] {
+        elements.filter { element in
+            guard element.type == "Group", element.normalizedUniqueId?.isEmpty != false,
+                  element.normalizedLabel?.isEmpty != false,
+                  let children = element.children, !children.isEmpty else { return false }
+            return children.allSatisfy {
+                $0.traits?.contains("MenuItem") == true && $0.traits?.contains("WebContent") != true
+            } && items(in: children).contains { editingLabels.contains($0.label) }
+        }
+    }
+
+    /// The focused field of a web page. It ignores the Application key, so
+    /// only a touch can open its edit menu.
+    static func focusedWebField(in roots: [AccessibilityElement]) -> CGRect? {
+        let fields = editingTargets(in: roots).filter { $0.traits?.contains("WebContent") == true }
+        guard fields.count == 1, let frame = fields.first?.frame, frame.width > 0, frame.height > 0 else { return nil }
+        return CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+    }
+
+    static func hasEditingTarget(in roots: [AccessibilityElement]) -> Bool {
+        !editingTargets(in: roots).isEmpty
+    }
+
+    private static func editingTargets(in roots: [AccessibilityElement]) -> [AccessibilityElement] {
+        roots.flatMap { $0.flattened() }.filter {
+            $0.traits?.contains("IsEditing") == true && $0.traits?.contains("TextEntry") == true
+        }
     }
 
     private static func modalActionGroups(in roots: [AccessibilityElement]) -> [AccessibilityElement] {
@@ -275,7 +323,10 @@ enum PasteEditMenu {
                 exposesEditor: exposesEditor
             ))
         }
-        guard !candidates.isEmpty else { return .absent }
+        guard !candidates.isEmpty else {
+            let callouts = calloutGroups(in: flat)
+            return callouts.isEmpty ? .absent : .callout(callouts)
+        }
         guard candidates.count == 1, let menu = candidates.first,
               menu.verifiedBackdrop, !menu.exposesEditor, menu.groups.count == 1,
               modalActionGroups(in: roots).isEmpty else { return .ambiguous }

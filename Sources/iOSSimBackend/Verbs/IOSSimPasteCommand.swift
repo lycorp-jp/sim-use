@@ -31,6 +31,10 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         HID Application key opens its edit menu without moving the caret;
         sim-use then taps Paste. No connected hardware keyboard is required.
 
+        A field of a web page ignores that key, so sim-use touches the field.
+        The touch moves the caret: a web field that has text is refused,
+        unless you use --replace or --via-menu.
+
         --via-menu instead long-presses --target-id or --target-x/--target-y.
         Use it to focus a target explicitly or for a custom control that does
         not respond to the Application key. --replace requires Select All,
@@ -209,8 +213,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         }
         try PasteEditMenu.validatePresentation(in: before)
         let existingMenu = !viaMenu && PasteEditMenu.isPresented(in: before)
-        let existingActions = existingMenu ? PasteEditMenu.actionItems(in: before, excluding: []) : []
-        var baseline = PasteEditMenu.items(in: before).filter { !existingActions.contains($0) }
+        var baseline = PasteEditMenu.baseline(in: before)
         var emptyTargetConfirmed = false
         let target = viaMenu ? try await resolveTargetPoint(logger: logger) : nil
         try await RoutingDisplayGuard.assertTouchInputReachesApp(udid: device.resolved, verb: "paste", logger: logger)
@@ -222,9 +225,23 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         if let target {
             try await press(at: target.0, duration: max(0.1, longPressDuration), session: session, logger: logger)
         }
-        if replace {
+        var webField: WebField?
+        if replace || !existingMenu {
+            // The press on an explicit target can move the focus.
+            let current = target == nil ? before : try await fetchLightweightTree(logger: logger)
+            webField = try await focusedWebField(lightweight: current, pressed: target?.0, logger: logger)
+        }
+        if let webField {
+            emptyTargetConfirmed = webField.isEmpty
+            // A touch moves the caret. That is correct only when there is no
+            // other position, or when the text is replaced.
+            guard replace || webField.isEmpty || target != nil else {
+                throw CLIError(errorDescription: "The focused web field has text or its value is unknown, and its edit menu opens only with a touch, which moves the caret. No paste action was sent. Use --replace to overwrite the text, or --via-menu with --target-x/--target-y to paste at the point that you press.")
+            }
+            try await openEditMenu(of: webField, excluding: baseline, justPressed: target != nil, session: session, logger: logger)
+        } else if replace {
             let current = try await prepareEditMenu(logger: logger, session: session)
-            baseline = PasteEditMenu.items(in: current)
+            baseline = PasteEditMenu.baseline(in: current)
             emptyTargetConfirmed = PasteEditMenu.emptyEditingTargetConfirmed(in: current)
             // A word selection can hide Select All. Collapse it first; unlike
             // normal paste, replacement intentionally discards the old range.
@@ -234,7 +251,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
             try await openFocusedEditMenu(session: session, logger: logger)
         }
         try await pasteViaEditMenu(
-            baseline: baseline, emptyTargetConfirmed: emptyTargetConfirmed,
+            baseline: baseline, emptyTargetConfirmed: emptyTargetConfirmed, keyOpensMenu: webField == nil,
             calibration: target?.1, session: session,
             verify: { try await board.verify(text: inputText, udid: device.resolved, backend: backend) },
             logger: logger
@@ -296,9 +313,60 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         try await performHIDEvent(.shortKeyPress(PasteHIDKeycode.applicationMenu), session: session, logger: logger)
     }
 
+    /// The focused field of a web page, which ignores the Application key.
+    private struct WebField {
+        let point: (x: Double, y: Double)
+        let isEmpty: Bool
+    }
+
+    private func focusedWebField(
+        lightweight: [AccessibilityElement], pressed: (x: Double, y: Double)?, logger: SimUseLogger
+    ) async throws -> WebField? {
+        // The tree without probes has no web content. A native field that has
+        // the focus is in it, so only the other cases need the slower read.
+        guard !PasteEditMenu.hasEditingTarget(in: lightweight) else { return nil }
+        let roots = try await AccessibilityFetcher.fetchAccessibilityElements(for: device.resolved, logger: logger)
+        guard let frame = PasteEditMenu.focusedWebField(in: roots) else { return nil }
+        let calibration = await OrientationCalibrator.calibrate(udid: device.resolved, roots: roots, logger: logger)
+        var point = calibration.hidPoint(x: frame.midX, y: frame.midY)
+        // The keyboard can move the page after the press on an explicit target.
+        let corners = [calibration.hidPoint(x: frame.minX, y: frame.minY), calibration.hidPoint(x: frame.maxX, y: frame.maxY)]
+        if let pressed,
+           (min(corners[0].x, corners[1].x)...max(corners[0].x, corners[1].x)).contains(pressed.x),
+           (min(corners[0].y, corners[1].y)...max(corners[0].y, corners[1].y)).contains(pressed.y) {
+            point = pressed
+        }
+        return WebField(point: point, isEmpty: PasteEditMenu.emptyEditingTargetConfirmed(in: roots))
+    }
+
+    /// A touch opens the edit menu of a web field when the caret does not
+    /// move, and closes an open one. So the first touch can only place the
+    /// caret, and the next one must wait until the menu had time to appear.
+    private func openEditMenu(
+        of field: WebField, excluding baseline: [PasteEditMenu.Item], justPressed: Bool,
+        session: HIDInteractor.Session?, logger: SimUseLogger
+    ) async throws {
+        let clock = ContinuousClock()
+        for attempt in 0...3 {
+            if attempt > 0 { try await press(at: field.point, duration: 0.05, session: session, logger: logger) }
+            let deadline = clock.now.advanced(by: .seconds(attempt > 0 || justPressed ? menuTimeout : 0))
+            repeat {
+                let roots = try await fetchLightweightTree(logger: logger)
+                let items = PasteEditMenu.actionItems(in: roots, excluding: baseline)
+                // The menu of a selected word has no Select All. The next
+                // touch removes that selection.
+                let complete = !replace || field.isEmpty || items.contains { PasteEditMenu.selectAllLabels.contains($0.label) }
+                if complete, items.contains(where: { PasteEditMenu.pasteLabels.contains($0.label) }) { return }
+                try await Task.sleep(for: .milliseconds(120))
+            } while clock.now < deadline
+        }
+        throw MenuTimeout()
+    }
+
     private func pasteViaEditMenu(
         baseline: [PasteEditMenu.Item],
         emptyTargetConfirmed: Bool,
+        keyOpensMenu: Bool,
         calibration: OrientationCalibration?,
         session: HIDInteractor.Session?,
         verify: () async throws -> Void,
@@ -315,7 +383,8 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
             // Long-press can only move the caret, or Application can arrive
             // during the prior menu's dismissal. Retry invocation once, never
             // the Paste action and never against a visible, unsettled menu.
-            try await openFocusedEditMenu(session: session, logger: logger)
+            // A web field has no such key; its menu is open, so only wait.
+            if keyOpensMenu { try await openFocusedEditMenu(session: session, logger: logger) }
             initial = try await waitForEditMenu(excluding: baseline, logger: logger)
         }
         var roots = initial
@@ -329,7 +398,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
                 roots = try await waitForEditMenu(excluding: baseline, selectAllMustDisappear: true, logger: logger)
             } catch is MenuTimeout {
                 // Long-pressing again would move the caret and undo Select All.
-                try await openFocusedEditMenu(session: session, logger: logger)
+                if keyOpensMenu { try await openFocusedEditMenu(session: session, logger: logger) }
                 roots = try await waitForEditMenu(excluding: baseline, selectAllMustDisappear: true, logger: logger)
             }
         }

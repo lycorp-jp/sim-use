@@ -1,0 +1,43 @@
+# 011.007 — Paste into a field of a web page
+
+## Context
+
+`paste` failed each time in a field of a `WKWebView` page and in Safari, with
+"The iOS edit menu did not become ready". `type` can send only the characters
+of a US keyboard, so there was no way to enter other text in a web page.
+
+## Evidence
+
+iPhone 17 Pro simulator, iOS 26.5, in a `WKWebView` and in Safari:
+
+- The Application key (101) opens the edit menu of a UIKit field. A web field
+  ignores it, with the software keyboard and with a hardware keyboard.
+- Cmd+V inserted the text with a hardware keyboard, and in 0 of 8 attempts with
+  the software keyboard. This agrees with the finding for native fields.
+- A touch opens the menu when the caret does not move. In an empty field, that
+  is the first touch. In a field with text, the first touch can place the
+  caret, and the second one at the same point opens the menu. One more touch
+  closes it.
+- This menu is a callout: an anonymous `Group` of `StaticText` elements with the
+  `MenuItem` trait. It has no `Menu` role and no dismissal control, so 006
+  refused it, and `--via-menu` failed too.
+- The tree without probes contains the callout but no web content. The focused
+  field is only in the full tree, with the `WebContent` and `IsEditing` traits.
+
+## Decisions
+
+| Decision | Reason |
+| --- | --- |
+| Accept an anonymous group as a menu when each child has the `MenuItem` trait and none has `WebContent`, and one label is an editing action | UIKit sets this trait on its own callout. A web page can ask for the menu item role, but its elements have `WebContent`. The provenance rules of 006 for modal menus do not change. |
+| Open the menu with a touch only for a focused web field | Native fields keep the Application key, which preserves the caret. |
+| Refuse default paste when the web field has text, or its value is unknown | The touch moves the caret, so the text could go to a wrong position while the command reports success. The error names `--replace` and `--via-menu`. A password field is in this group. |
+| Wait for the menu after each touch, for `--menu-timeout` | Another touch closes a menu that is late. |
+| Do not dismiss a callout before the preparation of `--replace` or `--via-menu` | It does not cover the app, and Escape does not close it. The next touch replaces it. |
+| No Cmd+V when a hardware keyboard is connected | A second delivery path that works in one keyboard mode only. |
+
+## Limits
+
+- Default paste in a web field with text is an error, not an insertion at the
+  caret.
+- An existing callout is used as it is, also in a field with text, because no
+  touch is necessary then.
