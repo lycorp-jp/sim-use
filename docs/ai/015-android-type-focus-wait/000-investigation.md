@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Implemented; merge pending |
 | **Anchor date** | 2026-12-22 |
-| **Primary PRs** | (fill in when opened) |
+| **Primary PRs** | #204 |
 | **Related** | [013-type-stdin](../013-type-stdin/000-plan.md) |
 
 ## Background
