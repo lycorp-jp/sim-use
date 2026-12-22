@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+
+/// What an action reports about the screen after it was sent: whether the
+/// screen came to rest, and what differs from the last read the agent
+/// made. The comparison is with that last read, not with the instant
+/// before the action.
+public struct ActionObservation: Codable, Equatable, Sendable {
+    public enum Outcome: String, Codable, Sendable {
+        /// The screen came to rest and differs from the last read.
+        case changed
+        /// The screen came to rest and equals the last read. The action
+        /// may still have had an effect that the outline does not show.
+        case noChange = "no_change"
+        /// The screen came to rest, but there was no earlier read to
+        /// compare it with.
+        case noBaseline = "no_baseline"
+        /// The outline was still changing at the limit.
+        case notSettled = "not_settled"
+        /// The action was sent, and reading the screen afterwards failed.
+        case unknown
+    }
+
+    public let outcome: Outcome
+    /// Seconds from the end of the action to the last read.
+    public let seconds: Double
+    public let reads: Int
+    public let added: Int
+    public let removed: Int
+    public let changed: Int
+    /// Change lines, as `ui` would print the elements. Empty when the
+    /// text is withheld.
+    public let lines: [String]
+    /// Runs of `@N` that now name another element, as text.
+    public let renumbered: [String]
+    /// True when the action entered text: the lines are withheld so that
+    /// the typed text, or its echo on the screen, does not come back in
+    /// the output.
+    public let textWithheld: Bool
+    /// Whether the `@N` of this observation can be used. False when the
+    /// screen was not settled, the read failed, the lines were cut or
+    /// withheld, or the alias cache could not be written.
+    public var aliasesUsable: Bool
+    public let elementCount: Int?
+    /// Why the read after the action failed, for `unknown`.
+    public let readError: String?
+
+    public init(
+        outcome: Outcome,
+        seconds: Double,
+        reads: Int,
+        added: Int = 0,
+        removed: Int = 0,
+        changed: Int = 0,
+        lines: [String] = [],
+        renumbered: [String] = [],
+        textWithheld: Bool = false,
+        aliasesUsable: Bool = false,
+        elementCount: Int? = nil,
+        readError: String? = nil
+    ) {
+        self.outcome = outcome
+        self.seconds = seconds
+        self.reads = reads
+        self.added = added
+        self.removed = removed
+        self.changed = changed
+        self.lines = lines
+        self.renumbered = renumbered
+        self.textWithheld = textWithheld
+        self.aliasesUsable = aliasesUsable
+        self.elementCount = elementCount
+        self.readError = readError
+    }
+
+    /// The text an action prints after its own first line.
+    public var text: String {
+        let after = String(format: "%.2f", seconds)
+        var out: [String] = []
+        let counts = [added > 0 ? "+\(added)" : nil, removed > 0 ? "-\(removed)" : nil, changed > 0 ? "~\(changed)" : nil]
+            .compactMap { $0 }.joined(separator: " ")
+        switch outcome {
+        case .changed:
+            out.append("sent, changed: \(counts.isEmpty ? "numbers only" : counts) compared with your last read, settled after \(after)s")
+        case .noChange:
+            out.append("sent, no change compared with your last read, settled after \(after)s. "
+                + "This does not prove that the action had no effect; if you expect a result, wait for it with `sim-use wait`.")
+        case .noBaseline:
+            out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements. "
+                + "There was no earlier read to compare with: run `sim-use ui` to see the screen.")
+        case .notSettled:
+            out.append("sent, not settled: the screen was still changing after \(after)s"
+                + (counts.isEmpty ? "" : " (\(counts) so far)")
+                + ". Wait for the element you expect with `sim-use wait`, then run `sim-use ui`.")
+        case .unknown:
+            out.append("sent, result unknown: the screen could not be read after the action"
+                + (readError.map { " (\($0))" } ?? "")
+                + ". Do not send the action again; run `sim-use ui` first.")
+        }
+        if textWithheld, outcome == .changed || outcome == .notSettled {
+            out.append("The changed lines are not shown because the action entered text. Run `sim-use ui` to see the screen.")
+        }
+        out.append(contentsOf: lines)
+        if !renumbered.isEmpty, aliasesUsable {
+            out.append("renumbered: " + renumbered.joined(separator: "; "))
+        }
+        if aliasesUsable {
+            if outcome == .changed { out.append("The @N above and in your next commands refer to this screen.") }
+        } else if outcome != .noChange && outcome != .unknown && outcome != .noBaseline {
+            out.append("Your earlier @N may no longer be right: run `sim-use ui` before you use one.")
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
+/// Watches the screen after an action and compares it with the last read.
+public enum ActionSettle {
+    public struct Settings: Sendable {
+        public var quiet: TimeInterval
+        public var timeout: TimeInterval
+        public var pollInterval: TimeInterval
+        public var lineLimit: Int
+        /// Set for actions that enter text.
+        public var withholdText: Bool
+
+        public init(
+            quiet: TimeInterval,
+            timeout: TimeInterval = 3,
+            pollInterval: TimeInterval = 0.25,
+            lineLimit: Int = 30,
+            withholdText: Bool = false
+        ) {
+            self.quiet = quiet
+            self.timeout = timeout
+            self.pollInterval = pollInterval
+            self.lineLimit = lineLimit
+            self.withholdText = withholdText
+        }
+    }
+
+    /// The observation, and the read to store as the new alias table when
+    /// the observation's numbers can be used.
+    public struct Result: Sendable {
+        public var observation: ActionObservation
+        public let settled: WaitSnapshot?
+    }
+
+    /// Never throws: the action has been sent, so a failure here is a
+    /// result (`unknown`) and must not make the command fail or repeat.
+    /// `baseline` is the last read the agent made, fixed before the action;
+    /// nil when there is none.
+    public static func observe(
+        baseline: [OutlineDiff.Item]?,
+        settings: Settings,
+        now: () -> TimeInterval,
+        sleep: (TimeInterval) async throws -> Void,
+        fetch: () async throws -> WaitSnapshot
+    ) async -> Result {
+        let start = now()
+        let request = WaitRequest(
+            selector: nil, absent: false, stable: true,
+            quiet: settings.quiet, timeout: settings.timeout, pollInterval: settings.pollInterval
+        )
+        let outcome: WaitEngine.Outcome
+        do {
+            outcome = try await WaitEngine.observe(request, now: now, sleep: sleep, fetch: fetch)
+        } catch {
+            return Result(
+                observation: ActionObservation(
+                    outcome: .unknown, seconds: now() - start, reads: 0,
+                    readError: (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                ),
+                settled: nil
+            )
+        }
+
+        let settled: Bool
+        let last: WaitSnapshot
+        let reads: Int
+        switch outcome {
+        case .met(let result, let snapshot):
+            settled = true
+            last = snapshot
+            reads = result.reads
+        case .notMet(let error, let snapshot):
+            settled = false
+            last = snapshot
+            if case .notStable(_, _, let count, _, _, _) = error { reads = count } else { reads = 0 }
+        }
+        let seconds = now() - start
+
+        guard let baseline else {
+            return Result(
+                observation: ActionObservation(
+                    outcome: settled ? .noBaseline : .notSettled, seconds: seconds, reads: reads,
+                    aliasesUsable: false, elementCount: last.entries.count
+                ),
+                // Without a baseline nothing is printed that carries a
+                // number, so the caller's table stays as it is.
+                settled: nil
+            )
+        }
+
+        let diff = OutlineDiff.between(old: baseline, new: last.entries.map(OutlineDiff.Item.init))
+        let hasChanges = !diff.isEmpty || !diff.renumbered.isEmpty
+        let cut = diff.changes.count > settings.lineLimit
+        let usable = settled && !settings.withholdText && !cut
+        let observation = ActionObservation(
+            outcome: settled ? (hasChanges ? .changed : .noChange) : .notSettled,
+            seconds: seconds,
+            reads: reads,
+            added: diff.addedCount,
+            removed: diff.removedCount,
+            changed: diff.changedCount,
+            lines: settings.withholdText ? [] : diff.lines(limit: settings.lineLimit),
+            renumbered: settings.withholdText ? [] : diff.renumberingLines,
+            textWithheld: settings.withholdText,
+            aliasesUsable: usable,
+            elementCount: last.entries.count
+        )
+        return Result(observation: observation, settled: usable ? last : nil)
+    }
+}

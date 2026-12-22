@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import Testing
+@testable import SimUseCore
+
+private struct ReadFailed: LocalizedError {
+    var errorDescription: String? { "bridge closed" }
+}
+
+/// A screen on a clock that only moves when the code under test sleeps
+/// or reads.
+private final class Stage: @unchecked Sendable {
+    var time: TimeInterval = 0
+    var reads = 0
+    var failReads = false
+    let screen: (TimeInterval) -> [Outline.Entry]
+
+    init(screen: @escaping (TimeInterval) -> [Outline.Entry]) { self.screen = screen }
+
+    func observe(baseline: [Outline.Entry]?, settings: ActionSettle.Settings) async -> ActionSettle.Result {
+        await ActionSettle.observe(
+            baseline: baseline?.map(OutlineDiff.Item.init),
+            settings: settings,
+            now: { self.time },
+            sleep: { self.time += $0 },
+            fetch: {
+                self.reads += 1
+                if self.failReads { throw ReadFailed() }
+                let entries = self.screen(self.time)
+                self.time += 0.1
+                return WaitSnapshot(appLabel: "Fixture", entries: entries)
+            }
+        )
+    }
+}
+
+private func entry(_ label: String, role: String = "Button", at: Int, y: Int = 0, value: String? = nil) -> Outline.Entry {
+    Outline.Entry(
+        aliases: Outline.Aliases(at: at), role: role, label: label,
+        frame: Outline.Frame(x: 0, y: y, width: 100, height: 40),
+        region: Outline.Region(kind: "content"), states: [], value: value
+    )
+}
+
+private let quick = ActionSettle.Settings(quiet: 0.3, timeout: 3)
+
+@Suite("ActionSettle")
+struct ActionSettleTests {
+    @Test("a new screen is reported as changed, with lines and usable numbers")
+    func changed() async {
+        let before = [entry("Loading", role: "StaticText", at: 1), entry("Back", at: 2, y: 800)]
+        let stage = Stage { _ in [entry("Done", at: 1, y: 100), entry("Back", at: 2, y: 800)] }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.added == 1 && result.observation.removed == 1)
+        #expect(result.observation.lines == ["+ @1  Button  \"Done\"  (0,100 100x40)", "- was @1  StaticText  \"Loading\""])
+        #expect(result.observation.aliasesUsable)
+        #expect(result.settled?.entries.count == 2)
+        #expect(result.observation.text.hasPrefix("sent, changed: +1 -1 compared with your last read"))
+    }
+
+    @Test("the same screen is no change, and the text does not claim that nothing happened")
+    func noChange() async {
+        let screen = [entry("Save", at: 1)]
+        let stage = Stage { _ in screen }
+        let result = await stage.observe(baseline: screen, settings: quick)
+        #expect(result.observation.outcome == .noChange)
+        #expect(result.observation.text.contains("does not prove that the action had no effect"))
+        #expect(result.observation.text.contains("sim-use wait"))
+    }
+
+    @Test("a result that arrives after the quiet time is not seen: no change, with the advice to wait")
+    func lateResult() async {
+        let before = [entry("Submit", at: 1)]
+        let stage = Stage { $0 < 1.0 ? before : before + [entry("Thanks", role: "StaticText", at: 2, y: 100)] }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .noChange)
+        #expect(result.observation.seconds < 1.0)
+    }
+
+    @Test("only the numbers moved: changed, with the renumbering")
+    func renumberedOnly() async {
+        let before = [entry("Save", at: 1), entry("Delete", at: 2, y: 50)]
+        let stage = Stage { _ in [entry("Save", at: 2), entry("Delete", at: 3, y: 50)] }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.renumbered == ["@1..@2 are now @2..@3"])
+        #expect(result.observation.text.contains("renumbered: @1..@2 are now @2..@3"))
+    }
+
+    @Test("a screen that keeps changing is not settled and gives no numbers")
+    func notSettled() async {
+        let stage = Stage { [entry("Tick \(Int($0 * 10))", at: 1)] }
+        let result = await stage.observe(baseline: [entry("Tick", at: 1)], settings: quick)
+        #expect(result.observation.outcome == .notSettled)
+        #expect(!result.observation.aliasesUsable)
+        #expect(result.settled == nil)
+        #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
+    }
+
+    @Test("without an earlier read there is nothing to compare, and that is said")
+    func noBaseline() async {
+        let stage = Stage { _ in [entry("Save", at: 1)] }
+        let result = await stage.observe(baseline: nil, settings: quick)
+        #expect(result.observation.outcome == .noBaseline)
+        #expect(result.settled == nil)
+        #expect(result.observation.text.contains("no earlier read to compare with"))
+        #expect(!result.observation.text.contains("no change"))
+    }
+
+    @Test("a failed read after the action is a result, read once, and says not to resend")
+    func readFails() async {
+        let stage = Stage { _ in [] }
+        stage.failReads = true
+        let result = await stage.observe(baseline: [entry("Save", at: 1)], settings: quick)
+        #expect(result.observation.outcome == .unknown)
+        #expect(stage.reads == 1)
+        #expect(result.observation.readError == "bridge closed")
+        #expect(result.observation.text.contains("Do not send the action again"))
+        #expect(!result.observation.text.contains("Nothing was sent"))
+    }
+
+    @Test("after text entry only counts come back: no typed text, no echo, no numbers")
+    func withholdsText() async {
+        let secret = "MARKER-5f3a-secret"
+        let before = [entry("Password", role: "TextField", at: 1, value: "")]
+        let stage = Stage { _ in
+            [entry("Password", role: "TextField", at: 1, value: secret), entry("Echo \(secret)", role: "StaticText", at: 2, y: 100)]
+        }
+        var settings = quick
+        settings.withholdText = true
+        let result = await stage.observe(baseline: before, settings: settings)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.added == 1 && result.observation.changed == 1)
+        #expect(result.observation.lines.isEmpty)
+        #expect(!result.observation.aliasesUsable)
+        #expect(result.settled == nil)
+        #expect(!result.observation.text.contains(secret))
+        let json = String(decoding: try! JSONEncoder().encode(result.observation), as: UTF8.self)
+        #expect(!json.contains(secret))
+    }
+
+    @Test("when the lines are cut the numbers are not offered")
+    func cutLines() async {
+        let stage = Stage { _ in (0..<40).map { entry("Row \($0)", at: $0 + 1, y: $0 * 40) } }
+        let result = await stage.observe(baseline: [entry("Old", role: "StaticText", at: 1, y: 9000)], settings: quick)
+        #expect(result.observation.lines.count == 31)
+        #expect(!result.observation.aliasesUsable)
+        #expect(result.settled == nil)
+    }
+}
