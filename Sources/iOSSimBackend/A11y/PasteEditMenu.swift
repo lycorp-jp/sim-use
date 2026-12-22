@@ -254,6 +254,15 @@ enum PasteEditMenu {
         }
     }
 
+    /// Points just below and above an open callout, where its field is.
+    static func pointsBesideCallout(in roots: [AccessibilityElement]) -> [CGPoint] {
+        guard case .callout(let groups) = presentation(in: roots, web: true) else { return [] }
+        let bar = items(in: groups).reduce(CGRect.null) { $0.union($1.frame) }
+        return [bar.maxY + 22, bar.minY - 22].flatMap { y in
+            [0.5, 0.15, 0.85].map { CGPoint(x: bar.minX + bar.width * $0, y: y) }
+        }
+    }
+
     /// The focused field of a web page. It ignores the Application key, so
     /// only a touch can open its edit menu.
     static func focusedWebField(in roots: [AccessibilityElement]) -> CGRect? {

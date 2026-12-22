@@ -23,6 +23,9 @@ iPhone 17 Pro simulator, iOS 26.5, in a `WKWebView` and in Safari:
   refused it, and `--via-menu` failed too.
 - The tree without probes contains the callout but no web content. The focused
   field is only in the full tree, with the `WebContent` and `IsEditing` traits.
+- In a `WKWebView`, an open callout hides the fields near it from the full tree
+  too. A query at a point still returns the field, its focus and its value. In
+  Safari the full tree keeps the field.
 
 ## Decisions
 
@@ -33,6 +36,7 @@ iPhone 17 Pro simulator, iOS 26.5, in a `WKWebView` and in Safari:
 | Refuse default paste when the web field has text, or its value is unknown | The touch moves the caret, so the text could go to a wrong position while the command reports success. The error names `--replace` and `--via-menu`. A password field is in this group. |
 | Wait for the menu after each touch, for `--menu-timeout` | Another touch closes a menu that is late. |
 | Recognize the callout only after the focused field is confirmed to be a web field | A long press opens the same callout in a native field. The native path must not change: it does not use, wait for or dismiss a callout. |
+| If the full tree has no focused web field, query a few points below and above an open callout | Otherwise `--via-menu`, and `--replace` with an open menu, take a web field for a native one and fail. |
 | Do not dismiss a callout before the preparation of `--replace` or `--via-menu` | It does not cover the app, and Escape does not close it. The next touch replaces it. |
 | No Cmd+V when a hardware keyboard is connected | A second delivery path that works in one keyboard mode only. |
 

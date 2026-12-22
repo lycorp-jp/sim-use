@@ -331,7 +331,19 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         // the focus is in it, so only the other cases need the slower read.
         guard !PasteEditMenu.hasEditingTarget(in: lightweight) else { return nil }
         let roots = try await AccessibilityFetcher.fetchAccessibilityElements(for: device.resolved, logger: logger)
-        guard let frame = PasteEditMenu.focusedWebField(in: roots) else { return nil }
+        var field = roots
+        if PasteEditMenu.focusedWebField(in: field) == nil {
+            // An open callout can hide the field from the tree, but not from a
+            // query at a point. The callout is always beside its field.
+            for point in PasteEditMenu.pointsBesideCallout(in: try await fetchLightweightTree(logger: logger)) {
+                try Task.checkCancellation()
+                guard let hit = try? await fetchLightweightTree(at: AccessibilityPoint(x: point.x, y: point.y), logger: logger),
+                      PasteEditMenu.focusedWebField(in: hit) != nil else { continue }
+                field = hit
+                break
+            }
+        }
+        guard let frame = PasteEditMenu.focusedWebField(in: field) else { return nil }
         let calibration = await OrientationCalibrator.calibrate(udid: device.resolved, roots: roots, logger: logger)
         var point = calibration.hidPoint(x: frame.midX, y: frame.midY)
         // The keyboard can move the page after the press on an explicit target.
@@ -341,7 +353,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
            (min(corners[0].y, corners[1].y)...max(corners[0].y, corners[1].y)).contains(pressed.y) {
             point = pressed
         }
-        return WebField(point: point, isEmpty: PasteEditMenu.emptyEditingTargetConfirmed(in: roots))
+        return WebField(point: point, isEmpty: PasteEditMenu.emptyEditingTargetConfirmed(in: field))
     }
 
     /// A touch opens the edit menu of a web field when the caret does not
@@ -498,10 +510,10 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         }
     }
 
-    private func fetchLightweightTree(logger: SimUseLogger) async throws -> [AccessibilityElement] {
+    private func fetchLightweightTree(at point: AccessibilityPoint? = nil, logger: SimUseLogger) async throws -> [AccessibilityElement] {
         let jsonData = try await AccessibilityFetcher.fetchAccessibilityInfoJSONData(
             for: device.resolved,
-            point: nil,
+            point: point,
             logger: logger,
             maxProbes: 0
         )

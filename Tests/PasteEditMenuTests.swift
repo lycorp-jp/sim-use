@@ -278,6 +278,16 @@ struct PasteEditMenuTests {
         #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).isEmpty)
     }
 
+    @Test("The points beside a callout find the field that the callout hides from the tree")
+    func pointsBesideCallout() throws {
+        let roots = try callout()
+        let field = try #require(PasteEditMenu.focusedWebField(in: roots))
+        let points = PasteEditMenu.pointsBesideCallout(in: roots)
+        #expect(points.contains { field.contains($0) })
+        #expect(points.allSatisfy { !CGRect(x: 65, y: 386, width: 242, height: 44).contains($0) })
+        #expect(try PasteEditMenu.pointsBesideCallout(in: callout(traits: "\"StaticText\"")).isEmpty)
+    }
+
     @Test("Only one focused field of a web page is a web field")
     func focusedWebField() throws {
         let web = try callout()
