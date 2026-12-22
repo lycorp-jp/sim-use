@@ -64,7 +64,8 @@ fi
 # The smoke tier of scripts/test-runner.sh, and its Android counterpart.
 IOS_SMOKE="DescribeUITests TapTests TypeTests GestureTests/scroll"
 ANDROID_SMOKE="AndroidDescribeUITests AndroidTapTests AndroidTypeTests AndroidSwipeScrollTests"
-IOS_VIDEO="RecordVideoTests RoutedVideoTests StreamVideoTests"
+# StreamVideoDebugTest launches record-video and checks cancellation.
+IOS_VIDEO="RecordVideoTests RoutedVideoTests StreamVideoDebugTest StreamVideoTests"
 ANDROID_VIDEO="AndroidRecordVideoTests AndroidStreamVideoTests"
 
 IOS_SUITES=""
@@ -106,7 +107,11 @@ ios_verb() {
 android_verb() {
     local verb="$1"
     case "$verb" in
-        Swipe|Scroll|Gesture) add_android AndroidSwipeScrollTests ;;
+        Swipe|Scroll) add_android AndroidSwipeScrollTests ;;
+        # The pinch presets are covered by the multi-touch suite.
+        Gesture) add_android AndroidSwipeScrollTests AndroidMultiTouchTests ;;
+        # The Android paste command is exercised by the type suite.
+        Paste) add_android AndroidTypeTests ;;
         LongPress|Touch) add_android AndroidTapTests ;;
         *)
             if is_suite "Android${verb}Tests" isAndroidE2EEnabled; then
@@ -177,8 +182,11 @@ plan_for_file() {
         Sources/SimUseCore/*|Sources/SimUse/*)
             add_ios $IOS_SMOKE; add_android $ANDROID_SMOKE; note "$file" "smoke" ;;
 
-        Playgrounds/iOS/*|scripts/test-runner.sh|scripts/e2e-duo.sh|scripts/e2e-matrix.sh|Tests/TestUtilities.swift)
+        Playgrounds/iOS/*|scripts/test-runner.sh|scripts/e2e-duo.sh|scripts/e2e-matrix.sh)
             IOS_FULL=true; note "$file" "iOS: full" ;;
+        # The Android support code resolves the binary through this helper.
+        Tests/TestUtilities.swift)
+            IOS_FULL=true; add_android $ANDROID_SMOKE; note "$file" "iOS: full, Android: smoke" ;;
 
         Tests/*.swift)
             if is_suite "$name" isE2EEnabled; then
@@ -200,6 +208,13 @@ plan_for_file() {
 while IFS= read -r file; do
     [[ -n "$file" ]] && plan_for_file "$file"
 done <<< "$CHANGED"
+
+# The Android runner builds the CLI and the playground but not the bridge
+# APK that the CLI bundles, so a bridge change needs the APK rebuilt first.
+BRIDGE_CHANGED=false
+if grep -q '^bridge/' <<< "$CHANGED"; then
+    BRIDGE_CHANGED=true
+fi
 
 unique() { tr ' ' '\n' <<< "$1" | { grep -v '^$' || true; } | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 IOS_SUITES="$(unique "$IOS_SUITES")"
@@ -223,6 +238,10 @@ else
     echo "Android: nothing to run"
 fi
 
+if [[ "$BRIDGE_CHANGED" == true ]]; then
+    echo "         (after scripts/build-bridge.sh, because bridge/ changed)"
+fi
+
 if [[ "$PRINT_ONLY" == true ]]; then
     exit 0
 fi
@@ -233,6 +252,10 @@ if [[ "$IOS_FULL" == true ]]; then
 elif [[ -n "$IOS_SUITES" ]]; then
     # shellcheck disable=SC2086
     ./scripts/test-runner.sh $IOS_SUITES || failed=1
+fi
+
+if [[ "$BRIDGE_CHANGED" == true ]]; then
+    ./scripts/build-bridge.sh
 fi
 
 if [[ "$ANDROID_FULL" == true ]]; then
