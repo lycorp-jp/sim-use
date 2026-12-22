@@ -502,3 +502,97 @@ struct ElementResolutionErrorHintTests {
         #expect(ElementResolutionError.invalidPattern(kind: "--label-regex", pattern: "(", reason: "x").hint == nil)
     }
 }
+// MARK: - Names shown by the outline
+
+@Suite("AccessibilityTargetResolver label selectors and outline names")
+struct OutlineNameResolverTests {
+    private static let queries: [AccessibilityQuery] = [
+        .label("hello world"), .labelContains("hello"), .labelRegex(pattern: "^hello world$"),
+    ]
+
+    @Test("a label selector finds an unlabeled element by its shown value", arguments: queries)
+    func matchesShownValue(query: AccessibilityQuery) throws {
+        for label in [nil, "", " "] {
+            let roots = [
+                try makeElement(type: "Button", label: "Send", frame: (0, 0, 100, 40)),
+                try makeElement(type: "TextField", label: label, value: "hello world", frame: (0, 100, 100, 40)),
+            ]
+            let point = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: query)
+            #expect(point.y == 120)
+        }
+    }
+
+    @Test("a matching label wins over a matching value", arguments: queries)
+    func labelWins(query: AccessibilityQuery) throws {
+        let roots = [
+            try makeElement(type: "TextField", value: "hello world", frame: (0, 0, 100, 40)),
+            try makeElement(type: "StaticText", label: "hello world", frame: (0, 100, 100, 40)),
+        ]
+        let point = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: query)
+        #expect(point.y == 120)
+    }
+
+    @Test("the value of a labeled element is not a name", arguments: queries)
+    func labeledValueDoesNotMatch(query: AccessibilityQuery) throws {
+        let roots = [try makeElement(type: "TextField", label: "Message", value: "hello world")]
+        #expect(throws: ElementResolutionError.self) {
+            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: query)
+        }
+    }
+
+    @Test("an ambiguous match does not show the text of an unlabeled field", arguments: [
+        .label("private draft"), .labelContains("draft"), .labelRegex(pattern: "^private"), .id("body"),
+    ] as [AccessibilityQuery])
+    func duplicateShownValue(query: AccessibilityQuery) throws {
+        let roots = [
+            try makeElement(type: "TextField", id: "body", value: "private draft", frame: (0, 0, 100, 40)),
+            try makeElement(type: "TextField", id: "body", value: "private draft", frame: (0, 100, 100, 40)),
+        ]
+        do {
+            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: query)
+            Issue.record("Expected multipleMatches")
+        } catch let error as ElementResolutionError {
+            guard case let .multipleMatches(count, _, _, _, candidates) = error else {
+                Issue.record("Expected multipleMatches, got \(error)")
+                return
+            }
+            #expect(count == 2)
+            #expect(candidates == ["'' [TextField] #body", "'' [TextField] #body"])
+        }
+    }
+
+    @Test("an element that the outline leaves out does not match by its value", arguments: queries)
+    func offScreenValue(query: AccessibilityQuery) throws {
+        func roots(_ fields: [[String: Any]]) throws -> [AccessibilityElement] {
+            try decodeRoots([[
+                "type": "Application", "AXLabel": "X",
+                "frame": ["x": 0, "y": 0, "width": 200, "height": 400], "children": fields,
+            ]])
+        }
+        func field(y: Int) -> [String: Any] {
+            ["type": "TextField", "AXValue": "hello world", "frame": ["x": 0, "y": y, "width": 100, "height": 40]]
+        }
+        let point = try AccessibilityTargetResolver.resolveCenterPoint(
+            roots: roots([field(y: 100), field(y: 900)]), query: query)
+        #expect(point.y == 120)
+        #expect(throws: ElementResolutionError.self) {
+            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots([field(y: 900)]), query: query)
+        }
+    }
+
+    @Test("a failed search does not show the text of an unlabeled field")
+    func notFoundHidesValues() throws {
+        let roots = [
+            try makeElement(type: "Button", label: "Send"),
+            try makeElement(type: "TextField", value: "private draft"),
+        ]
+        do {
+            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: .label("Cancel"))
+            Issue.record("Expected notFound")
+        } catch let error as ElementResolutionError {
+            let text = "\(error.localizedDescription) \(error.hint ?? "")"
+            #expect(text.contains("Send"))
+            #expect(!text.contains("private draft"))
+        }
+    }
+}

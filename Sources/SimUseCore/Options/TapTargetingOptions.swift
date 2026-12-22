@@ -28,16 +28,16 @@ public struct TapTargetingOptions: ParsableArguments {
     @Option(name: [.customLong("id")], help: "Target the center of the element matching AXUniqueId/resource-id literally. For the N-th outline entry, use the positional `@N` alias instead — `--id 42` matches the identifier string '42', NOT outline alias @42. Ignored if explicit coordinates (-x/-y or --point) are provided.")
     public var elementID: String?
 
-    @Option(name: [.customLong("label")], help: "Target the center of the element matching AXLabel (accessibilityLabel). Ignored if explicit coordinates (-x/-y or --point) are provided.")
+    @Option(name: [.customLong("label")], help: "Target the center of the element matching AXLabel (accessibilityLabel). When no label matches, elements without a label match by the value that `ui` shows as their name. Ignored if explicit coordinates (-x/-y or --point) are provided.")
     public var elementLabel: String?
 
     @Option(name: [.customLong("value")], help: "Target the center of the element matching AXValue (the current value of a control). Ignored if explicit coordinates (-x/-y or --point) are provided.")
     public var elementValue: String?
 
-    @Option(name: [.customLong("label-contains")], help: "Target the element whose AXLabel contains this case-sensitive substring. Useful when labels carry dynamic state (counters, timestamps). Mutually exclusive with --id/--label/--value/--label-regex.")
+    @Option(name: [.customLong("label-contains")], help: "Target the element whose AXLabel contains this case-sensitive substring. Useful when labels carry dynamic state (counters, timestamps). Falls back to the shown name like --label. Mutually exclusive with --id/--label/--value/--label-regex.")
     public var labelContains: String?
 
-    @Option(name: [.customLong("label-regex")], help: "Target the element whose AXLabel matches this ICU regex. Anchor with ^/$ for exact match. Mutually exclusive with --id/--label/--value/--label-contains.")
+    @Option(name: [.customLong("label-regex")], help: "Target the element whose AXLabel matches this ICU regex. Anchor with ^/$ for exact match. Falls back to the shown name like --label. Mutually exclusive with --id/--label/--value/--label-contains.")
     public var labelRegex: String?
 
     @Option(name: [.customLong("element-type")], help: "Filter matches to elements of this accessibility type (e.g. Button, TextField, Switch). Narrows --id/--label/--value/--label-contains/--label-regex results when multiple elements match.")
