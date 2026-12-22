@@ -141,7 +141,9 @@ struct OutlineDiffTests {
     func cachedBaseline() throws {
         let field = Outline.Entry(
             aliases: Outline.Aliases(at: 2), role: "TextField", label: "Name",
-            frame: Outline.Frame(x: 10, y: 20, width: 101, height: 41), region: Outline.Region(kind: "content"), states: [], value: "secret-old"
+            frame: Outline.Frame(x: 10, y: 20, width: 101, height: 41), region: Outline.Region(kind: "content"),
+            // iOS repeats the value as a state tag.
+            states: ["focused", "value=\"secret-old\""], value: "secret-old"
         )
         let outline = Outline(text: "", entries: [field], lists: [], screen: Outline.Frame(x: 0, y: 0, width: 400, height: 800), appLabel: "App")
         let payload = OutlineCache.makePayload(outline: outline, udid: "u")
@@ -155,9 +157,11 @@ struct OutlineDiffTests {
 
         let edited = Outline.Entry(
             aliases: Outline.Aliases(at: 2), role: "TextField", label: "Name",
-            frame: field.frame, region: Outline.Region(kind: "content"), states: [], value: "new"
+            frame: field.frame, region: Outline.Region(kind: "content"), states: ["focused", "value=\"new\""], value: "new"
         )
         let diff = OutlineDiff.between(old: cached, new: [OutlineDiff.Item(edited)])
-        #expect(diff.lines() == ["~ @2  TextField  \"Name\"  value now \"new\""])
+        #expect(diff.lines() == ["~ @2  TextField  \"Name\"  value now \"new\""])        // A new element prints its value once.
+        let added = OutlineDiff.between(old: [], new: [OutlineDiff.Item(edited)])
+        #expect(added.lines().first?.components(separatedBy: "value=").count == 2)
     }
 }

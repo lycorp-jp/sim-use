@@ -39,7 +39,9 @@ public struct OutlineDiff: Equatable, Sendable {
             self.value = value
             self.valueDigest = valueDigest ?? value.map(OutlineDiff.digest)
             self.frame = frame
-            self.states = states
+            // iOS repeats the value as a `value="…"` tag. The value is
+            // compared and printed on its own.
+            self.states = states.filter { !$0.hasPrefix("value=") }
             self.uniqueId = uniqueId
             self.resourceId = resourceId
         }

@@ -53,8 +53,9 @@ nothing to compare, "no change" would be a statement without evidence.
 ### What it is compared with
 
 The baseline is the last read the agent made, which is what the alias cache
-holds. The cache keeps a fingerprint of each value and not the value, so the
-content of a text field is not written to disk; a changed value is printed
+holds. The cache keeps a fingerprint of each value and not the value, so this
+change writes no field content to disk that was not there before (a field
+without a label already had its content stored as the label); a changed value is printed
 with its new text only. It is taken before the action is sent and does not move while the
 command watches the screen. The agent's picture of the screen comes from that
 read, so the differences are what it needs to bring its picture up to date.

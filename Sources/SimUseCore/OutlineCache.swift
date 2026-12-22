@@ -158,7 +158,7 @@ public enum OutlineCache {
                 uniqueId: entry.uniqueId,
                 resourceId: entry.resourceId,
                 sourceIndex: outline.sourceIndices.indices.contains(index) ? outline.sourceIndices[index] : nil,
-                states: entry.states.isEmpty ? nil : entry.states,
+                states: Self.cachedStates(entry.states),
                 region: entry.region,
                 valueDigest: entry.value.map(OutlineDiff.digest)
             )
@@ -174,6 +174,13 @@ public enum OutlineCache {
             appPackage: appPackage,
             processID: processID
         )
+    }
+
+    /// The state tags without the iOS `value="…"` tag: the value is kept
+    /// as a fingerprint only.
+    static func cachedStates(_ states: [String]) -> [String]? {
+        let kept = states.filter { !$0.hasPrefix("value=") }
+        return kept.isEmpty ? nil : kept
     }
 
     public static func writePayload(_ payload: Payload, udid: String, home: URL = homeDirectory) throws {
