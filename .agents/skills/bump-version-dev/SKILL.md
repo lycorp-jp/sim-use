@@ -69,7 +69,7 @@ This script handles:
 
 The script typically takes 2-5 minutes. Stream the output so the user sees progress. If the script fails, diagnose:
 
-- Bridge build failed → JDK/SDK issue, see CLAUDE.md Android pitfalls
+- Bridge build failed → JDK/SDK issue, see `bridge/README.md`
 - `verify-stage` failed → missing resource bundle, re-check build output
 - Codesign failed → unlikely for ad-hoc; check macOS version
 - Symlink failed → permission issue on the install path

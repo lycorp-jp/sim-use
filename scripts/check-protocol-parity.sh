@@ -60,7 +60,7 @@ if [[ "$KOTLIN_VER" != "$SWIFT_VER" ]]; then
 error: bridge protocol_version drift detected
   Kotlin (bridge):  $KOTLIN_VER  ($GRADLE)
   Swift  (client):  $SWIFT_VER  ($SWIFT)
-Bump both halves in the same commit. AGENTS.md → "Bridge wire spec".
+Bump both halves in the same commit. AGENTS.md → "What must change together".
 EOF
   exit 1
 fi
