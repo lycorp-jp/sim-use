@@ -13,9 +13,10 @@ public struct AndroidWaitCommand: SimUseExecutableCommand {
         discussion: WaitOptions.discussion
     )
 
-    /// An Android read takes about 0.1 s, so a short quiet time is enough
-    /// to see two equal reads.
-    public static let defaultQuiet: TimeInterval = 0.3
+    /// A read takes about 0.1 s, but the tree does not follow a
+    /// transition frame by frame: its frames can stand still for 0.3 s in
+    /// the middle of a slide. Half a second covers system transitions.
+    public static let defaultQuiet: TimeInterval = 0.5
 
     @OptionGroup public var device: AndroidDeviceOptions
 

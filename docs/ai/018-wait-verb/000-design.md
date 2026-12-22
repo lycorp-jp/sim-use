@@ -73,13 +73,17 @@ quiet time. A read where it does not hold starts the quiet time over, and
 the reported element comes from the last read. A match that was there once
 and went away is not a success.
 
-The default quiet time is 0.5 s on iOS and 0.3 s on Android. On iOS a push or
+The default quiet time is 0.5 s on both platforms. On iOS a push or
 a sheet has its final frames in the accessibility tree from the first frame
 of the animation, so two equal reads alone are not enough: the tree can be
 unchanged while the animation still runs and UIKit drops touches. System
 transitions run for 0.3 to 0.5 s, so half a second without a change covers
-them. On Android a read takes about 0.1 s and the tree follows the
-animation, so 0.3 s is enough to see two equal reads after it ends.
+them. On Android a read takes about 0.1 s, but the tree does not follow the
+animation frame by frame. With a quiet time of 0.3 s, a tap that opens a
+page in Settings on the Android 16 emulator was reported stable in the
+middle of the slide in 5 of 7 runs: the frames were 113 to 188 px to the
+right of their final place and reached it 0.3 s later. With 0.5 s all 10
+runs ended on the final frames.
 
 ### Deadline
 
@@ -130,8 +134,8 @@ with every installed bridge.
 
 - `--stable` cannot know that a change is still to come. On the Android
   emulator, `wait --stable` right after a tap on a text field returned
-  before the keyboard started to appear: the tree was unchanged for 0.3 s
-  first. After an action with a known result the caller must wait for that
+  before the keyboard started to appear: the tree was unchanged for the
+  quiet time first. After an action with a known result the caller must wait for that
   result (an element appears or goes away). The help text says so.
 - Stable does not see pixels. An animation or a video that changes no
   outline entry does not delay it. A value that changes more slowly than
