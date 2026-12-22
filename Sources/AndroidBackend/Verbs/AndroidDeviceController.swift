@@ -191,9 +191,15 @@ public final class AndroidDeviceController {
         // that case, so a failed connection registers the service again. All
         // registrations share one budget, and an error that the bridge itself
         // reported is final.
+        //
+        // When the package change interrupts the bind, AMS can also list the
+        // service as bound although the service was never told. It stays like
+        // that until the service is removed and registered again, so do that
+        // once.
         let component = "\(options.packageName)/\(options.serviceClass)"
         let deadline = Date().addingTimeInterval(registrationTimeout)
         let connected: (ping: PingResult, remotePort: Int)
+        var restarted = false
         while true {
             try waitForAccessibilityRegistration(
                 serial: serial,
@@ -208,9 +214,17 @@ public final class AndroidDeviceController {
                 guard case .transport(let underlying, _) = error,
                       !underlying.hasPrefix(AuthTokenFetcher.startupFailurePrefix),
                       let settings = try? accessibilitySettings(serial: serial),
-                      !settings.isRegistered(component),
                       Date() < deadline
                 else { throw error }
+                if settings.isRegistered(component) {
+                    guard !restarted else { throw error }
+                    restarted = true
+                    _ = try adb.shell(serial: serial, args: [
+                        "settings", "delete", "secure", "enabled_accessibility_services",
+                    ])
+                    // AMS reads the setting asynchronously. Let it see the removal.
+                    Thread.sleep(forTimeInterval: 0.5)
+                }
             }
         }
 

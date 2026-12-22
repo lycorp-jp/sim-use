@@ -19,6 +19,13 @@ package after `init` has read the setting back. Android then never starts the
 service, so no wait for the bridge can succeed. The loop from the original registration fix stops at the first
 correct read, so it does not see this.
 
+A second state appeared in 4 of 91 runs of the script below, after the first
+version of this change. Android listed the service as bound, but the bridge log
+had no `onServiceConnected`, so the HTTP server never started. The state did
+not end by itself in 5 seconds. It ended within 1 second after the service was
+removed and registered again. It appeared only when the bridge process was
+alive before the install.
+
 ## Decision
 
 When the bridge does not start, `init` reads the settings again. If the
@@ -27,8 +34,9 @@ waits again.
 
 - All registrations share the existing 10-second limit. The last connection
   keeps its own three-second limit, so the longest wait does not change.
-- If the service is still registered, `init` reports the failure at once, as
-  before. A bridge that cannot start does not cause more waits.
+- If the service is still registered, `init` removes it, waits 0.5 seconds and
+  registers it again. It does this only once, so a bridge that cannot start
+  adds one wait of about three seconds.
 - `init` repeats only after a connection failure. It reports a failure that the
   bridge itself gave, such as occupied ports or a different protocol version,
   even when the service is also gone.
@@ -44,8 +52,10 @@ Alternatives not chosen:
 
 Unit tests with a synthetic adb cover these paths: Android removes the service
 once, Android removes it each time until the limit, the service stays
-registered but does not start, and the bridge reports a failure.
+registered and starts only after a restart, the service never starts, and the
+bridge reports a failure.
 
 On the emulator, a script removed the setting 0.1 seconds after `init` wrote
 it. Without the change, 2 of 3 runs failed with the reported error. With the
-change, 5 of 5 runs passed. `make build` and `make test` passed.
+change, 99 of 99 runs passed, with delays from 0.03 to 0.1 seconds. Two of
+these runs used the restart. `make build` and `make test` passed.

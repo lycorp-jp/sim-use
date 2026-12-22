@@ -655,9 +655,18 @@ final class BridgeConnectionScopingTests: XCTestCase {
         XCTAssertEqual(registrations(), 2)
     }
 
-    func testInitDoesNotRepeatForARegisteredServiceThatDoesNotStart() throws {
-        try assertInitFails("timed out waiting for startup", try initialize(removals: 0))
-        XCTAssertEqual(registrations(), 1)
+    /// Android can bind the service and never tell it that it is connected.
+    /// Only a new registration after a removal starts the bridge then.
+    func testInitRestartsARegisteredServiceThatDoesNotStart() throws {
+        _ = try initialize(removals: 0)
+
+        let writes = adbCalls().filter { $0.contains("secure enabled_accessibility_services") && !$0.contains("get") }
+        XCTAssertEqual(writes.map { $0.contains("settings delete") }, [false, true, false])
+    }
+
+    func testInitRestartsARegisteredServiceOnlyOnce() throws {
+        try assertInitFails("timed out waiting for startup", try initialize(removals: 0, startsAt: .max))
+        XCTAssertEqual(registrations(), 2)
     }
 
     /// All registrations share one budget. The connection in progress when it
@@ -690,9 +699,9 @@ final class BridgeConnectionScopingTests: XCTestCase {
     }
 
     /// Android removes the service after each of the first `removals`
-    /// registrations. The bridge does not start before the second one.
+    /// registrations. The bridge does not start before registration `startsAt`.
     private func initialize(
-        removals: Int, registrationTimeout: TimeInterval = 10, serverError: String? = nil
+        removals: Int, startsAt: Int = 2, registrationTimeout: TimeInterval = 10, serverError: String? = nil
     ) throws -> AndroidDeviceController.InitReport {
         let client = try makeClient(environment: [:])
         let script = root.appendingPathComponent("adb")
@@ -707,7 +716,7 @@ final class BridgeConnectionScopingTests: XCTestCase {
               *"content query"*)
                 count=$(wc -l < '\(puts)')
                 [ "$count" -gt \(removals) ] || echo null > '\(services)'
-                if [ "$count" -lt 2 ]; then
+                if [ "$count" -lt \(startsAt) ]; then
                   echo "$*" >> '\(adbLog.path)'
                   echo 'Row: 0 result={"result":"token-B","server_state":"stopped"\(serverError.map { ",\"server_error\":\"\($0)\"" } ?? "")}'
                   exit 0
