@@ -62,10 +62,21 @@ Multiple selector styles for different needs:
 
 | Selector | Example | Best for |
 |---|---|---|
-| `@N` alias | `tap @9` | Speed — cached from last `ui` |
+| `@N` alias | `tap @9` | Number from the latest `ui`, checked again before pressing |
 | `#<id>` | `tap #settingsButton` | Stability — survives layout changes |
 | `--label` | `tap --label "General"` | Scripted flows with `--wait-timeout` |
 | `-x -y` / `--point` | `tap --point 100,200` | Last resort — no AX data |
+
+On iOS Simulator and Android, `tap` and `long-press` recheck `@N`, `#N` and
+`#N@M` against the current screen. They follow an identifiable control when
+it moves. If verification fails, run `sim-use ui` again and choose from
+the new outline. Do not retry at the old coordinates. Indistinguishable
+controls that trade places without changing the accessibility tree can
+still be mistaken for one another.
+
+A successful full `ui --json` cache write supplies `data.snapshotId`.
+Each read gets a new ID. Numbers always use the latest full read on that
+device, even if another client made it. Internal checks leave it intact.
 
 Selectors and explicit coordinates work in any orientation — on iOS,
 sim-use self-calibrates the current rotation on each command, so `-x/-y` /

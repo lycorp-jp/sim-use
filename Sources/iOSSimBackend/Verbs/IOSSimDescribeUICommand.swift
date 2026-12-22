@@ -103,6 +103,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         /// empty when the AX tree doesn't expose it; resolution via
         /// simctl is a separate follow-up.
         public let appPackage: String
+        public let snapshotId: String?
         /// Android-only crash-dialog signal carried through the top-level
         /// `describe-ui` envelope (which shares this iOS-shaped struct).
         /// Always `nil` on iOS — iOS apps disappear on crash rather than
@@ -134,6 +135,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             screen: Outline.Frame?,
             appLabel: String,
             appPackage: String,
+            snapshotId: String? = nil,
             crashDialog: CrashDialogSignal? = nil,
             orientation: String? = nil,
             display: RoutingDisplayInfo? = nil,
@@ -148,6 +150,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             self.screen = screen
             self.appLabel = appLabel
             self.appPackage = appPackage
+            self.snapshotId = snapshotId
             self.crashDialog = crashDialog
             self.orientation = orientation
             self.display = display
@@ -164,6 +167,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             case screen
             case appLabel
             case appPackage
+            case snapshotId
             case crashDialog
             case orientation
             case display
@@ -241,6 +245,56 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         // `entries` cover every other consumer.
         let tree: JSONValue? = (jsonOutput && !noRaw) ? try JSONValue.decode(from: jsonData) : nil
 
+        let (outline, appPackage, pid) = Self.render(fetchResult, udid: device.resolved)
+        let orientation = fetchResult.calibration?.orientation
+        let routing = fetchResult.routing
+        var snapshotId: String?
+        // Alias cache is best-effort: a write failure (permissions, full
+        // disk) must not prevent the user from seeing the snapshot.
+        // `--point` results never persist — a one-element subtree would
+        // clobber the full-screen @N table the next tap resolves against.
+        if parsedPoint == nil {
+            do {
+                let payload = OutlineCache.makePayload(
+                    outline: outline,
+                    udid: device.resolved,
+                    orientation: orientation?.rawValue,
+                    appPackage: appPackage,
+                    processID: pid
+                )
+                try OutlineCache.writePayload(payload, udid: device.resolved)
+                snapshotId = payload.snapshotId
+            } catch {
+                OutlineCache.invalidate(udid: device.resolved)
+                logger.info().log("Failed to write outline cache: \(error.localizedDescription)")
+            }
+        }
+
+        return ExecutionResult(
+            platform: "ios",
+            raw: tree,
+            outline: outline.text,
+            entries: outline.entries,
+            lists: outline.lists,
+            screen: outline.screen,
+            appLabel: outline.appLabel,
+            appPackage: appPackage,
+            snapshotId: snapshotId,
+            orientation: orientation?.rawValue,
+            display: routing.info,
+            // Degraded calibration (guessed orientation) and remote-content
+            // recovery (issue #64) must both reach the caller: the outline
+            // may be a guess-mapped or cross-process-recovered view rather
+            // than a plain frontmost tree.
+            commandAdvisory: CommandAdvisory.merged(
+                [fetchResult.advisory, fetchResult.calibration?.advisory].compactMap { $0 }
+            )
+        )
+    }
+
+    static func render(
+        _ fetchResult: AccessibilityFetcher.FetchResult, udid: String
+    ) -> (outline: Outline, appPackage: String, processID: Int?) {
         // Decode the same bytes into the typed tree for outline rendering.
         // `--point` returns a single element object instead of a root
         // array, so try the array shape first and fall back to a single
@@ -250,9 +304,9 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         // degrades to just the header.
         let decoder = JSONDecoder()
         let typedTree: [AccessibilityElement]
-        if let roots = try? decoder.decode([AccessibilityElement].self, from: jsonData) {
+        if let roots = try? decoder.decode([AccessibilityElement].self, from: fetchResult.data) {
             typedTree = roots
-        } else if let root = try? decoder.decode(AccessibilityElement.self, from: jsonData) {
+        } else if let root = try? decoder.decode(AccessibilityElement.self, from: fetchResult.data) {
             typedTree = [root]
         } else {
             typedTree = []
@@ -266,7 +320,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         // the daemon's just-taken liveness snapshot to avoid a second
         // `launchctl` spawn when the root pid is already known.
         let appPackage = BundleIdentifierResolver.resolve(
-            udid: device.resolved,
+            udid: udid,
             rootElement: typedTree.first,
             cachedSnapshot: DaemonDispatch.lastLivenessSnapshot
         )
@@ -288,41 +342,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             screenSize: screenSize
         )
 
-        // Alias cache is best-effort: a write failure (permissions, full
-        // disk) must not prevent the user from seeing the snapshot.
-        // `--point` results never persist — a one-element subtree would
-        // clobber the full-screen @N table the next tap resolves against.
-        if parsedPoint == nil {
-            do {
-                try OutlineCache.write(
-                    outline: outline,
-                    udid: device.resolved,
-                    orientation: orientation?.rawValue
-                )
-            } catch {
-                logger.info().log("Failed to write outline cache: \(error.localizedDescription)")
-            }
-        }
-
-        return ExecutionResult(
-            platform: "ios",
-            raw: tree,
-            outline: outline.text,
-            entries: outline.entries,
-            lists: outline.lists,
-            screen: outline.screen,
-            appLabel: outline.appLabel,
-            appPackage: appPackage,
-            orientation: orientation?.rawValue,
-            display: routing.info,
-            // Degraded calibration (guessed orientation) and remote-content
-            // recovery (issue #64) must both reach the caller: the outline
-            // may be a guess-mapped or cross-process-recovered view rather
-            // than a plain frontmost tree.
-            commandAdvisory: CommandAdvisory.merged(
-                [fetchResult.advisory, fetchResult.calibration?.advisory].compactMap { $0 }
-            )
-        )
+        return (outline, appPackage, typedTree.first?.pid)
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
