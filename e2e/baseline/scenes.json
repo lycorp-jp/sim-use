@@ -1,0 +1,22 @@
+[
+  {
+    "id": "ios-small-icons",
+    "platform": "ios",
+    "screen": "baseline-small-icons",
+    "known": {
+      "fine-0-8": "limit: the search of a container is too sparse for small icons",
+      "fine-1-12": "limit: the search of a container is too sparse for small icons",
+      "fine-3-8": "limit: the search of a container is too sparse for small icons",
+      "fine-4-12": "limit: the search of a container is too sparse for small icons",
+      "fine-5-16": "limit: the search of a container is too sparse for small icons",
+      "low-0": "limit: no search in a container lower than 30 pt",
+      "low-1": "limit: no search in a container lower than 30 pt",
+      "low-2": "limit: no search in a container lower than 30 pt",
+      "low-3": "limit: no search in a container lower than 30 pt",
+      "low-4": "limit: no search in a container lower than 30 pt",
+      "narrow-0": "limit: no search in a container narrower than 100 pt",
+      "narrow-1": "limit: no search in a container narrower than 100 pt",
+      "gap-narrow-icon": "limit: no search in a gap smaller than 60 pt"
+    }
+  }
+]

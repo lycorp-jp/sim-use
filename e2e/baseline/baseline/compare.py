@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Finds what changed between two result files."""
+
+from __future__ import annotations
+
+from .score import problems
+
+#: A median must grow by this factor, and also pass the old p95, to count as
+#: slower. Smaller changes are in the noise of a simulator.
+SLOWER = 1.2
+
+
+def compare(old: dict, new: dict) -> tuple[list[str], list[str]]:
+    """Returns (worse, better), one line for each change."""
+    worse: list[str] = []
+    better: list[str] = []
+    before = {scene["id"]: scene for scene in old["scenes"]}
+    after = {scene["id"]: scene for scene in new["scenes"]}
+    for scene_id in before.keys() - after.keys():
+        worse.append(f"{scene_id}: not in the new result")
+    for scene_id in sorted(before.keys() & after.keys()):
+        a, b = before[scene_id], after[scene_id]
+        olds = {element["id"]: element for element in a["elements"]}
+        news = {element["id"]: element for element in b["elements"]}
+        for element_id in olds.keys() ^ news.keys():
+            worse.append(f"{scene_id}/{element_id}: only in one result, so the scenes differ")
+        for element_id in sorted(olds.keys() & news.keys()):
+            was, now = set(problems(olds[element_id])), set(problems(news[element_id]))
+            if gone := was - now:
+                better.append(f"{scene_id}/{element_id}: no longer {', '.join(sorted(gone))}")
+            if added := now - was:
+                worse.append(f"{scene_id}/{element_id}: {', '.join(sorted(added))}")
+        for key in ("extras", "duplicates"):
+            x, y = a["summary"][key], b["summary"][key]
+            if x != y:
+                (worse if y > x else better).append(f"{scene_id}: {key} {x} -> {y}")
+        for name in sorted(a["summary"]["ms"].keys() & b["summary"]["ms"].keys()):
+            x, y = a["summary"]["ms"][name], b["summary"]["ms"][name]
+            line = f"{scene_id}: {name} {x['median']} -> {y['median']} ms"
+            if y["median"] > x["median"] * SLOWER and y["median"] > x["p95"]:
+                worse.append(line)
+            elif x["median"] > y["median"] * SLOWER and x["median"] > y["p95"]:
+                better.append(line)
+    return worse, better
+
+
+def differences(old: dict, new: dict) -> list[str]:
+    """Conditions that make the times of two results not comparable."""
+    keys = ("host", "device")
+    return [f"{key}: {old[key]} / {new[key]}" for key in keys if old[key] != new[key]]

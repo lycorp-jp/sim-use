@@ -187,6 +187,9 @@ plan_for_file() {
         Sources/SimUseCore/*|Sources/SimUse/*)
             add_ios $IOS_SMOKE; add_android $ANDROID_SMOKE; note "$file" "smoke" ;;
 
+        # Screens that only the runner in e2e/baseline opens.
+        Playgrounds/iOS/SimUsePlayground/Baseline/*)
+            note "$file" "no E2E; run e2e/baseline" ;;
         Playgrounds/iOS/*|scripts/test-runner.sh|scripts/e2e-duo.sh|scripts/e2e-matrix.sh)
             IOS_FULL=true; note "$file" "iOS: full" ;;
         # The Android support code resolves the binary through this helper.
