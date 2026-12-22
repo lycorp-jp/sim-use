@@ -420,6 +420,11 @@ public enum OutlineFormatter {
             tags.append("disabled")
         }
 
+        // The field that receives `type`. Same tag as Android's.
+        if element.traits?.contains("IsEditing") == true {
+            tags.append("focused")
+        }
+
         if !isSelected,
            let type = element.type,
            valueBearingTypes.contains(type),

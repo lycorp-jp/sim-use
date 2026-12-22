@@ -278,6 +278,8 @@ To fill a password, pipe UTF-8 text from its source into `type --stdin`. Keep th
 
 A trailing LF sends Return on iOS and becomes part of the text sent to an Android field. For iOS `type`, convert Windows CRLF line endings to LF before piping the text. The simulated keyboard rejects CRLF before sending any keys.
 
+On iOS Simulators, `type` sends key presses and cannot tell whether a field received them. Run `sim-use ui` first: the field that receives the text has the `focused` tag.
+
 On Android, `sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
 
 ### Paste (IME-safe Unicode)
