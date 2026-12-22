@@ -58,16 +58,27 @@ struct HIDTransportReselectionTests {
         #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: nil, touchRoute: nil))
     }
 
-    @Test("only events that use the HID transport require a persistent HID connection")
-    func eventTransport() {
-        let orientation = FBSimulatorHIDEvent.deviceOrientation(.portrait)
-        let touch = FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1)
-        let key = FBSimulatorHIDEvent.keyboard(direction: .down, keyCode: 4)
-        #expect(!orientation.usesHIDTransport)
-        #expect(!FBSimulatorHIDEvent.shake.usesHIDTransport)
-        #expect(FBSimulatorHIDEvent.composite([orientation, touch]).usesHIDTransport)
-        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(orientation, inDaemon: false, transport: .dtuhid, touchRoute: nil))
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(key, inDaemon: false, transport: .dtuhid, touchRoute: nil))
+    // Upstream sends touch, keyboard, button and trackpad events over the
+    // HID transport. It sends orientation and lock as Purple events and
+    // shake and the in-call status bar as Darwin notifications.
+    @Test("only events that use the HID transport require a persistent HID connection", arguments: [
+        (FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1), true),
+        (.twoFingerTouch(direction: .down, finger1: .zero, finger2: CGPoint(x: 1, y: 1)), true),
+        (.keyboard(direction: .down, keyCode: 4), true),
+        (.button(direction: .down, button: .homeButton), true),
+        (.trackpad(phase: .began, point: .zero), true),
+        (.delay(0.1), false),
+        (.deviceOrientation(.portrait), false),
+        (.shake, false),
+        (.toggleInCallStatusBar, false),
+        (.lockDevice, false),
+        (.composite([.deviceOrientation(.portrait), .touch(direction: .down, x: 1, y: 1)]), true),
+        (.composite([.deviceOrientation(.portrait), .delay(0.1), .shake]), false),
+        (.composite([]), false),
+    ])
+    func eventTransport(event: FBSimulatorHIDEvent, usesHIDTransport: Bool) {
+        #expect(event.usesHIDTransport == usesHIDTransport)
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(event, inDaemon: false, transport: .dtuhid, touchRoute: nil) == usesHIDTransport)
     }
 
     @Test("routed touch input needs DTUHID")

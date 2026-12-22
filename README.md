@@ -544,7 +544,7 @@ sim-use daemon stop --all
 SIM_USE_NO_DAEMON=1 sim-use ui --device $UDID
 ```
 
-With `SIM_USE_NO_DAEMON=1`, `ui` and other non-HID commands run in-process. Input on DTUHID (Device Hub, or touch on any non-main display) fails until you unset the variable.
+With `SIM_USE_NO_DAEMON=1`, every command runs in-process. iOS input such as `tap` and `key` fails instead of being lost when it needs the CoreDevice HID transport: while Device Hub is open, after `fold` or `rotate` started that transport, or when a touch targets a non-main display. Unset the variable to send the input through the daemon.
 
 Daemons self-exit after 600 s of idle and log to `/tmp/sim-use-<uid>/<UDID>.log`. Streaming commands (`screenshot`, `record-video`, `stream-video`) always run in-process regardless.
 

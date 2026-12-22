@@ -387,14 +387,18 @@ public struct HIDInteractor {
 }
 
 extension FBSimulatorHIDEvent {
+    /// True for an event that upstream sends over the HID transport, or a
+    /// composite holding one. The switch is exhaustive on purpose: a new
+    /// upstream case must be classified, because a wrong `false` lets
+    /// short-lived input drop silently on DTUHID.
     var usesHIDTransport: Bool {
         switch self {
         case .touch, .twoFingerTouch, .keyboard, .button, .trackpad:
             return true
+        case .delay, .deviceOrientation, .shake, .toggleInCallStatusBar, .lockDevice:
+            return false
         case .composite(let events):
             return events.contains { $0.usesHIDTransport }
-        default:
-            return false
         }
     }
 

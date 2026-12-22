@@ -1,6 +1,9 @@
 # 001.001 — HID from short-lived processes is lost on the dtuhidd transport
 
-> Updated 2026-11-20. Explicit no-daemon input now fails before a DTUHID send. See [002](002-no-daemon-dtuhid-refusal.md).
+> Updated 2026-12-02. Explicit no-daemon input now fails before a DTUHID send. See [002](002-no-daemon-dtuhid-refusal.md).
+>
+> Updated 2026-12-07. The ~0.4 s setup below is not a fixed cost. `dtuhidd` sets up a new peer in 1–2 ms when no other peer is connected,
+> and in ~230 ms when one is. The root cause below holds when another peer is connected. See [003](003-dtuhidd-concurrent-peer.md).
 
 | | |
 | --- | --- |
