@@ -551,12 +551,12 @@ public struct AccessibilityTargetResolver {
     /// One `'label' [Type] #id` entry per match for the `multipleMatches`
     /// hint, matching the physical-device backend. Unlike `candidateLabels`
     /// this does not de-duplicate: matches often share one label, and the
-    /// type and id are what tell them apart.
+    /// type and id are what tell them apart. Values stay out here too.
     private static func matchDescriptions(for matches: [AccessibilityElement]) -> [String] {
         matches.prefix(candidateCap).map { element in
             let type = element.type.map { " [\($0)]" } ?? ""
             let id = element.normalizedUniqueId.flatMap { $0.isEmpty ? nil : " #\($0)" } ?? ""
-            return "'\(element.displayName)'\(type)\(id)"
+            return "'\(element.normalizedLabel ?? "")'\(type)\(id)"
         }
     }
 

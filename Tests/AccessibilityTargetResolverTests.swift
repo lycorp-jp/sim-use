@@ -540,14 +540,16 @@ struct OutlineNameResolverTests {
         }
     }
 
-    @Test("two elements with the same shown value are ambiguous")
-    func duplicateShownValue() throws {
+    @Test("an ambiguous match does not show the text of an unlabeled field", arguments: [
+        .label("private draft"), .labelContains("draft"), .labelRegex(pattern: "^private"), .id("body"),
+    ] as [AccessibilityQuery])
+    func duplicateShownValue(query: AccessibilityQuery) throws {
         let roots = [
-            try makeElement(type: "TextField", value: "hello world", frame: (0, 0, 100, 40)),
-            try makeElement(type: "TextField", value: "hello world", frame: (0, 100, 100, 40)),
+            try makeElement(type: "TextField", id: "body", value: "private draft", frame: (0, 0, 100, 40)),
+            try makeElement(type: "TextField", id: "body", value: "private draft", frame: (0, 100, 100, 40)),
         ]
         do {
-            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: .label("hello world"))
+            _ = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: query)
             Issue.record("Expected multipleMatches")
         } catch let error as ElementResolutionError {
             guard case let .multipleMatches(count, _, _, _, candidates) = error else {
@@ -555,7 +557,7 @@ struct OutlineNameResolverTests {
                 return
             }
             #expect(count == 2)
-            #expect(candidates.allSatisfy { $0.contains("'hello world'") })
+            #expect(candidates == ["'' [TextField] #body", "'' [TextField] #body"])
         }
     }
 
