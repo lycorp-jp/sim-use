@@ -72,6 +72,13 @@ final class BridgeInstallRecoveryTests: XCTestCase {
         }
     }
 
+    func testOnlyBundledAPKUnderTheBridgePackageMayReplace() {
+        typealias Options = AndroidDeviceController.InitOptions
+        XCTAssertTrue(AndroidDeviceController.mayReplaceInstalledBridge(Options()))
+        XCTAssertFalse(AndroidDeviceController.mayReplaceInstalledBridge(Options(packageName: "com.example.other")))
+        XCTAssertFalse(AndroidDeviceController.mayReplaceInstalledBridge(Options(apkPath: "/tmp/custom.apk")))
+    }
+
     func testErrorCodeInAPKPathIsNotAFailureMarker() throws {
         XCTAssertFalse(AndroidDeviceController.isReplaceableInstallFailure(
             "adb: failed to install /tmp/INSTALL_FAILED_VERSION_DOWNGRADE/bridge.apk: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"

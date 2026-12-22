@@ -160,8 +160,7 @@ public final class AndroidDeviceController {
         // replace an installed bridge. A custom `--apk-path` or package
         // can be anything, and removing a working bridge for an APK that
         // then fails to install would leave the device worse off.
-        let replacesInstalled = options.apkPath == nil && options.packageName == BridgeClient.bridgePackageName
-        try installBridge(serial: serial, apkPath: apkPath, replacingInstalledBridge: replacesInstalled)
+        try installBridge(serial: serial, apkPath: apkPath, replacingInstalledBridge: Self.mayReplaceInstalledBridge(options))
 
         // Steps 2+3: register the a11y service and enable a11y globally,
         // then poll until the settings stick. AccessibilityManagerService
@@ -198,6 +197,10 @@ public final class AndroidDeviceController {
             portForward: connected.remotePort,
             bridgeHost: client.connection.bridgeHost
         )
+    }
+
+    static func mayReplaceInstalledBridge(_ options: InitOptions) -> Bool {
+        options.apkPath == nil && options.packageName == BridgeClient.bridgePackageName
     }
 
     /// `adb install -r` failure codes that only removing the installed
