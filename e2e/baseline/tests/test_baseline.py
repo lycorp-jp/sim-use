@@ -471,6 +471,27 @@ class InputTests(unittest.TestCase):
         result = run_scene({"id": "s", "screen": "s"}, device, Tool("", {}), reads=1, cold_reads=1)
         return {e["id"]: problems(e) for e in result["elements"]}
 
+    def test_only_missing_fields_are_known_on_each_fresh_page(self):
+        scene = next(s for s in run.load_scenes() if s["id"] == "android-web-view")
+        fields = [ReadElement(id.upper(), Frame(10 + 60 * n, 10, 12, 12)) for n, id in enumerate("ab")]
+        tool = unittest.mock.Mock()
+        # Both fields on the initial read. Only B for each tap and only A for each fill.
+        tool.read.side_effect = [fields, fields[1:], fields[1:], fields[:1], fields[:1]]
+        tool.tap.return_value = tool.fill.return_value = TapResult(ok=False, message="command failed")
+        a, b = run_scene(scene, FormDevice(), tool, reads=0, cold_reads=0)["elements"]
+        self.assertEqual(tool.read.call_count, 5)
+        self.assertEqual((tool.tap.call_count, tool.fill.call_count), (1, 1))
+        for item, field, new, known in (
+            (a, "ascii-input", "input-failed", "missing-before-tap"),
+            (b, "unicode-input", "tap-failed", "missing-before-input"),
+        ):
+            entry = scene["known"][field]
+            self.assertEqual(triage(problems(item), applicable(entry, item))[:2], ([new], [known]))
+            # A result from before the fresh-read flags must not hide a command failure.
+            for action in ("tap", "input"):
+                item[action].pop("field_found", None)
+            self.assertEqual(problems(item), ["tap-failed", "input-failed"])
+
     def test_the_keyboard_moves_the_page(self):
         self.assertEqual(self.score(FormDevice()), {"a": [], "b": []})
 

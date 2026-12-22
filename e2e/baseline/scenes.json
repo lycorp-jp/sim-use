@@ -125,8 +125,8 @@
     "screen": "baseline-web",
     "web": true,
     "known": {
-      "unicode-input": {"problems": ["misnamed", "tap-failed", "input-failed"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."},
-      "ascii-input": {"problems": ["misnamed", "tap-failed", "input-failed"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."}
+      "unicode-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."},
+      "ascii-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."}
     }
   }
 ]

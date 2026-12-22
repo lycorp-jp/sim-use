@@ -138,6 +138,10 @@ On an Android 16 emulator with bridge 0.16.2, both text fields
 had empty labels in `ui`. The runner found them by position in the warm read.
 On each fresh page for a field, the first `ui` returned only the WebView.
 The report says `not in this reading`: no tap or text entry was attempted.
+`tap.field_found` and `input.field_found` record each fresh read separately.
+Only a missing field gives `missing-before-tap` or `missing-before-input`.
+If the tool finds a field but the command fails, `tap-failed` or `input-failed`
+still counts as a new problem.
 
 To check this separately, open a fresh page with `WebPage.open` on the
 Android emulator. Wait 0, 1 or 2 seconds before calling `ui` once. In each

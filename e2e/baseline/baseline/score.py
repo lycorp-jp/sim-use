@@ -102,7 +102,9 @@ def problems(element: dict) -> list[str]:
         found.append("untested")
     if (tap := element["tap"]) and not tap["hit"]:
         # A touch on the background has no id, so no element received it.
-        if any(tap["received"]):
+        if tap.get("field_found") is False:
+            found.append("missing-before-tap")
+        elif any(tap["received"]):
             found.append("wrong-target")
         else:
             # The tool must not report an action that did not happen.
@@ -110,7 +112,10 @@ def problems(element: dict) -> list[str]:
     if tap and tap.get("read_problem"):
         found.append(tap["read_problem"])
     if (entry := element.get("input")) and entry["value"] != entry["expected"]:
-        found.append("wrong-text" if entry["reported"] else "input-failed")
+        if entry.get("field_found") is False:
+            found.append("missing-before-input")
+        else:
+            found.append("wrong-text" if entry["reported"] else "input-failed")
     return found
 
 
