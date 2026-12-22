@@ -35,6 +35,19 @@ final class AdbRunnerTests: XCTestCase {
         XCTAssertEqual(result.exitCode, 0)
     }
 
+    /// A child that writes and exits at once must not lose its output. The
+    /// pipe handler can hold the last chunk when the exit wakes the caller.
+    func testRunKeepsTheOutputOfAShortCommand() throws {
+        let adb = Adb(binaryPath: "/bin/echo", defaultTimeout: 5)
+        let lock = NSLock()
+        nonisolated(unsafe) var lost = 0
+        DispatchQueue.concurrentPerform(iterations: 3000) { index in
+            let output = (try? adb.run(args: ["line-\(index)"]))?.stdout
+            if output != "line-\(index)\n" { lock.withLock { lost += 1 } }
+        }
+        XCTAssertEqual(lost, 0)
+    }
+
     /// Stderr must drain the same way — a chatty child that writes
     /// MB of warnings to stderr must not hang the call.
     func testRunDoesNotDeadlockOnLargeStderr() throws {

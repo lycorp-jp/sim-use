@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SimUseCore
 
 /// Thin subprocess wrapper around the `adb` CLI. Stays a value-type
 /// configuration container so callers can spin up multiple `Adb`
@@ -182,30 +183,12 @@ public struct Adb: Sendable {
         process.executableURL = URL(fileURLWithPath: resolvedPath)
         process.arguments = args
 
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        // Drain stdout/stderr asynchronously while the child runs.
-        // Without this, a child that writes more than the per-pipe
-        // kernel buffer (~64 KB) blocks on its next `write(2)` and
-        // never exits — `process.isRunning` stays true forever and
-        // we time out instead of returning the output. This is the
-        // classic "Process + Pipe deadlock" trap.
-        let bufferLock = NSLock()
-        var outBuffer = Data()
-        var errBuffer = Data()
-        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            bufferLock.lock(); outBuffer.append(chunk); bufferLock.unlock()
-        }
-        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            bufferLock.lock(); errBuffer.append(chunk); bufferLock.unlock()
-        }
+        // Drain stdout/stderr while the child runs, so that a full pipe
+        // cannot keep it from exiting.
+        let stdoutDrain = PipeDrain()
+        let stderrDrain = PipeDrain()
+        process.standardOutput = stdoutDrain.pipe
+        process.standardError = stderrDrain.pipe
 
         // Wake the calling thread the moment the child exits, instead
         // of polling `process.isRunning` on a 20 ms heartbeat. Foundation
@@ -245,8 +228,8 @@ public struct Adb: Sendable {
             // throwing immediately would leak the pipes (the GC reaping
             // the dispatch sources can take seconds under load).
             _ = exitSemaphore.wait(timeout: .now() + 0.5)
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            stdoutDrain.cancel()
+            stderrDrain.cancel()
             throw BridgeError.adbFailure(
                 command: args.joined(separator: " "),
                 exitCode: -1,
@@ -254,20 +237,8 @@ public struct Adb: Sendable {
             )
         }
 
-        // Detach handlers and drain any residual bytes that haven't
-        // flowed through them yet (Foundation queues the EOF chunk
-        // separately on some kernels; reading-to-end after exit is a
-        // belt-and-suspenders catch-up).
-        stdoutPipe.fileHandleForReading.readabilityHandler = nil
-        stderrPipe.fileHandleForReading.readabilityHandler = nil
-        let outRemainder = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let errRemainder = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        bufferLock.lock()
-        outBuffer.append(outRemainder)
-        errBuffer.append(errRemainder)
-        let stdout = String(data: outBuffer, encoding: .utf8) ?? ""
-        let stderr = String(data: errBuffer, encoding: .utf8) ?? ""
-        bufferLock.unlock()
+        let stdout = String(data: stdoutDrain.finish(), encoding: .utf8) ?? ""
+        let stderr = String(data: stderrDrain.finish(), encoding: .utf8) ?? ""
 
         if process.terminationStatus != 0 {
             throw BridgeError.adbFailure(

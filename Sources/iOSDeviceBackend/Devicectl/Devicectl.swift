@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SimUseCore
 
 /// Shells out to `xcrun devicectl` (CoreDevice) for capabilities the
 /// accessibility audit channel does not offer — currently screen capture.
@@ -37,24 +38,10 @@ enum Devicectl {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
 
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-
-        // Drain both pipes while the child runs so a chatty error path cannot
-        // fill the ~64 KB pipe buffer and deadlock `waitUntilExit()`. Same
-        // drain as `SimctlDeviceLister.runSimctl` and `Adb.run`.
-        let bufferLock = NSLock()
-        var errBuffer = Data()
-        stdout.fileHandleForReading.readabilityHandler = { handle in
-            _ = handle.availableData
-        }
-        stderr.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            bufferLock.lock(); errBuffer.append(chunk); bufferLock.unlock()
-        }
+        let stdout = PipeDrain()
+        let stderr = PipeDrain()
+        process.standardOutput = stdout.pipe
+        process.standardError = stderr.pipe
 
         do {
             try process.run()
@@ -63,11 +50,8 @@ enum Devicectl {
         }
         process.waitUntilExit()
 
-        stdout.fileHandleForReading.readabilityHandler = nil
-        stderr.fileHandleForReading.readabilityHandler = nil
-        bufferLock.lock()
-        errBuffer.append(stderr.fileHandleForReading.readDataToEndOfFile())
-        bufferLock.unlock()
+        stdout.cancel()
+        let errBuffer = stderr.finish()
 
         guard process.terminationStatus == 0 else {
             let err = (String(data: errBuffer, encoding: .utf8) ?? "")

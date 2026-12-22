@@ -37,27 +37,12 @@ public enum SimctlDeviceLister {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = args
 
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-
-        // Drain both pipes while the child runs. Once `simctl list devices -j`
-        // outgrows the ~64 KB pipe buffer the child blocks on `write(2)` and
-        // never exits, hanging `waitUntilExit()`. Same drain as `Adb.run`.
-        let bufferLock = NSLock()
-        var outBuffer = Data()
-        var errBuffer = Data()
-        stdout.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            bufferLock.lock(); outBuffer.append(chunk); bufferLock.unlock()
-        }
-        stderr.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            bufferLock.lock(); errBuffer.append(chunk); bufferLock.unlock()
-        }
+        // Drain both pipes while the child runs: `simctl list devices -j` can
+        // outgrow the pipe buffer.
+        let stdout = PipeDrain()
+        let stderr = PipeDrain()
+        process.standardOutput = stdout.pipe
+        process.standardError = stderr.pipe
 
         do {
             try process.run()
@@ -66,13 +51,8 @@ public enum SimctlDeviceLister {
         }
         process.waitUntilExit()
 
-        // Detach handlers and collect anything left after exit.
-        stdout.fileHandleForReading.readabilityHandler = nil
-        stderr.fileHandleForReading.readabilityHandler = nil
-        bufferLock.lock()
-        outBuffer.append(stdout.fileHandleForReading.readDataToEndOfFile())
-        errBuffer.append(stderr.fileHandleForReading.readDataToEndOfFile())
-        bufferLock.unlock()
+        let outBuffer = stdout.finish()
+        let errBuffer = stderr.finish()
 
         guard process.terminationStatus == 0 else {
             let err = String(data: errBuffer, encoding: .utf8) ?? ""
