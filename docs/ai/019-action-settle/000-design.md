@@ -1,0 +1,139 @@
+# 019 — Actions wait for the screen and report what changed: Design
+
+| | |
+| --- | --- |
+| **Status** | In progress: the comparison and the observation loop are implemented with unit tests; the commands do not use them yet |
+| **Anchor date** | 2026-12-23 |
+| **Primary PRs** | (not opened yet) |
+| **Related** | [018-wait-verb](../018-wait-verb/000-design.md), [013-type-stdin](../013-type-stdin/), [016-ui-baseline](../016-ui-baseline/000-plan.md) |
+
+## Problem
+
+An action prints that it was sent and nothing else. The agent then has to
+read the whole screen again to learn what happened, and on Android that read
+can come too early: `tap` returns in about 0.12 s and a `ui` right after it
+printed the old screen with no warning (see 018). `wait` lets a careful agent
+avoid this, but only if it knows what to wait for and remembers to do it.
+
+Three different results look the same today:
+
+- the action was sent and the screen changed,
+- the action was sent and nothing visible happened,
+- the action was sent and nobody knows what happened.
+
+## Decision
+
+After an action is sent, the command watches the outline until it stops
+changing, compares it with the last read the agent made, and prints only the
+differences. This is the default on both platforms. `--no-wait` gives the old
+behaviour.
+
+### Outcomes
+
+| Outcome | Meaning |
+| --- | --- |
+| `changed` | The screen came to rest and differs from the last read. |
+| `no_change` | The screen came to rest and equals the last read. |
+| `no_baseline` | The screen came to rest, and there was no earlier read to compare with. |
+| `not_settled` | The outline was still changing at the limit. |
+| `unknown` | The action was sent, and reading the screen afterwards failed. |
+
+Every outcome starts with `sent`, because the action was sent in all of them.
+A failed read after the action is a result, not an error: the command exits 0
+and does not send the action again. The text tells the agent not to repeat
+the action before it has read the screen.
+
+`no_change` does not claim that the action had no effect. The outline does
+not show everything, and a result can arrive after the quiet time. The text
+says so and points to `wait`.
+
+`no_baseline` is its own outcome and is not reported as `no_change`: with
+nothing to compare, "no change" would be a statement without evidence.
+
+### What it is compared with
+
+The baseline is the last read the agent made, which is what the alias cache
+holds. It is taken before the action is sent and does not move while the
+command watches the screen. The agent's picture of the screen comes from that
+read, so the differences are what it needs to bring its picture up to date.
+
+This is not "the instant before the action". Something that changed between
+the agent's last read and the action shows up as a change too. The text says
+"compared with your last read" for that reason, and `--json` carries the
+snapshot id of the baseline and of the result.
+
+### How two reads are compared
+
+`OutlineDiff` pairs the elements of two reads in four passes, each on what
+the earlier passes left: identical content; the same identifier and role; the
+same role and label, nearest first; the same role and frame. A pair from the
+first pass is unchanged, a pair from the later passes is `changed`, and what
+is left is `added` or `removed`. The identifier comes before the label so
+that a renamed button with a stable identifier is one change. Two buttons
+with the same content that swap places produce no difference. That is the same limit as in the numbered tap:
+two reads with the same content cannot be told apart.
+
+### Numbers
+
+An element that did not change but has a new `@N` is reported, because the
+agent may hold the old number. Runs are merged into ranges (`@3..@9 are now
+@4..@10`). A removed element is printed with its old number.
+
+New numbers are given only when all of this holds: the screen settled, the
+lines were not cut at the limit, the text was not withheld, and the alias
+cache was written. Only the last, stable read writes the cache and the
+snapshot id; the reads in between do not touch it. In every other case the
+text asks for a new `ui` before a number is used.
+
+### Text input
+
+After `type` and `paste` the command reports only the outcome and the counts.
+The changed lines are withheld, in the text output, in `--json` and in logs,
+so that the typed text or its echo in a field does not come back (013). A
+`batch` with an input step is treated the same way.
+
+### Limits
+
+The watch ends after 3 s. The quiet time is the one `wait --stable` uses
+(0.5 s on iOS, 0.3 s on Android). At most 30 change lines are printed; when
+the difference is larger the text says how many were left out and asks for
+`ui`. A new screen is the usual reason, and a full read is the better answer
+to it than a long difference.
+
+In a `batch` only the last step is observed.
+
+## Alternatives not taken
+
+- **Print the whole outline after each action.** AXe does this. It costs the
+  most tokens exactly where the agent needs the least, and in our runs the
+  screen it printed was the middle of the transition.
+- **Compare with a read made just before the action.** It costs one more
+  read per action (about 0.7 s on iOS) and answers a question the agent did
+  not ask: its own picture is from its last read.
+- **Version the references and refuse old ones.** agent-device does this. It
+  catches "this is an old read" and not "the screen changed by itself"; the
+  numbered tap already verifies the target against the live screen.
+- **Opt in with a flag.** An agent that does not know about the stale read
+  will not ask for the flag.
+
+## Known limits
+
+- Everything `--stable` cannot see (018) applies: a change that starts after
+  the quiet time, animations that change no outline entry.
+- Each action takes longer: at least the quiet time and two reads, on iOS
+  about 1.5 s. The added time per action is to be measured before the pull
+  request is opened.
+- Two elements with the same content that swap places produce no difference.
+
+## Tests
+
+- `Tests/SimUseCoreTests/OutlineDiffTests.swift`: pairing, duplicates,
+  renumbering ranges, the line limit.
+- `Tests/SimUseCoreTests/ActionSettleTests.swift`: each outcome on a fake
+  clock, a result that arrives after the quiet time, a read that fails after
+  the action (read once, no resend), withheld text, no numbers when not
+  settled or cut.
+- To be added with the commands: E2E on both platforms (among them a button
+  that appears one second after the tap), and the
+  `android-transition` scene of the baseline set as acceptance (the old build
+  read the old screen in 6 of 10 runs).
