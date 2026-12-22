@@ -167,19 +167,21 @@ public struct HIDInteractor {
 
     nonisolated static func refusesShortLivedDTUHIDInput(
         _ event: FBSimulatorHIDEvent,
-        inDaemon: Bool, transport: FBSimulatorHIDTransportType?, touchRoute: FBSimulatorHIDDisplayRoute?
+        inDaemon: Bool, transport: FBSimulatorHIDTransportType?, touchRequiresDTUHID: Bool
     ) -> Bool {
-        event.usesHIDTransport && !inDaemon && (transport == .dtuhid || touchRoute != nil)
+        event.usesHIDTransport && !inDaemon && (transport == .dtuhid || touchRequiresDTUHID)
     }
 
     private static func checkInputDelivery(_ event: FBSimulatorHIDEvent, in session: Session) async throws {
         guard event.usesHIDTransport else { return }
         let inDaemon = ProcessInfo.processInfo.environment["SIM_USE_IN_DAEMON"] == "1"
-        let route = !inDaemon && event.containsTouch
-            ? try await RoutingDisplayResolver.current(udid: session.simulatorUDID).hidRoute()
-            : nil
-        guard refusesShortLivedDTUHIDInput(event, inDaemon: inDaemon, transport: session.transport, touchRoute: route) else { return }
-        let display = route == nil ? "" : "This display needs DTUHID and the no-daemon process will not open it. "
+        let touchRequiresDTUHID = !inDaemon && event.containsTouch
+            ? try await touchTarget(udid: session.simulatorUDID).requiresDTUHID
+            : false
+        guard refusesShortLivedDTUHIDInput(
+            event, inDaemon: inDaemon, transport: session.transport, touchRequiresDTUHID: touchRequiresDTUHID
+        ) else { return }
+        let display = touchRequiresDTUHID ? "This display needs DTUHID and the no-daemon process will not open it. " : ""
         throw CLIError(errorDescription: display + "The per-device daemon holds the DTUHID connection. Run the command without SIM_USE_NO_DAEMON=1.")
     }
 
@@ -230,16 +232,20 @@ public struct HIDInteractor {
         session.hid.displayRoute = route
     }
 
-    /// Touch input for a display other than the main one needs the DTUHID
-    /// transport. A simulator booted with Device Hub closed has no dtuhidd,
-    /// so its connection is Indigo: start dtuhidd through its XPC service —
+    /// Touch input for a display other than the main one, and for any
+    /// display of a multi-display simulator, needs the DTUHID transport. A
+    /// simulator booted with Device Hub closed has no dtuhidd, so its
+    /// connection is Indigo: start dtuhidd through its XPC service —
     /// launchd starts it on demand, as for fold — and rebuild the
-    /// connection, which then selects DTUHID (docs/ai/010-display-routing, S6).
+    /// connection, which then selects DTUHID (docs/ai/010-display-routing,
+    /// S6 and 007).
     private static func reachRoute(with session: Session, logger: SimUseLogger) async throws {
-        let routing = await RoutingDisplayResolver.current(udid: session.simulatorUDID)
-        let route = try routing.hidRoute()
-        guard transportOverride == nil, routeNeedsDTUHID(route: route, transport: session.transport) else { return }
-        let target = routing.displayName.map { "display '\($0)'" } ?? "the routed display"
+        let touch = try await touchTarget(udid: session.simulatorUDID)
+        guard touchNeedsDTUHIDStart(
+            requiresDTUHID: touch.requiresDTUHID, transport: session.transport, forced: transportOverride != nil
+        ) else { return }
+        let target = touch.routing.displayName.map { "display '\($0)'" }
+            ?? (touch.route == nil ? "the main display of this multi-display simulator" : "the routed display")
         logger.info().log("Touch input for \(target) needs the DTUHID transport; starting dtuhidd in \(session.simulatorUDID)")
         try await VendorDefinedHID.startDtuhidd(on: session.simulator, logger: logger)
         var present = false
@@ -255,10 +261,32 @@ public struct HIDInteractor {
         session.connection.adopt(fresh.connection)
     }
 
-    /// Whether `transport` cannot carry touch input to `route`: only the
-    /// DTUHID transport reaches a digitizer other than the main display's.
-    nonisolated static func routeNeedsDTUHID(route: FBSimulatorHIDDisplayRoute?, transport: FBSimulatorHIDTransportType?) -> Bool {
-        route != nil && transport == .indigo
+    /// The display that receives touch input, its route, and whether only
+    /// DTUHID reaches it.
+    private static func touchTarget(
+        udid: String
+    ) async throws -> (routing: RoutingDisplay, route: FBSimulatorHIDDisplayRoute?, requiresDTUHID: Bool) {
+        let routing = await RoutingDisplayResolver.current(udid: udid)
+        let route = try routing.hidRoute()
+        // Read after the resolver, so the topology comes from its cache.
+        let multiDisplay = await SimulatorDisplayTopologyMonitor.shared.state(for: udid).topology?.isMultiDisplay ?? false
+        return (routing, route, touchRequiresDTUHID(route: route, multiDisplay: multiDisplay))
+    }
+
+    /// Whether only DTUHID delivers touch input: a route to a digitizer
+    /// other than the main display's, or any display of a multi-display
+    /// simulator. Indigo touch input on the iPhone Duo cover reports
+    /// success and is lost (docs/ai/010-display-routing/007-duo-cover-indigo-touch.md).
+    nonisolated static func touchRequiresDTUHID(route: FBSimulatorHIDDisplayRoute?, multiDisplay: Bool) -> Bool {
+        route != nil || multiDisplay
+    }
+
+    /// Whether to start dtuhidd before touch input: only an auto-selected
+    /// Indigo connection is replaced. A forced transport stays as set.
+    nonisolated static func touchNeedsDTUHIDStart(
+        requiresDTUHID: Bool, transport: FBSimulatorHIDTransportType?, forced: Bool
+    ) -> Bool {
+        requiresDTUHID && !forced && transport == .indigo
     }
 
     /// Whether a cached connection must be rebuilt because dtuhidd started

@@ -46,16 +46,15 @@ struct HIDTransportReselectionTests {
         #expect(HIDInteractor.selectedTransport(override: .indigo, dtuhiddPresent: true) == .indigo)
     }
 
-    @Test("short-lived input is refused when the connection or touch route needs DTUHID")
+    @Test("short-lived input is refused when the connection or the touch target needs DTUHID")
     func shortLivedInput() {
         let touch = FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1)
-        let route = FBSimulatorHIDDisplayRoute(digitizerTarget: 3, screenSize: CGSize(width: 2007, height: 2853), screenScale: 3)
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRoute: nil))
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .indigo, touchRoute: route))
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRoute: route))
-        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: true, transport: .dtuhid, touchRoute: route))
-        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .indigo, touchRoute: nil))
-        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: nil, touchRoute: nil))
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRequiresDTUHID: false))
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .indigo, touchRequiresDTUHID: true))
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRequiresDTUHID: true))
+        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: true, transport: .dtuhid, touchRequiresDTUHID: true))
+        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .indigo, touchRequiresDTUHID: false))
+        #expect(!HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: nil, touchRequiresDTUHID: false))
     }
 
     // Upstream sends touch, keyboard, button and trackpad events over the
@@ -78,14 +77,28 @@ struct HIDTransportReselectionTests {
     ])
     func eventTransport(event: FBSimulatorHIDEvent, usesHIDTransport: Bool) {
         #expect(event.usesHIDTransport == usesHIDTransport)
-        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(event, inDaemon: false, transport: .dtuhid, touchRoute: nil) == usesHIDTransport)
+        #expect(HIDInteractor.refusesShortLivedDTUHIDInput(event, inDaemon: false, transport: .dtuhid, touchRequiresDTUHID: false) == usesHIDTransport)
     }
 
-    @Test("routed touch input needs DTUHID")
-    func routeNeedsDTUHID() {
+    // The Indigo transport reaches only the main display of a
+    // single-display simulator. On an iPhone Duo its touch input is lost
+    // on the cover too, which is the main display, while its button input
+    // arrives (docs/ai/010-display-routing/007-duo-cover-indigo-touch.md).
+    @Test("touch input needs DTUHID off the main display and on any multi-display simulator")
+    func touchRequiresDTUHID() {
         let route = FBSimulatorHIDDisplayRoute(digitizerTarget: 3, screenSize: CGSize(width: 2007, height: 2853), screenScale: 3)
-        #expect(HIDInteractor.routeNeedsDTUHID(route: route, transport: .indigo))
-        #expect(!HIDInteractor.routeNeedsDTUHID(route: route, transport: .dtuhid))
-        #expect(!HIDInteractor.routeNeedsDTUHID(route: nil, transport: .indigo))
+        #expect(HIDInteractor.touchRequiresDTUHID(route: route, multiDisplay: false))
+        #expect(HIDInteractor.touchRequiresDTUHID(route: route, multiDisplay: true))
+        #expect(HIDInteractor.touchRequiresDTUHID(route: nil, multiDisplay: true))
+        #expect(!HIDInteractor.touchRequiresDTUHID(route: nil, multiDisplay: false))
+    }
+
+    @Test("dtuhidd is started only for an auto-selected Indigo connection whose touch target needs DTUHID")
+    func touchNeedsDTUHIDStart() {
+        #expect(HIDInteractor.touchNeedsDTUHIDStart(requiresDTUHID: true, transport: .indigo, forced: false))
+        #expect(!HIDInteractor.touchNeedsDTUHIDStart(requiresDTUHID: true, transport: .dtuhid, forced: false))
+        #expect(!HIDInteractor.touchNeedsDTUHIDStart(requiresDTUHID: true, transport: nil, forced: false))
+        #expect(!HIDInteractor.touchNeedsDTUHIDStart(requiresDTUHID: true, transport: .indigo, forced: true))
+        #expect(!HIDInteractor.touchNeedsDTUHIDStart(requiresDTUHID: false, transport: .indigo, forced: false))
     }
 }
