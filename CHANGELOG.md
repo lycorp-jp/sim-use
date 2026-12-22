@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-iOS input now reports when reliable delivery requires the per-device daemon. The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version.
+iOS input now reports when reliable delivery requires the per-device daemon. The bundled skill now explains the Duo cover screenshot fix and stdin behavior by CLI version. `android init` recovers when the installed bridge cannot be updated in place.
 
 ### Changed
 
@@ -15,6 +15,7 @@ iOS input now reports when reliable delivery requires the per-device daemon. The
 
 ### Fixed
 
+- `sim-use android init` now replaces an installed bridge that was built on another machine or is newer, such as when you switch between a Homebrew release and a local build. It used to stop at `INSTALL_FAILED_UPDATE_INCOMPATIBLE` until you ran `adb uninstall` yourself.
 - With `SIM_USE_NO_DAEMON=1`, iOS Simulator commands such as tap and key report when they need the daemon, such as when Device Hub is open or a tap targets an app on a non-main display. Rotation still works without the daemon. (#175, #194 - thanks @mvanhorn!)
 
 ## [0.16.1] - 2026-11-19

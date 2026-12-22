@@ -156,7 +156,12 @@ public final class AndroidDeviceController {
         guard FileManager.default.fileExists(atPath: apkPath) else {
             throw BridgeError.transport(underlying: "Bridge APK not found at \(apkPath). Build it first via `bridge/` Gradle, or pass --apk-path.", serial: nil)
         }
-        try installBridge(serial: serial, apkPath: apkPath, packageName: options.packageName)
+        // Only the bundled APK under the bridge's own package id may
+        // replace an installed bridge. A custom `--apk-path` or package
+        // can be anything, and removing a working bridge for an APK that
+        // then fails to install would leave the device worse off.
+        let replacesInstalled = options.apkPath == nil && options.packageName == BridgeClient.bridgePackageName
+        try installBridge(serial: serial, apkPath: apkPath, replacingInstalledBridge: replacesInstalled)
 
         // Steps 2+3: register the a11y service and enable a11y globally,
         // then poll until the settings stick. AccessibilityManagerService
@@ -195,30 +200,38 @@ public final class AndroidDeviceController {
         )
     }
 
-    /// `adb install -r` failure markers that only removing the installed
+    /// `adb install -r` failure codes that only removing the installed
     /// bridge can clear.
     static let replaceableInstallFailures = [
         "INSTALL_FAILED_UPDATE_INCOMPATIBLE",
         "INSTALL_FAILED_VERSION_DOWNGRADE",
     ]
 
-    /// Install the bridge APK, replacing an installed copy that
-    /// `install -r` refuses to update. The bridge is debug-signed, and
-    /// the debug keystore is per machine, so a release build and a local
-    /// `scripts/build-bridge.sh` build carry different signatures;
-    /// switching between them on one device otherwise dead-ends `init`
-    /// with a raw `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. The bridge keeps
-    /// no user data (the auth token is re-issued on every start), so
-    /// uninstalling it first is safe.
-    func installBridge(serial: String, apkPath: String, packageName: String) throws {
+    /// Whether adb's install output reports one of
+    /// `replaceableInstallFailures`. Matches adb's `Failure [CODE` form
+    /// so an APK path that happens to contain a code does not count.
+    static func isReplaceableInstallFailure(_ output: String) -> Bool {
+        replaceableInstallFailures.contains { output.contains("Failure [\($0)") }
+    }
+
+    /// Install the bridge APK. With `replacingInstalledBridge`, an
+    /// installed copy that `install -r` refuses to update is removed
+    /// first. The bridge is debug-signed, and the debug keystore is per
+    /// machine, so a release build and a local `scripts/build-bridge.sh`
+    /// build carry different signatures; switching between them on one
+    /// device otherwise dead-ends `init` with a raw
+    /// `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. The bridge keeps no user
+    /// data (the auth token is re-issued on every start), so removing
+    /// it is safe.
+    func installBridge(serial: String, apkPath: String, replacingInstalledBridge: Bool) throws {
         do {
             _ = try adb.install(serial: serial, apkPath: apkPath, reinstall: true, grantPermissions: true)
         } catch BridgeError.adbFailure(_, _, let stderr)
-            where Self.replaceableInstallFailures.contains(where: stderr.contains) {
+            where replacingInstalledBridge && Self.isReplaceableInstallFailure(stderr) {
             FileHandle.standardError.write(
                 Data("note: the installed bridge on \(serial) cannot be updated in place (different signature or newer version); reinstalling it.\n".utf8)
             )
-            _ = try adb.uninstall(serial: serial, packageName: packageName)
+            _ = try adb.uninstall(serial: serial, packageName: BridgeClient.bridgePackageName)
             _ = try adb.install(serial: serial, apkPath: apkPath, reinstall: true, grantPermissions: true)
         }
     }

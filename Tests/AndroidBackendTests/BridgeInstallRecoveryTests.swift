@@ -12,7 +12,7 @@ final class BridgeInstallRecoveryTests: XCTestCase {
         let fake = try FakeAdb(firstInstallFailure: "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.linecorp.simuse.devicebridge signatures do not match newer version; ignoring!]")
         let controller = AndroidDeviceController(adb: fake.adb)
 
-        try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", packageName: BridgeClient.bridgePackageName)
+        try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", replacingInstalledBridge: true)
 
         XCTAssertEqual(try fake.calls(), [
             "-s emulator-5554 install -r -g /tmp/bridge.apk",
@@ -25,7 +25,7 @@ final class BridgeInstallRecoveryTests: XCTestCase {
         let fake = try FakeAdb(firstInstallFailure: "Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected]")
         let controller = AndroidDeviceController(adb: fake.adb)
 
-        try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", packageName: BridgeClient.bridgePackageName)
+        try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", replacingInstalledBridge: true)
 
         XCTAssertEqual(try fake.calls().count, 3)
     }
@@ -35,7 +35,7 @@ final class BridgeInstallRecoveryTests: XCTestCase {
         let controller = AndroidDeviceController(adb: fake.adb)
 
         XCTAssertThrowsError(
-            try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", packageName: BridgeClient.bridgePackageName)
+            try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", replacingInstalledBridge: true)
         ) { error in
             guard case BridgeError.adbFailure(_, _, let stderr) = error else {
                 XCTFail("expected .adbFailure; got \(error)")
@@ -46,11 +46,46 @@ final class BridgeInstallRecoveryTests: XCTestCase {
         XCTAssertEqual(try fake.calls(), ["-s emulator-5554 install -r -g /tmp/bridge.apk"])
     }
 
+    func testCustomAPKOrPackageNeverUninstalls() throws {
+        let fake = try FakeAdb(firstInstallFailure: "Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected]")
+        let controller = AndroidDeviceController(adb: fake.adb)
+
+        XCTAssertThrowsError(
+            try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/other.apk", replacingInstalledBridge: false)
+        )
+        XCTAssertEqual(try fake.calls(), ["-s emulator-5554 install -r -g /tmp/other.apk"])
+    }
+
+    func testInitializeDoesNotReplaceForCustomAPKPathOrPackage() throws {
+        let apk = FileManager.default.temporaryDirectory.appendingPathComponent("custom-\(UUID().uuidString).apk")
+        try Data().write(to: apk)
+        defer { try? FileManager.default.removeItem(at: apk) }
+        let failure = "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]"
+
+        for options in [
+            AndroidDeviceController.InitOptions(apkPath: apk.path),
+            AndroidDeviceController.InitOptions(apkPath: apk.path, packageName: "com.example.other"),
+        ] {
+            let fake = try FakeAdb(firstInstallFailure: failure)
+            XCTAssertThrowsError(try AndroidDeviceController(adb: fake.adb).initialize(serial: "emulator-5554", options: options))
+            XCTAssertEqual(try fake.calls(), ["-s emulator-5554 install -r -g \(apk.path)"])
+        }
+    }
+
+    func testErrorCodeInAPKPathIsNotAFailureMarker() throws {
+        XCTAssertFalse(AndroidDeviceController.isReplaceableInstallFailure(
+            "adb: failed to install /tmp/INSTALL_FAILED_VERSION_DOWNGRADE/bridge.apk: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"
+        ))
+        XCTAssertTrue(AndroidDeviceController.isReplaceableInstallFailure(
+            "adb: failed to install /tmp/bridge.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package signatures do not match]"
+        ))
+    }
+
     func testCleanInstallDoesNotUninstall() throws {
         let fake = try FakeAdb(firstInstallFailure: nil)
         let controller = AndroidDeviceController(adb: fake.adb)
 
-        try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", packageName: BridgeClient.bridgePackageName)
+        try controller.installBridge(serial: "emulator-5554", apkPath: "/tmp/bridge.apk", replacingInstalledBridge: true)
 
         XCTAssertEqual(try fake.calls(), ["-s emulator-5554 install -r -g /tmp/bridge.apk"])
     }
