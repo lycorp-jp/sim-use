@@ -35,7 +35,7 @@ unified cross-platform schema.
 
 Requirements: a Swift 6 toolchain for Linux (<https://www.swift.org/install/linux/>)
 on `PATH`, plus JDK 17–21 and an Android SDK (`compileSdk=35`) to build the
-bridge APK — see `AGENTS.md`.
+bridge APK — see `bridge/README.md`.
 
 ```bash
 scripts/install-linux.sh                 # bridge APK + release build + install

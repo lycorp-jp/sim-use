@@ -95,7 +95,20 @@ intermediate MP4. `--gif-markers` adds START/END cards.
 
 - `screenrecord` is variable-frame-rate. It produces frames only while
   SurfaceFlinger composites, so run the Android emulator headless
-  (`-no-window`) for video work; the measurements are in `AGENTS.md`.
+  (`-no-window`) for video work. With a window, frames stop when the window is
+  hidden or on another Space, in each GPU mode. Measured over 5 s of sustained
+  interaction:
+
+  | GPU | Window | Frames |
+  | --- | --- | --- |
+  | `swiftshader_indirect` | visible | 2 |
+  | `host` | visible | 110 |
+  | `host` | on another Space | 1 |
+  | `swiftshader_indirect` | `-no-window` | 31 |
+
+  The video E2E suites cannot find this failure. They record a still screen,
+  which gives one frame in both cases (29,804 bytes headless, 29,724 bytes with
+  a window). Sustained motion from a test can disconnect the emulator from adb.
 - A still Android screen sends no picture at all, so ffplay opens only after
   the device moves. iOS is constant-frame-rate and opens at once.
 
@@ -112,4 +125,4 @@ intermediate MP4. `--gif-markers` adds START/END cards.
 
 ## Amendments
 
-(append `- Updated YYYY-MM-DD: ... — see [00N-topic.md](00N-topic.md)` lines here)
+- Updated 2026-12-23: moved the emulator window measurements here from `AGENTS.md`.

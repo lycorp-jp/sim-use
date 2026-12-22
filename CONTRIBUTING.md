@@ -66,8 +66,8 @@ artifacts — regenerate them locally with `scripts/build-bridge.sh` and
 `swift build` succeeds without them; the relevant commands print an actionable
 "build it first" error if the artifact is missing.
 
-See [`AGENTS.md`](AGENTS.md) for an architecture map and module-by-module
-orientation.
+See [`AGENTS.md`](AGENTS.md) for the design rules, the traps and the files that
+must change together. `Package.swift` describes the modules.
 
 ## Testing
 
@@ -80,7 +80,7 @@ make e2e-android   # Android E2E against an emulator/device
 ```
 
 For the full build-and-test harness (simulator setup, the SimUsePlayground app,
-test-plan execution), use `./test-runner.sh` (run with `--help` for options
+test-plan execution), use `./scripts/test-runner.sh` (run with `--help` for options
 such as build-only / test-only modes and verbose output). The Android
 counterpart is `./scripts/test-runner-android.sh`, driving the
 `Playgrounds/Android` fixture app.

@@ -1,167 +1,60 @@
-# Development Rules
+# Working on sim-use
 
-## Code quality
-- No `Any` types unless absolutely necessary; upgrade dependencies rather than downgrading code to work around type errors.
-- Follow Swift best practices and match the style of surrounding code.
-- When adding or removing commands/options, update the README and `skills/sim-use/SKILL.md`. If the Skill starts relying on behavior newer than its current compatibility floor, also bump `MINIMUM_SIM_USE_VERSION` in `skills/sim-use/scripts/preflight.py` and extend `PreflightScriptTests`.
+sim-use is a CLI that AI agents use to see and operate iOS Simulators, Android devices and emulators, and physical iPhones and iPads. The caller often has no other view of the screen. So sim-use must not report an action that did not happen, must not repeat an action that possibly happened, and must say in each error what the caller can do next.
 
-## Changelog
-`CHANGELOG.md` is a release guide for tool users, not an implementation log. Follow [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+This file has what the code does not show. The modules are in `Package.swift` and `make help` lists the build and test targets; `sim-use --help` lists the CLI commands. The reasons behind each design are in `docs/ai/`: before you change an area, find its entry in `docs/ai/README.md` and read it. `CONTRIBUTING.md` has the commit and file rules; each commit needs a DCO sign-off (`git commit -s`).
 
-- Add changes under `## [Unreleased]`. Released headings use `## [x.y.z] - YYYY-MM-DD`; do not edit released sections unless the user explicitly asks.
-- Start each populated version, including Unreleased, with a 1–3 sentence summary. Assume the reader reads only this summary: name the main benefits and any required migration.
-- Use only non-empty subsections in this order: `### Added` / `### Changed` / `### Fixed` / `### Removed`. Put the most important changes first within each subsection.
-- Write each bullet in plain English, usually 1–2 short sentences and at most about 50 words. State what users can do now or what problem is solved. Name commands or flags when useful, but explain their benefit or required action too.
-- Combine related changes instead of listing every commit. Keep implementation details, investigation history and benchmark logs out of the changelog; use `docs/ai/` for technical reasoning and the README for usage details.
-- Keep PR references and contributor thanks with the relevant change, including when merging or rewriting entries. Do not lose credit to save space. Describe each version as it shipped, without importing later behavior.
+## Design rules
 
-## Design records (`docs/ai/`)
-sim-use uses AI-docs-driven development. Before a substantial feature, a contract change (daemon or bridge wire, `--json` envelope, skill compatibility floor) or a non-trivial root-cause fix, create `docs/ai/NNN-<slug>/000-plan.md` (`000-investigation.md` for a root-cause hunt) with the `write-ai-docs` skill. Record each decision when you make it, and write `001-action.md` after the work lands. Before you change code that an entry covers, read the entry. Index and layout: `docs/ai/README.md`.
+- **Report an unknown outcome; do not retry it.** When a request possibly reached the device, return an error that tells the caller to look at the screen. Retry only when you know that the action did not run (`docs/ai/001`, `docs/ai/012`).
+- **Wait for a state, with a deadline.** Android and the simulators apply changes asynchronously, so a value that you read back can change a moment later. A fixed delay is too short on a slow machine and wastes time on a fast one (`docs/ai/012`, `docs/ai/015`).
+- **Keep iOS and Android symmetric where they do the same thing.** Shared options and common `--json` fields are the same at the top level, under `ios` and under `android`. Options for one platform, such as `android type --clear`, are intentional: keep them, and say in the help which platform they are for. Put shared options in one `OptionGroup`, because copies drift apart (`docs/ai/004`).
+- **Keep the platform boundaries.** `SimUseCore` and `AndroidBackend` also build on Linux. `SimUseVideo` serves both platforms, so it uses neither the FB* frameworks nor adb.
 
-## Build and test
+## Traps
 
-### First-time setup
+- **Success from the simulator is not proof.** The input path has no acknowledgment from the app, so a tap can exit with 0 and do nothing. Read the screen again to confirm an effect, in tests and when you try a change.
+- **Simulator input must go through the per-device daemon.** When Device Hub is open, input from a short-lived process can be lost, so sim-use refuses to send it. For stdin or a file, read it in the client and forward the content; do not bypass the daemon (`docs/ai/001`).
+- **The daemon can run old code.** Two builds of the same commit report the same version, so the daemon of the old build stays. Run `.build/debug/sim-use daemon stop --device <id>` before you try a new build. `--all` also stops the sessions of other work on the machine.
+- **Portrait hides coordinate errors.** On iOS, accessibility frames rotate with the app, but touch input and screenshots use the native portrait screen. Test each change to coordinates in landscape too (`docs/ai/002`).
+- **A skipped E2E suite looks green.** `swift test --filter TapTests` skips the suite, prints "passed" and exits with 0, because the E2E variables are not set. Use the runners below.
+- **Child process output can lose its end.** Use `StreamCollector`, which returns all that the child wrote before it exited.
+- **Some directories are generated.** Edit `skills/sim-use/`, not `Sources/SimUse/Resources/skills/`. Change idb with a patch in `patches/idb/`, because `scripts/build.sh` resets `idb_checkout/`.
 
-```bash
-brew install xcodegen    # idb generates its Xcode project with XcodeGen
-./scripts/build.sh dev   # clone idb, build XCFrameworks
-make build               # build sim-use
-```
+## What must change together
 
-The FB* XCFrameworks are static archives built without library evolution —
-`build_products/` is locked to the toolchain that produced it. Re-run
-`./scripts/build.sh dev` after switching Xcode versions.
+- **Command or option:** `README.md` and `skills/sim-use/`. If the skill then needs a newer CLI, also raise `MINIMUM_SIM_USE_VERSION` in `skills/sim-use/scripts/preflight.py` and extend `PreflightScriptTests`.
+- **Bridge APK (`bridge/`):** raise `versionCode` and `versionName` for each APK change. Raise `PROTOCOL_VERSION` and `BridgeClient.expectedProtocolVersion` together, and only when the change breaks the wire format.
+- **E2E suite:** add it to the list in `scripts/test-runner.sh` or `scripts/test-runner-android.sh`, and to the table in `scripts/e2e-changed.sh` with a case in `Tests/E2EChangedPlanTests.swift`. A new verb needs the same table entry. The runners do not find new suites, and nothing reports a missing one.
+- **Large feature, contract change or difficult root cause:** a record in `docs/ai/`, started before the code. The `write-ai-docs` skill has the procedure.
+- **Changelog:** leave `CHANGELOG.md` alone in a pull request. The release writes it from the merged pull requests, so describe the effect on users in the pull request body.
 
-### Daily workflow
+## Build
 
-```bash
-make build                                           # incremental build
-.build/debug/sim-use describe-ui --device $UDID      # test against a booted simulator
-```
+Use `make build` and `make test`. They first copy `skills/sim-use/` into the package; a plain `swift build` passes with an old or missing copy. Two inputs are not in git:
 
-### Running tests
+- `build_products/` (the idb frameworks): `./scripts/build.sh dev` makes it, in about 30 minutes. It works only with the Xcode version that built it. A second worktree can link to an existing copy; do not run `build.sh dev` or `build.sh clean` there, because they replace the link.
+- The bridge APK: `./scripts/build-bridge.sh` makes it. Without it the build passes, but `android init` fails. Run it again after each change in `bridge/`. `bridge/README.md` lists the necessary tools.
 
-```bash
-make test                        # unit tests (no simulator needed)
-swift test --filter TapTests     # run a single test suite
-```
+## Test
 
-`make test` runs `swift test --enable-code-coverage` — unit tests that exercise parsing, outline rendering, daemon protocol, and cross-platform dispatch without a live simulator.
-
-When [xcsift](https://github.com/ldomaradzki/xcsift) is installed (`brew install xcsift` — optional, never required), `make build` / `make test` condense swift output into a TOON summary plus a coverage report. `SIM_USE_XCSIFT=0 make test` forces plain swift output.
-
-### End-to-end tests (live device)
+A change is ready when `make test` passes and you saw the changed behavior on a simulator or an emulator. CI has no device, so only a local run can find a device problem.
 
 ```bash
-make e2e            # BOTH iOS + Android in sequence (needs a booted sim AND an emulator)
-make e2e-changed    # only the suites that cover the files this branch changed (ARGS=--print shows the plan)
-make e2e-ios        # iOS only — booted simulator + Playground fixture
-make e2e-android    # Android only — reachable device/emulator + Playground fixture
-make e2e-matrix     # iOS across Xcode 26/27 × Device Hub closed/open legs (~35 min default)
-make eval           # agent evals (real `claude -p` cost; prompts before running)
+make e2e-changed                                   # E2E suites for the files you changed; ARGS=--print shows them
+./scripts/test-runner.sh TapTests                  # one iOS suite, or Suite/test
+./scripts/test-runner-android.sh AndroidTapTests   # one Android suite
 ```
 
-**Run the Android emulator headless (`-no-window`) for video work.**
-`screenrecord` only produces frames while SurfaceFlinger is compositing, and
-with a windowed emulator that depends on the window being genuinely visible —
-frames stop when it is on another Space or occluded, which makes any
-automation of capture unreliable. Headless uses offscreen rendering and is
-stable. Measured over 5 s of sustained interaction:
+- The full suites (`make e2e`) take more than half an hour, so they are for a release.
+- The runners select a default device. If more than one is open, set `SIMULATOR_UDID` or `ANDROID_SERIAL` to the one that you started. Do only one E2E run at a time on a machine.
+- Some E2E tests fail only in a long run or on a busy machine. Before you connect a failure to your change, run the test alone, and run it on `main`.
+- For an intermittent bug, find a way to make it occur, then compare the number of failures before and after the fix. One pass proves nothing.
+- For Android video, start the emulator with `-no-window`. When its window is hidden, `screenrecord` gives almost no frames, and the E2E suites cannot find this (`docs/ai/005`).
 
-| GPU | window | frames |
-|---|---|---|
-| `swiftshader_indirect` | visible | 2 |
-| `host` | visible | 110 |
-| `host` | on another Space | 1 |
-| `swiftshader_indirect` | **`-no-window`** | **31** |
+These commands have effects outside the repository, so run them only when the user asked for that effect:
 
-Note the failure is the window, not the GPU mode: hardware rendering with an
-invisible window is as dead as software rendering.
-
-The video E2E suites pass either way, and legitimately so — they run against
-a still playground screen, and `screenrecord` is strictly variable-frame-rate,
-so a still screen yields exactly one opening frame whether or not capture is
-healthy (measured: 29,804 bytes / 1 frame headless vs 29,724 / 1 windowed,
-near byte-identical). No assertion can separate the two without driving
-sustained motion, and doing that from a test is itself enough to knock the
-emulator off adb mid-suite. So if Android video capture ever looks empty,
-check how the emulator was booted before suspecting the code.
-
-E2E suites compile always but skip unless `SIM_USE_E2E=1` (iOS) / `SIM_USE_E2E_ANDROID=1` (Android) is set — `make test` never touches a device, which is why CI needs no simulator. The runners set those vars for you.
-
-**While you work on a branch, run `make e2e-changed` instead of the full suites.** It maps the files that differ from `main` to the suites that cover them, using the table in `scripts/e2e-changed.sh`; a file the table does not know selects the full run, and a change to the bridge sources or `scripts/build-bridge.sh` rebuilds the bridge APK first. When you add a verb or a suite, add it to that table and to `Tests/E2EChangedPlanTests.swift`.
-
-**Budget the time: a full green `make e2e-ios` run is ~15 minutes.** The iOS suites drive real HID gestures and wait on simulator animations/keyboard settling, so per-suite waits dominate — this is expected, not a hang. `make e2e` (both platforms) is ~20+ min. When you only touched one platform, run just that platform's target. The runners keep going past a failed suite and print a full pass/fail map at the end, so read the summary rather than assuming the first red aborted the rest.
-
-`make e2e-matrix` validates the host-environment matrix: Xcode 26.x / 27.x × Device Hub closed at boot (`*-sim` legs — the Simulator.app workflow, legacy HID) or open at boot (`*-hub` legs — CoreDevice dtuhidd HID). One leg runs the full suite (default `x27-hub`; `ARGS="--full <leg>|all|none"`), the rest run the smoke tier (`scripts/test-runner.sh --smoke`: describe-ui, tap, type, scroll); legs whose Xcode is missing are skipped. The package builds once on the xcode-select toolchain — each leg only swaps the runtime Xcode via `SIM_USE_TEST_DEVELOPER_DIR` and boots a device matching its iOS generation, with dtuhidd/transport gates before and after the suites so a choreography failure cannot green-run the wrong combination. It quits Device Hub and shuts down every booted simulator, so never run it alongside other simulator work. Per-leg logs + evidence: `.build/e2e-matrix/<timestamp>/`.
-
-Agent-facing behaviour (the bundled skill) has its own natural-language eval layer — see `e2e/agent-evals/README.md` and `docs/ai/003-e2e-confidence-suite/`.
-
-### Verifying a change
-
-After any non-trivial change, at minimum:
-
-1. `make build` succeeds.
-2. `make test` passes.
-3. Spot-check the affected command on a live simulator (`describe-ui`, `tap @N`, `screenshot`).
-
-## Module layout
-
-Five SwiftPM targets; dependency graph flows in one direction.
-
-| Target | Path | Depends on |
-|---|---|---|
-| `SimUseCore` | `Sources/SimUseCore/` | Foundation + ArgumentParser |
-| `SimUseVideo` | `Sources/SimUseVideo/` | SimUseCore + AVFoundation/ImageIO |
-| `iOSSimBackend` | `Sources/iOSSimBackend/` | SimUseCore + SimUseVideo + FB* XCFrameworks + AVFoundation |
-| `AndroidBackend` | `Sources/AndroidBackend/` | SimUseCore + SimUseVideo + ArgumentParser |
-| `SimUse` (executable) | `Sources/SimUse/` | SimUseCore + SimUseVideo + iOSSimBackend + AndroidBackend + FB* |
-| `SimUseLinux` (executable, Linux only) | `Sources/SimUseLinux/` | SimUseCore + AndroidBackend |
-
-On Linux, `Package.swift` declares only `SimUseCore`, `AndroidBackend` (without its three video-capture files) and `SimUseLinux` — see `docs/ai/008-linux-android-build/linux-guide.md`. Linux-only shims live in `Sources/SimUseCore/LinuxCompat.swift`; `swift build` / `swift test` run there directly.
-
-`SimUseVideo` holds the platform-neutral host-side video plumbing (H.264 Annex B parsing, passthrough muxing, `AVAssetWriter` encoding, frame utilities) shared by the iOS and Android recording/streaming paths. It must stay FB*-free — anything that needs FBSimulatorControl belongs in `iOSSimBackend` (e.g. the `VideoFrameUtilities.captureScreenshotData` extension), anything adb-shaped in `AndroidBackend`.
-
-### Verb dispatch
-
-A verb (tap, swipe, type, ...) reaches three surfaces:
-
-1. **Top-level** — `Sources/SimUse/Commands/<Verb>.swift`. Resolves the target via `PlatformRouter`, then forwards to the iOS or Android backend.
-2. **`sim-use ios <verb>`** — `Sources/iOSSimBackend/Verbs/IOSSim<Verb>Command.swift`.
-3. **`sim-use android <verb>`** — `Sources/AndroidBackend/Verbs/Android<Verb>Command.swift`.
-
-Four verbs are iOS-only (`key`, `key-combo`, `key-sequence`, `batch`) — no top-level alias.
-
-### Adding a new verb
-
-- **Cross-platform**: write `IOSSim<Verb>Command` + `Android<Verb>Command`, plus a top-level forwarder in `Sources/SimUse/Commands/<Verb>.swift`. Register in `IOSSimCommand.swift`, `AndroidCommand.swift`, and `main.swift`.
-- **iOS-only**: write `IOSSim<Verb>Command`, register in `IOSSimCommand` only. Use `HIDKeyCommandHelp.androidUnsupportedMessage` to reject Android UDIDs (see `IOSSimKeyCommand`).
-- **Shared flags**: `@OptionGroup var udid: UDIDOptions` + `@OptionGroup var json: JSONOutputOptions`.
-
-### Daemon
-
-`SimUseExecutableCommand.run()` forwards UDID-scoped verbs to a per-UDID auto-spawned daemon (`Sources/SimUseCore/Daemon/`). Platform-agnostic — both iOS and Android verbs route through it. The `daemon` command itself lives in SimUseCore; each executable installs `Daemon.installPlatformHooks` (its root parser plus backend probes) at launch. A daemon is keyed by UDID alone, so each executable also installs `DaemonClient.connectionIdentityProvider`: the daemon reports the identity it started under in `_ping`, and the client's version gate restarts it when its own differs (Android: adb server + bridge host, via `BridgeConnection`). Each business request also carries the client's identity, and the daemon refuses a mismatch before it parses the request (`DaemonDispatch.connectionMismatchOutcome`), because a `_ping` that times out behind a busy daemon proves nothing. Key regression test: `Tests/DaemonCommandParserInjectionTests.swift`.
-
-## Android development
-
-The `bridge/` directory contains a Kotlin Android app (AccessibilityService + HTTP server) that the Swift CLI talks to over `adb forward`.
-
-### Required tooling
-
-| Tool | Version |
-|---|---|
-| Android SDK | `compileSdk=35`, `minSdk=30` |
-| JDK | **17 -- 21** (Gradle 8.7 rejects 22+) |
-| Gradle | 8.7 (wrapper in `bridge/gradlew`) |
-
-`scripts/build-bridge.sh` auto-detects JDK and SDK paths. Run `scripts/build-bridge.sh --check` to verify the environment.
-
-### Bridge wire spec
-
-- `BuildConfig.PROTOCOL_VERSION` (Kotlin) and `BridgeClient.expectedProtocolVersion` (Swift) must match — bump together on breaking wire changes only.
-- `versionCode` / `versionName` in `bridge/app/build.gradle.kts` — bump on any APK change.
-- Endpoints: `bridge/.../server/ActionRouter.kt`; handlers in `.../handler/`.
-
-### Bundling the APK
-
-The APK is gitignored (`Sources/AndroidBackend/Resources/*.apk`). Run `scripts/build-bridge.sh` before `make build` so the binary includes Android support.
+- `make e2e-matrix` quits Device Hub and shuts down all open simulators.
+- `scripts/dev-install.sh` replaces the `sim-use` on `PATH`.
+- `make eval` costs API money.
+- A command on a physical device operates a phone that a person uses.

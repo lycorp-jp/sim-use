@@ -23,7 +23,7 @@ Run these checks. Abort with a clear error if any fails.
    git clone git@github.com:lycorp-jp/homebrew-tap.git ../lycorp-jp-homebrew-tap
    ```
    If it exists, verify it's clean and pull latest.
-7. Android bridge toolchain: `scripts/build-bridge.sh --check` succeeds.
+7. Android bridge: `scripts/build-bridge.sh` succeeds. It builds the APK that Step 7.5 installs; without it, the E2E run can test an old APK.
 7.5. **E2E confidence suites are green** (see `docs/ai/003-e2e-confidence-suite/`):
    ```bash
    make e2e            # iOS + Android scripted E2E vs Playground, in sequence
@@ -51,11 +51,16 @@ Run these checks. Abort with a clear error if any fails.
    - `feat!:` / `BREAKING CHANGE` → major
    - `feat:` → minor
    - Only `fix:` / `chore:` / `docs:` → patch
-4. Curate the existing `[Unreleased]` draft against the commits, following the **Changelog** rules in `AGENTS.md`. Write a 1–3 sentence summary that stands on its own, then short user-impact bullets under non-empty `Added` / `Changed` / `Fixed` / `Removed` subsections. Lead with the important changes in each subsection, explain migration steps, and combine related work. Omit pure refactor/chore/test commits; do not copy commit descriptions or implementation detail into release notes.
+4. Write the release notes from the merged pull requests. Pull requests do not edit `CHANGELOG.md`, so read the body of each one for its effect on users, and merge in any entries that are already under `[Unreleased]`. `CHANGELOG.md` is a guide for tool users in the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format:
+   - Start with a 1–3 sentence summary that stands on its own: many readers read only this. Name the main benefits and any required migration.
+   - Then use the non-empty subsections in this order: `Added` / `Changed` / `Fixed` / `Removed`, with the most important changes first.
+   - Write each bullet in plain English, in 1–2 short sentences and at most about 50 words. Say what users can do now or what problem is solved.
+   - Combine related work. Omit pure refactor/chore/test commits, implementation detail, investigation history and benchmarks.
+   - Describe each version as it shipped. Do not edit released sections unless the user asks.
 5. **Backlink every entry to its pull request(s) and thank external contributors.** This is part of how the project builds its contributor community — never skip it.
    - Append the PR reference(s) at the end of each entry: ` (#NN)`. When the work arrived through an original PR plus an internal hardening/follow-up PR, reference both: ` (#NN, #MM)`.
    - When any referenced PR was authored by an external contributor (not the maintainer), turn the reference into thanks: ` (#NN — thanks @user!)`. Entries whose PRs involve only the maintainer keep the bare number.
-   - Mapping technique: `git blame` the `[Unreleased]` lines, then `git log --merges --ancestry-path <sha>..main` — the earliest merge is the introducing PR. Watch for externally-authored PRs that GitHub marked merged because their commits landed via an internal branch (no own merge commit); credit the original PR alongside the one that carried it.
+   - Mapping technique: `git log --merges <last-tag>..HEAD` lists the pull requests. For an entry that is already under `[Unreleased]`, `git blame` the line, then `git log --merges --ancestry-path <sha>..main` — the earliest merge is the introducing PR. Watch for externally-authored PRs that GitHub marked merged because their commits landed via an internal branch (no own merge commit); credit the original PR alongside the one that carried it.
    - Cross-check the reverse direction: every merged PR with user-facing impact must be represented, but related PRs can share one bullet. Preserve existing PR references and thanks when consolidating entries; a contributor's fix must not lose its credit.
 6. Also prepare the `bridge/app/build.gradle.kts` version bump: `versionName` → new version, `versionCode` += 1.
 
@@ -117,7 +122,7 @@ For packaging changes, verify the archive with `scripts/verify-brew-install.sh -
 The notarized formula must omit `post_install` ad-hoc signing. When regenerating only a formula for an already published archive, pass `--notarized` to `scripts/generate-homebrew-formula.sh` and keep the published URL and SHA256 unchanged. Do not rebuild, retag, or overwrite published assets for a formula-only correction.
 
 If the script fails midway:
-- Bridge build failed → `scripts/build-bridge.sh --check`, see AGENTS.md Android pitfalls
+- Bridge build failed → `scripts/build-bridge.sh --check`, see `bridge/README.md`
 - Notarization rejected → check `dist/notary-vX.Y.Z.log`
 - GitHub release create failed → re-run (script falls back to `gh release upload --clobber`)
 - Smoke test failed → surface exact error, don't paper over
