@@ -281,7 +281,7 @@ class AndroidTests(unittest.TestCase):
 
 
 class FirstReadTests(unittest.TestCase):
-    def measure(self, names, received="a", changed=True):
+    def measure(self, names, received="a", changed=True, old="A", invalid=None):
         calls = []
 
         class Device:
@@ -305,9 +305,15 @@ class FirstReadTests(unittest.TestCase):
         class Tool(Adapter):
             def read(self):
                 calls.append("read")
-                if "tap" in calls and names is None:
+                if "tap" not in calls:
+                    return [ReadElement(old, icon().frame, id="shared")]
+                if invalid is not None:
+                    adapter = run.SimUse("", {})
+                    with unittest.mock.patch.object(adapter, "_run", return_value=unittest.mock.Mock(returncode=0, stdout=invalid)):
+                        return adapter.read()
+                if names is None:
                     raise RuntimeError("read failed")
-                return [ReadElement(n, icon().frame) for n in (names if "tap" in calls else ["A"])]
+                return [ReadElement(n, icon(x=x).frame, id="shared") for n, x in zip(names, [10, 10, 100])]
 
             def tap(self, element):
                 calls.append("tap")
@@ -320,7 +326,9 @@ class FirstReadTests(unittest.TestCase):
         self.assertNotIn("tap_arrival", result["summary"]["ms"])
         element = result["elements"][0]
         self.assertEqual(element["tap"]["message"], "Sent")
-        if names is None:
+        if invalid is not None:
+            self.assertIn("sim-use ui", element["tap"]["read_error"])
+        elif names is None:
             self.assertEqual(element["tap"]["read_error"], "read failed")
         else:
             self.assertEqual([e["name"] for e in element["tap"]["first_read"]], names)
@@ -331,6 +339,24 @@ class FirstReadTests(unittest.TestCase):
         self.assertEqual(self.measure(["A"]), ["stale-read"])
         self.assertEqual(self.measure(["A", "B"]), ["stale-read"])
         self.assertEqual(self.measure([]), ["missing-after-tap"])
+
+    def test_only_the_old_answer_at_its_old_location_is_stale(self):
+        self.assertEqual(self.measure(["B", ""], old=""), ["misnamed"])
+        self.assertEqual(self.measure(["B", "A"], old=""), ["misnamed", "stale-read"])
+        self.assertEqual(self.measure(["B", "", "A"]), [])
+
+    def test_malformed_first_read_retains_the_receipt(self):
+        for invalid in ("", "{}", '{"data":{"entries":[{}]}}', '{"data":{"entries":null}}',
+                        '{"data":{"entries":{}}}'):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.measure(None, invalid=invalid), ["read-failed"])
+
+    def test_an_intermittent_stale_read_is_not_fixed_in_one_run(self):
+        known = next(s for s in run.load_scenes() if s["id"] == "android-transition")["known"]["open"]
+        self.assertEqual(triage([], known), ([], [], []))
+        self.assertEqual(triage(["stale-read"], known), ([], ["stale-read"], []))
+        for failure in ("read-failed", "wrong-target"):
+            self.assertEqual(triage([failure], known), ([failure], [], []))
 
     def test_read_error_does_not_lose_the_tap_result(self):
         self.assertEqual(self.measure(None), ["read-failed"])

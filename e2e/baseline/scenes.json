@@ -68,7 +68,7 @@
     "screen": "baseline-transition",
     "read_after_tap": "open",
     "known": {
-      "open": {"problems": ["stale-read"], "why": "intermittent: ui can still show the old button immediately after tap"}
+      "open": {"problems": ["stale-read"], "sometimes": true, "why": "intermittent: ui can still show the old button immediately after tap"}
     }
   },
   {

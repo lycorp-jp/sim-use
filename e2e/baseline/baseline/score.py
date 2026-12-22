@@ -124,10 +124,12 @@ def applicable(known: dict | None, element: dict) -> dict | None:
 
 def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], list[str]]:
     """Splits the problems of an element into (new, known, no longer there).
-    An entry in scenes.json covers only the codes that it names."""
+    An entry in scenes.json covers only the codes that it names. The codes of
+    a `sometimes` entry can be absent without being fixed."""
     expected = known["problems"] if known else []
+    sometimes = known is not None and known.get("sometimes", False)
     return ([c for c in codes if c not in expected], [c for c in codes if c in expected],
-            [c for c in expected if c not in codes])
+            [c for c in expected if c not in codes and not sometimes])
 
 
 def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:
