@@ -304,8 +304,9 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
         return BatchStepKind(rawValue: first)
     }
 
-    /// The step kinds that enter text.
-    static let textStepKinds: Set<BatchStepKind> = [.type, .paste, .keySequence]
+    /// The step kinds that can enter text: a key types a character and
+    /// a combination can paste.
+    static let textStepKinds: Set<BatchStepKind> = [.type, .paste, .key, .keySequence, .keyCombo]
 
     static func containsTextStep(_ stepLines: [String]) -> Bool {
         stepLines.contains { stepKind(of: $0).map(textStepKinds.contains) ?? false }

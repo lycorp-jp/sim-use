@@ -86,14 +86,17 @@ New numbers are given only when all of this holds: the screen settled, the
 lines were not cut at the limit, the text was not withheld, the same app is
 in front as at the last read, and the alias cache was written. Only the last, stable read writes the cache and the
 snapshot id; the reads in between do not touch it. In every other case the
-text asks for a new `ui` before a number is used.
+changed lines carry no new number, the renumbering is left out, and the text
+asks for a new `ui` before a number is used. A removed element keeps its old
+number in the line, because it is the only name the agent has for it.
 
 ### Text input
 
 After `type` and `paste` the command reports only the outcome and the counts.
 The changed lines are withheld, in the text output, in `--json` and in logs,
 so that the typed text or its echo in a field does not come back (013). A
-`batch` with a `type`, `paste` or `key-sequence` step is treated the same way.
+`batch` with a `type`, `paste`, `key`, `key-sequence` or `key-combo` step is
+treated the same way: a key types a character and a combination can paste.
 
 ### Limits
 

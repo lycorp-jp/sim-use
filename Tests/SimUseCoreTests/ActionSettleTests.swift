@@ -13,6 +13,8 @@ private final class Stage: @unchecked Sendable {
     var time: TimeInterval = 0
     var reads = 0
     var failReads = false
+    /// Reads fail from this time on.
+    var failFrom: TimeInterval?
     let screen: (TimeInterval) -> [Outline.Entry]
 
     init(screen: @escaping (TimeInterval) -> [Outline.Entry]) { self.screen = screen }
@@ -25,7 +27,7 @@ private final class Stage: @unchecked Sendable {
             sleep: { self.time += $0 },
             fetch: {
                 self.reads += 1
-                if self.failReads { throw ReadFailed() }
+                if self.failReads || self.failFrom.map({ self.time >= $0 }) == true { throw ReadFailed() }
                 let entries = self.screen(self.time)
                 self.time += 0.1
                 return WaitSnapshot(appLabel: "Fixture", entries: entries)
@@ -169,6 +171,69 @@ struct ActionSettleTests {
         #expect(result.settled == nil)
     }
 
+    // MARK: - The second look after a quiet screen
+
+    @Test("a read that fails after a first quiet screen is unknown, not no change")
+    func secondLookFails() async {
+        let screen = [entry("Save", at: 1)]
+        let stage = Stage { _ in screen }
+        stage.failFrom = 0.9
+        let result = await stage.observe(baseline: screen, settings: quick)
+        #expect(result.observation.outcome == .unknown)
+        #expect(result.settled == nil)
+        #expect(result.observation.reads == stage.reads)
+    }
+
+    @Test("a screen that first moves when the time is over is not settled")
+    func movesAtTheDeadline() async {
+        let before = [entry("Submit", at: 1)]
+        let stage = Stage { $0 < 0.9 ? before : [entry("Done", at: 1)] }
+        // The idle time ends where the limit does.
+        let result = await stage.observe(baseline: before, settings: ActionSettle.Settings(quiet: 0.3, timeout: 1, idle: 1))
+        #expect(result.observation.outcome == .notSettled)
+        #expect(!result.observation.aliasesUsable)
+        #expect(result.settled == nil)
+    }
+
+    @Test("every read is counted, over both rounds of watching")
+    func readsAreCounted() async {
+        let before = [entry("Submit", at: 1)]
+        let late = Stage { $0 < 0.8 ? before : before + [entry("Thanks", role: "StaticText", at: 2, y: 100)] }
+        let settledLate = await late.observe(baseline: before, settings: quick)
+        #expect(settledLate.observation.outcome == .changed)
+        #expect(settledLate.observation.reads == late.reads)
+
+        let moving = Stage { [entry("Tick \(Int($0 * 10))", at: 1)] }
+        let never = await moving.observe(baseline: [entry("Tick", at: 1)], settings: quick)
+        #expect(never.observation.reads == moving.reads)
+
+        let quiet = Stage { _ in before }
+        let same = await quiet.observe(baseline: before, settings: quick)
+        #expect(same.observation.reads == quiet.reads)
+    }
+
+    // MARK: - Numbers that are not offered
+
+    @Test("without usable numbers no new @N is printed, in the text and in JSON")
+    func noNumbersWithoutATable() async throws {
+        let moving = Stage { [entry("Tick \(Int($0 * 10))", at: 1), entry("New", at: 2, y: 100)] }
+        let result = await moving.observe(baseline: [entry("Tick", at: 1), entry("Old", at: 2, y: 200)], settings: quick)
+        #expect(result.observation.outcome == .notSettled)
+        let json = String(decoding: try JSONEncoder().encode(result.observation), as: UTF8.self)
+        for text in [result.observation.text, json] {
+            #expect(!text.contains("~ @") && !text.contains("+ @"), "\(text)")
+        }
+        // The old number of a removed element is the only name for it.
+        #expect(result.observation.lines.contains { $0.hasPrefix("- was @2") })
+        #expect(result.observation.renumbered.isEmpty)
+
+        // Cut at the limit: the numbers are not offered either.
+        let many = Stage { _ in (1...5).map { entry("Row \($0)", at: $0, y: $0 * 50) } }
+        let cut = await many.observe(baseline: [], settings: ActionSettle.Settings(quiet: 0.3, lineLimit: 2))
+        #expect(!cut.observation.aliasesUsable)
+        #expect(!cut.observation.lines.contains { $0.contains("+ @") })
+    }
+
     // MARK: - The baseline and the alias table
 
     private func temporaryHome() throws -> URL {
@@ -223,6 +288,8 @@ struct ActionSettleTests {
 
         #expect(observation.appChange == "app.one -> app.two")
         #expect(!observation.aliasesUsable)
+        #expect(observation.lines == ["~ Button  \"Other\"  \"Open\" -> \"Other\""])
+        #expect(observation.renumbered.isEmpty)
         #expect(observation.snapshotId == nil)
         #expect(try OutlineCache.read(udid: "u", home: home).snapshotId == old.snapshotId)
     }

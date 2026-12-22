@@ -30,9 +30,10 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     public let changed: Int
     /// Change lines, as `ui` would print the elements. Empty when the
     /// text is withheld.
-    public let lines: [String]
-    /// Runs of `@N` that now name another element, as text.
-    public let renumbered: [String]
+    public var lines: [String]
+    /// Runs of `@N` that now name another element, as text. Empty when
+    /// the new numbers are not offered.
+    public var renumbered: [String]
     /// True when the action entered text: the lines are withheld so that
     /// the typed text, or its echo on the screen, does not come back in
     /// the output.
@@ -161,6 +162,16 @@ public enum ActionSettle {
     public struct Result: Sendable {
         public var observation: ActionObservation
         public let settled: WaitSnapshot?
+        /// The change lines without the new `@N`, for when the numbers
+        /// turn out not to be usable after all.
+        var plainLines: [String] = []
+
+        /// Takes the new numbers back: no alias table stands behind them.
+        mutating func withdrawNumbers() {
+            observation.aliasesUsable = false
+            observation.lines = plainLines
+            observation.renumbered = []
+        }
     }
 
     /// Never throws: the action has been sent, so a failure here is a
@@ -179,53 +190,50 @@ public enum ActionSettle {
             selector: nil, absent: false, stable: true,
             quiet: settings.quiet, timeout: settings.timeout, pollInterval: settings.pollInterval
         )
-        var outcome: WaitEngine.Outcome
-        var extraReads = 0
+        // Every read is counted here, over both rounds of watching.
+        var reads = 0
+        func read() async throws -> WaitSnapshot {
+            reads += 1
+            return try await fetch()
+        }
+        var settled: Bool
+        var last: WaitSnapshot
         do {
-            outcome = try await WaitEngine.observe(request, now: now, sleep: sleep, fetch: fetch)
+            (settled, last) = Self.state(try await WaitEngine.observe(request, now: now, sleep: sleep, fetch: read))
             // Nothing moved during the quiet time and the screen is the
             // one of the last read: the answer may not have started yet.
             // Look once more when the idle time is over, and follow the
             // screen from there if it moved.
-            if case .met(let result, let first) = outcome, (result.changes ?? 0) == 0,
-               baseline.map({ OutlineDiff.between(old: $0, new: first.entries.map(OutlineDiff.Item.init)).isEmpty }) ?? true {
-                let remaining = settings.idle - (now() - start)
-                if remaining > 0, (try? await sleep(remaining)) != nil, let later = try? await fetch() {
-                    extraReads = 1
-                    let left = settings.timeout - (now() - start)
-                    if later.signature == first.signature || left <= 0 {
-                        outcome = .met(result, last: later)
-                    } else {
-                        let follow = WaitRequest(
-                            selector: nil, absent: false, stable: true,
-                            quiet: settings.quiet, timeout: left, pollInterval: settings.pollInterval
-                        )
-                        outcome = try await WaitEngine.observe(follow, now: now, sleep: sleep, fetch: fetch)
-                    }
+            let first = last
+            let unchanged = baseline.map { OutlineDiff.between(old: $0, new: first.entries.map(OutlineDiff.Item.init)).isEmpty } ?? true
+            let remaining = settings.idle - (now() - start)
+            if settled, unchanged, remaining > 0 {
+                try await sleep(remaining)
+                let later = try await read()
+                let left = settings.timeout - (now() - start)
+                if later.signature == first.signature {
+                    last = later
+                } else if left <= 0 {
+                    // It moved, and there is no time left to see it rest.
+                    (settled, last) = (false, later)
+                } else {
+                    let follow = WaitRequest(
+                        selector: nil, absent: false, stable: true,
+                        quiet: settings.quiet, timeout: left, pollInterval: settings.pollInterval
+                    )
+                    (settled, last) = Self.state(try await WaitEngine.observe(follow, now: now, sleep: sleep, fetch: read))
                 }
             }
         } catch {
+            // Also a read that fails after a first quiet screen: what the
+            // screen shows now is not known.
             return Result(
                 observation: ActionObservation(
-                    outcome: .unknown, seconds: now() - start, reads: 0,
+                    outcome: .unknown, seconds: now() - start, reads: reads,
                     readError: (error as? LocalizedError)?.errorDescription ?? "\(error)"
                 ),
                 settled: nil
             )
-        }
-
-        let settled: Bool
-        let last: WaitSnapshot
-        let reads: Int
-        switch outcome {
-        case .met(let result, let snapshot):
-            settled = true
-            last = snapshot
-            reads = result.reads + extraReads
-        case .notMet(let error, let snapshot):
-            settled = false
-            last = snapshot
-            if case .notStable(_, _, let count, _, _, _) = error { reads = count + extraReads } else { reads = extraReads }
         }
         let seconds = now() - start
 
@@ -245,6 +253,7 @@ public enum ActionSettle {
         let hasChanges = !diff.isEmpty || !diff.renumbered.isEmpty
         let cut = diff.changes.count > settings.lineLimit
         let usable = settled && !settings.withholdText && !cut
+        let plainLines = settings.withholdText ? [] : diff.lines(limit: settings.lineLimit, newNumbers: false)
         let observation = ActionObservation(
             outcome: settled ? (hasChanges ? .changed : .noChange) : .notSettled,
             seconds: seconds,
@@ -252,13 +261,20 @@ public enum ActionSettle {
             added: diff.addedCount,
             removed: diff.removedCount,
             changed: diff.changedCount,
-            lines: settings.withholdText ? [] : diff.lines(limit: settings.lineLimit),
-            renumbered: settings.withholdText ? [] : diff.renumberingLines,
+            lines: settings.withholdText ? [] : (usable ? diff.lines(limit: settings.lineLimit) : plainLines),
+            renumbered: usable ? diff.renumberingLines : [],
             textWithheld: settings.withholdText,
             aliasesUsable: usable,
             elementCount: last.entries.count
         )
-        return Result(observation: observation, settled: usable ? last : nil)
+        return Result(observation: observation, settled: usable ? last : nil, plainLines: plainLines)
+    }
+
+    private static func state(_ outcome: WaitEngine.Outcome) -> (settled: Bool, last: WaitSnapshot) {
+        switch outcome {
+        case .met(_, let snapshot): return (true, snapshot)
+        case .notMet(_, let snapshot): return (false, snapshot)
+        }
     }
 }
 
@@ -292,25 +308,25 @@ extension ActionSettle {
         udid: String,
         home: URL = OutlineCache.homeDirectory
     ) -> ActionObservation {
-        var observation = result.observation
-        observation.baselineSnapshotId = baseline.snapshotId
+        var result = result
+        result.observation.baselineSnapshotId = baseline.snapshotId
 
         if let old = baseline.appPackage, let new = payload?.appPackage, !old.isEmpty, !new.isEmpty, old != new {
-            observation.appChange = "\(old) -> \(new)"
-            observation.aliasesUsable = false
-            return observation
+            result.observation.appChange = "\(old) -> \(new)"
+            result.withdrawNumbers()
+            return result.observation
         }
-        guard result.settled != nil, let payload else { return observation }
+        guard result.settled != nil, let payload else { return result.observation }
         do {
             try OutlineCache.writePayload(payload, udid: udid, home: home)
-            observation.snapshotId = payload.snapshotId
+            result.observation.snapshotId = payload.snapshotId
         } catch {
-            // The printed numbers have no table behind them: take them
-            // back, and drop the old table so that it is not used with
-            // the numbers of this screen.
+            // The numbers have no table behind them: take them back, and
+            // drop the old table so that it is not used with the numbers
+            // of this screen.
             OutlineCache.invalidate(udid: udid, home: home)
-            observation.aliasesUsable = false
+            result.withdrawNumbers()
         }
-        return observation
+        return result.observation
     }
 }

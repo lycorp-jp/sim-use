@@ -244,15 +244,20 @@ public struct OutlineDiff: Equatable, Sendable {
 
     /// The change lines, at most `limit` of them. When there are more, the
     /// last line says how many were left out.
-    public func lines(limit: Int = 30) -> [String] {
-        var lines = changes.prefix(limit).map(Self.line)
+    /// Without `newNumbers` the lines of new and changed elements carry
+    /// no `@N`: the caller has no alias table behind them.
+    public func lines(limit: Int = 30, newNumbers: Bool = true) -> [String] {
+        var lines = changes.prefix(limit).map { Self.line($0, newNumbers: newNumbers) }
         if changes.count > limit {
             lines.append("… \(changes.count - limit) more changes not shown; run `sim-use ui` for the whole screen")
         }
         return lines
     }
 
-    private static func line(_ change: Change) -> String {
+    private static func line(_ change: Change, newNumbers: Bool) -> String {
+        func describe(_ item: Item) -> String {
+            newNumbers ? Self.describe(item) : "\(item.role)  \(quoted(item.label))"
+        }
         switch change {
         case .added(let item):
             return "+ \(describe(item))  \(frame(item.frame))\(suffix(item))"
