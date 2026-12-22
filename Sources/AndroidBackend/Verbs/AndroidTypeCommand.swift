@@ -92,6 +92,42 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
         controller: AndroidDeviceController = AndroidDeviceController()
     ) throws {
         let client = controller.bridge(serial: udid)
-        try client.inputText(text, clear: clear)
+        try waitingForFocusedInput {
+            try client.inputText(text, clear: clear)
+        }
+    }
+
+    /// How long `type` keeps retrying while no field has input focus.
+    static let focusWaitTimeout: TimeInterval = 5
+
+    /// Run `attempt`, retrying while the bridge answers
+    /// `no_focused_input`. A tap that opens a screen or reveals a field
+    /// returns before the field has taken input focus, so a `type` sent
+    /// right after it used to fail outright on a slow emulator or a busy
+    /// host. The bridge rejects the request before touching the field, so
+    /// repeating it cannot type twice. Once the budget is spent the
+    /// error says what to do instead of the bare bridge code.
+    static func waitingForFocusedInput(
+        timeout: TimeInterval = focusWaitTimeout,
+        pollInterval: TimeInterval = 0.2,
+        now: () -> Date = Date.init,
+        sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        _ attempt: () throws -> Void
+    ) throws {
+        let deadline = now().addingTimeInterval(timeout)
+        while true {
+            do {
+                return try attempt()
+            } catch BridgeError.applicationError(_, "no_focused_input", _) {
+                guard now() < deadline else {
+                    throw BridgeError.applicationError(
+                        status: "error",
+                        code: "no_focused_input",
+                        message: "No text field has input focus. Tap the field first (`sim-use tap`), then run `sim-use type` again."
+                    )
+                }
+                sleep(pollInterval)
+            }
+        }
     }
 }
