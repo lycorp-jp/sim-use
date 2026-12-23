@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: Apache-2.0
+@testable import iOSSimBackend
+import Foundation
+import SimUseCore
+import Testing
+
+/// A screen of controls. A control reports `frame`, but a hit-test finds it at `area`.
+@MainActor
+private final class FakeScreen {
+    struct Control {
+        let pid: Int
+        let label: String
+        let area: CGRect
+        let frame: CGRect
+        var role = "AXButton"
+    }
+
+    static let display = CGRect(x: 0, y: 0, width: 402, height: 874)
+    static let appPid = 1
+    static let sheetPid = 2
+
+    var controls: [Control] = [
+        Control(pid: appPid, label: "dismiss popup", area: display, frame: display, role: "AXGroup")
+    ]
+    private(set) var probes = 0
+
+    /// A share sheet whose controls report frames in the space of the sheet.
+    func addSheet(at area: CGRect, size: CGSize? = nil, origin: CGPoint? = nil) {
+        let origin = origin ?? area.origin
+        let own = CGRect(origin: .zero, size: size ?? area.size)
+        controls.append(Control(pid: Self.sheetPid, label: "", area: area, frame: own, role: "AXGroup"))
+        for (label, frame) in [("Reminders", CGRect(x: 20, y: 108, width: 82, height: 120)), ("Copy", CGRect(x: 20, y: 230, width: 82, height: 134))] {
+            controls.append(Control(pid: Self.sheetPid, label: label, area: frame.offsetBy(dx: origin.x, dy: origin.y), frame: frame))
+        }
+    }
+
+    func hit(_ point: CGPoint) -> [String: Any]? {
+        probes += 1
+        return controls.last { $0.area.contains(point) }.map(Self.node)
+    }
+
+    static func node(_ control: Control) -> [String: Any] {
+        let f = control.frame
+        return [
+            "role": control.role, "AXLabel": control.label, "pid": control.pid,
+            "AXFrame": NSStringFromRect(f),
+            "frame": ["x": f.minX, "y": f.minY, "width": f.width, "height": f.height] as [String: Any],
+        ]
+    }
+
+    var tree: AnyObject {
+        var app = Self.node(Control(pid: Self.appPid, label: "App", area: Self.display, frame: Self.display, role: "AXApplication"))
+        var group = Self.node(controls[0])
+        group["children"] = [[String: Any]]()
+        app["children"] = [group]
+        return [app] as NSArray
+    }
+
+    private(set) var advisory: CommandAdvisory?
+    private(set) var unplaced: Set<String> = []
+
+    func recover() async throws -> [String: CGRect] {
+        let result = try await RemoteFrameCorrector.recover(in: tree, display: Self.display, probe: { self.hit($0) }) { info, probe in
+            try await CollapsedChildrenRecovery.recover(in: info, probe: probe, logger: SimUseLogger())
+        }
+        advisory = result.advisory
+        var frames: [String: CGRect] = [:]
+        var stack = try #require(result.tree as? [[String: Any]])
+        while let node = stack.popLast() {
+            stack += node["children"] as? [[String: Any]] ?? []
+            guard let pid = node["pid"] as? Int, pid != Self.appPid else { continue }
+            let label = node["AXLabel"] as? String ?? ""
+            if node["frame"] == nil { unplaced.insert(label) }
+            if let rect = CollapsedChildrenRecovery.rect(of: node) {
+                #expect(NSRectFromString(node["AXFrame"] as? String ?? "") == rect)
+                #expect(frames.updateValue(rect, forKey: label) == nil, "\(label) is in the tree two times")
+            }
+        }
+        return frames
+    }
+}
+
+@Suite("Remote frame correction")
+@MainActor
+struct RemoteFrameCorrectorTests {
+    @Test("Controls of a remote sheet get their place on the screen")
+    func bottomSheet() async throws {
+        let screen = FakeScreen()
+        screen.addSheet(at: CGRect(x: 9, y: 501, width: 384, height: 364))
+        let frames = try await screen.recover()
+        #expect(frames["Reminders"] == CGRect(x: 29, y: 609, width: 82, height: 120))
+        #expect(frames["Copy"] == CGRect(x: 29, y: 731, width: 82, height: 134))
+        #expect(frames[""] == CGRect(x: 9, y: 501, width: 384, height: 364))
+    }
+
+    @Test("A popover arrow does not move the controls", arguments: [true, false])
+    func popoverArrow(arrowOnTop: Bool) async throws {
+        // The remote scene is 13 pt taller than the body, and only the arrow
+        // of the popover fills that band.
+        let screen = FakeScreen()
+        let body = CGRect(x: 19, y: arrowOnTop ? 214 : 201, width: 375, height: 363)
+        let scene = CGSize(width: 375, height: 376)
+        screen.controls.append(.init(
+            pid: FakeScreen.sheetPid, label: "", area: CGRect(x: 147, y: arrowOnTop ? 201 : 564, width: 26, height: 13),
+            frame: CGRect(origin: .zero, size: scene), role: "AXGroup"))
+        screen.addSheet(at: body, size: scene, origin: CGPoint(x: 19, y: 201))
+        let frames = try await screen.recover()
+        #expect(frames["Copy"] == CGRect(x: 39, y: 431, width: 82, height: 134))
+    }
+
+    @Test("A sheet that continues below the screen uses its top edge")
+    func clippedSheet() async throws {
+        let screen = FakeScreen()
+        screen.addSheet(at: CGRect(x: 9, y: 460, width: 384, height: 500))
+        let frames = try await screen.recover()
+        #expect(frames["Copy"] == CGRect(x: 29, y: 690, width: 82, height: 134))
+    }
+
+    /// The probes that the recovery needs when no frame is corrected.
+    private func plainProbes(_ screen: FakeScreen) async throws -> Int {
+        let plain = FakeScreen()
+        plain.controls = screen.controls
+        _ = try await CollapsedChildrenRecovery.recover(in: plain.tree, probe: { plain.hit($0) }, logger: SimUseLogger())
+        return plain.probes
+    }
+
+    @Test("A remote picker with correct frames stays, with no more probes")
+    func correctRemoteFrames() async throws {
+        let screen = FakeScreen()
+        var expected: [String: CGRect] = [:]
+        for (label, frame) in [("Cancel", CGRect(x: 16, y: 20, width: 100, height: 44)), ("Search", CGRect(x: 20, y: 100, width: 362, height: 44)),
+                               ("Recents", CGRect(x: 30, y: 780, width: 110, height: 60))] {
+            screen.controls.append(.init(pid: 3, label: label, area: frame, frame: frame))
+            expected[label] = frame
+        }
+        let found = try await screen.recover()
+        #expect(found == expected)
+        #expect(try await screen.probes == plainProbes(screen))
+        #expect(screen.advisory == nil)
+    }
+
+    @Test("A frame that is only smaller than the touch area stays, for two more probes")
+    func largeTouchArea() async throws {
+        let screen = FakeScreen()
+        let frame = CGRect(x: 150, y: 700, width: 100, height: 20)
+        screen.controls.append(.init(pid: 3, label: "banner", area: CGRect(x: 100, y: 600, width: 200, height: 200), frame: frame))
+        #expect(try await screen.recover() == ["banner": frame])
+        #expect(try await screen.probes == plainProbes(screen) + 2)
+    }
+
+    @Test("Controls lose their frames when the place of the sheet is unknown")
+    func unknownPlace() async throws {
+        // The app covers both sides of the sheet, so its edges do not show.
+        let screen = FakeScreen()
+        screen.addSheet(at: CGRect(x: 9, y: 501, width: 384, height: 364))
+        for x in [0.0, 377.0] {
+            let bar = CGRect(x: x, y: 480, width: 25, height: 394)
+            screen.controls.append(.init(pid: FakeScreen.appPid, label: "bar", area: bar, frame: bar))
+        }
+        #expect(try await screen.recover().isEmpty)
+        #expect(screen.unplaced.contains("Copy"))
+        #expect(screen.advisory?.kind == .remoteFramesUnknown)
+    }
+
+    @Test("A point query gets the place on the screen")
+    func pointQuery() async throws {
+        let screen = FakeScreen()
+        screen.addSheet(at: CGRect(x: 9, y: 501, width: 384, height: 364))
+        let point = CGPoint(x: 70, y: 780)
+        let hit = try #require(screen.hit(point))
+        let corrected = await RemoteFrameCorrector.correct(hit, at: point, tree: screen.tree, display: FakeScreen.display) { screen.hit($0) }
+        #expect(CollapsedChildrenRecovery.rect(of: corrected) == CGRect(x: 29, y: 731, width: 82, height: 134))
+    }
+}

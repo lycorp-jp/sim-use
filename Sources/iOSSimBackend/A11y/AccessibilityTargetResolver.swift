@@ -328,7 +328,7 @@ public struct AccessibilityTargetResolver {
         let matchedElement = try matchElement(query: query, in: allElements, screen: shownScreen(of: roots))
 
         guard let frame = matchedElement.frame else {
-            throw ElementResolutionError.invalidFrame(reason: "Matched element has no frame.")
+            throw ElementResolutionError.invalidFrame(reason: "Matched element has no frame, so its place on the screen is unknown. Take a screenshot and tap with coordinates.")
         }
         guard frame.width > 0, frame.height > 0 else {
             throw ElementResolutionError.invalidFrame(reason: "Matched element has an invalid frame size (\(frame.width)x\(frame.height)).")

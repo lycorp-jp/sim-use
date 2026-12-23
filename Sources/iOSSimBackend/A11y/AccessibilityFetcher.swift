@@ -227,7 +227,17 @@ public struct AccessibilityFetcher {
                 displayId: routing.accessibilityDisplayID
             )
             perf.stage("point XPC (routed)")
-            let data = try serializeAccessibilityInfo(hit)
+            var result = hit
+            if let node = hit as? [String: Any] {
+                result = await RemoteFrameCorrector.correct(
+                    node,
+                    at: point.cgPoint,
+                    tree: info,
+                    display: rawDisplayFrame(in: rawRoots(of: info)),
+                    probe: calibration.wrappedProbe(probe)
+                ) as NSDictionary
+            }
+            let data = try serializeAccessibilityInfo(result)
             perf.finish()
             return FetchResult(data: data, calibration: calibration, routing: routing, displayTag: displayTag)
         }
@@ -239,22 +249,28 @@ public struct AccessibilityFetcher {
         // keeps the exact pre-fix closure.
         let recoveryProbe = calibration.wrappedProbe(probe)
 
-        let recovered = try await CollapsedChildrenRecovery.recover(
+        let recovered = try await RemoteFrameCorrector.recover(
             in: info,
-            probe: recoveryProbe,
-            logger: logger,
-            maxProbes: maxProbes,
-            minCellSize: minCellSize,
-            seedCellWidth: seedCellWidth,
-            seedCellHeight: seedCellHeight,
-            perf: perf
-        )
+            display: rawDisplayFrame(in: rawRoots(of: info)),
+            probe: recoveryProbe
+        ) { info, probe in
+            try await CollapsedChildrenRecovery.recover(
+                in: info,
+                probe: probe,
+                logger: logger,
+                maxProbes: maxProbes,
+                minCellSize: minCellSize,
+                seedCellWidth: seedCellWidth,
+                seedCellHeight: seedCellHeight,
+                perf: perf
+            )
+        }
         perf.stage("recover walk")
 
-        let data = try serializeAccessibilityInfo(recovered)
+        let data = try serializeAccessibilityInfo(recovered.tree)
         perf.stage("serialize")
         perf.finish()
-        return FetchResult(data: data, calibration: calibration, advisory: remoteAdvisory, routing: routing, displayTag: displayTag)
+        return FetchResult(data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory, routing: routing, displayTag: displayTag)
     }
 
     /// Whether a fetched tree payload is an "empty shell" warranting the
@@ -1141,7 +1157,7 @@ public enum CollapsedChildrenRecovery {
         return (x, y, width, height)
     }
 
-    private static func rect(of node: [String: Any]) -> CGRect? {
+    static func rect(of node: [String: Any]) -> CGRect? {
         guard let f = frameTuple(of: node) else { return nil }
         return CGRect(x: f.x, y: f.y, width: f.width, height: f.height)
     }
