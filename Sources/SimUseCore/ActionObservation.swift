@@ -29,18 +29,21 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     public let removed: Int
     public let changed: Int
     /// Change lines, as `ui` would print the elements. Empty when the
-    /// text is withheld.
+    /// text is withheld or the whole screen is given instead.
     public var lines: [String]
-    /// Runs of `@N` that now name another element, as text. Empty when
-    /// the new numbers are not offered.
-    public var renumbered: [String]
+    /// The new screen as `ui` prints it, given instead of the lines when
+    /// more changed than the line limit or another app is in front: the
+    /// old screen is not repeated, and no second command is needed.
+    public var screen: String? = nil
     /// True when the action entered text: the lines are withheld so that
     /// the typed text, or its echo on the screen, does not come back in
     /// the output.
     public let textWithheld: Bool
     /// Whether the `@N` of this observation can be used. False when the
-    /// screen was not settled, the read failed, the lines were cut or
-    /// withheld, or the alias cache could not be written.
+    /// screen was not settled or emptied, the read failed, the text was
+    /// withheld, or the alias cache could not be written. With change
+    /// lines the numbers of the last read stay as they were and new
+    /// elements have new ones; with `screen` all numbers are new.
     public var aliasesUsable: Bool
     public let elementCount: Int?
     /// Why the read after the action failed, for `unknown`.
@@ -51,8 +54,12 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     public var baselineSnapshotId: String? = nil
     public var snapshotId: String? = nil
     /// Set when another app is in front than at the last read, as
-    /// `old -> new`. The numbers are then not offered.
+    /// `old -> new`.
     public var appChange: String? = nil
+    /// True when a row alias `#N` names another element than at the last
+    /// read: a row came, went or moved. `#N` is the place in the list, so
+    /// it follows the screen; `@N` does not change.
+    public var rowsRenumbered: Bool? = nil
     /// True when the screen lost most of the elements of the last read
     /// and showed nothing new until the limit: probably the screen between
     /// two screens, as when an app starts. The numbers are not offered.
@@ -66,7 +73,6 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         removed: Int = 0,
         changed: Int = 0,
         lines: [String] = [],
-        renumbered: [String] = [],
         textWithheld: Bool = false,
         aliasesUsable: Bool = false,
         elementCount: Int? = nil,
@@ -79,7 +85,6 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         self.removed = removed
         self.changed = changed
         self.lines = lines
-        self.renumbered = renumbered
         self.textWithheld = textWithheld
         self.aliasesUsable = aliasesUsable
         self.elementCount = elementCount
@@ -94,7 +99,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
             .compactMap { $0 }.joined(separator: " ")
         switch outcome {
         case .changed:
-            out.append("sent, changed: \(counts.isEmpty ? "numbers only" : counts) compared with your last read, settled after \(after)s")
+            out.append("sent, changed: \(counts) compared with your last read, settled after \(after)s")
         case .noChange:
             out.append("sent, no change compared with your last read, settled after \(after)s. "
                 + "This does not prove that the action had no effect; if you expect a result, wait for it with `sim-use wait`.")
@@ -113,19 +118,27 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         if textWithheld, outcome == .changed || outcome == .notSettled {
             out.append("The changed lines are not shown because the action entered text. Run `sim-use ui` to see the screen.")
         }
+        if let appChange {
+            out.append("Another app is in front now (\(appChange))" + (screen == nil ? ": run `sim-use ui` to read it." : "."))
+        }
+        if let screen {
+            out.append("The screen now:")
+            out.append(screen.trimmingCharacters(in: .newlines))
+            out.append(appChange == nil
+                ? "Your earlier @N still name the same elements; new elements have new numbers."
+                : "Every @N above is new, and your earlier ones name nothing now.")
+            return out.joined(separator: "\n")
+        }
         out.append(contentsOf: lines)
         if emptied == true {
             out.append("Most of the screen is gone and nothing new is shown: it may still be loading. "
                 + "Wait for the element you expect with `sim-use wait`, then run `sim-use ui`.")
         }
-        if let appChange {
-            out.append("Another app is in front now (\(appChange)): run `sim-use ui` to read it.")
-        }
-        if !renumbered.isEmpty, aliasesUsable {
-            out.append("renumbered: " + renumbered.joined(separator: "; "))
-        }
         if aliasesUsable {
-            if outcome == .changed { out.append("The @N above and in your next commands refer to this screen.") }
+            if outcome == .changed { out.append("Your earlier @N still name the same elements; new elements have new numbers.") }
+            if rowsRenumbered == true {
+                out.append("The rows of a list changed: #N count the rows of this screen, so an earlier #N can name another row. Use @N, or run `sim-use ui`.")
+            }
         } else if outcome != .noChange && outcome != .unknown && outcome != .noBaseline {
             out.append("Your earlier @N may no longer be right: run `sim-use ui` before you use one.")
         }
@@ -153,7 +166,7 @@ public enum ActionSettle {
             timeout: TimeInterval = 3,
             pollInterval: TimeInterval = 0.25,
             idle: TimeInterval = 1,
-            lineLimit: Int = 30,
+            lineLimit: Int = 20,
             withholdText: Bool = false
         ) {
             self.quiet = quiet
@@ -170,15 +183,21 @@ public enum ActionSettle {
     public struct Result: Sendable {
         public var observation: ActionObservation
         public let settled: WaitSnapshot?
-        /// The change lines without the new `@N`, for when the numbers
-        /// turn out not to be usable after all.
+        /// The change lines without `@N` on new and changed elements, for
+        /// when the numbers turn out not to be usable after all.
         var plainLines: [String] = []
+        /// The `@N` of the last read to the `@N` that is printed. Nil when
+        /// no numbers are offered.
+        var numbers: [Int: Int]? = nil
+        /// More changed than the line limit: the whole screen is given
+        /// instead of the lines.
+        var whole = false
 
-        /// Takes the new numbers back: no alias table stands behind them.
+        /// Takes the numbers back: no alias table stands behind them.
         mutating func withdrawNumbers() {
             observation.aliasesUsable = false
             observation.lines = plainLines
-            observation.renumbered = []
+            observation.screen = nil
         }
     }
 
@@ -285,26 +304,56 @@ public enum ActionSettle {
         }
 
         let diff = OutlineDiff.between(old: baseline, new: last.entries.map(OutlineDiff.Item.init))
-        let hasChanges = !diff.isEmpty || !diff.renumbered.isEmpty
-        let cut = diff.changes.count > settings.lineLimit
         let emptied = settled && Self.emptied(from: baseline, to: last)
-        let usable = settled && !settings.withholdText && !cut && !emptied
+        let usable = settled && !settings.withholdText && !emptied
+        // More than the limit changed: the lines would repeat the old
+        // screen, so the caller gives the new one instead.
+        let whole = usable && diff.changes.count > settings.lineLimit
+        // The elements that stayed keep their number, the new ones get
+        // numbers above every number of the last read. When most of the
+        // screen changed, an element at the place of an old one is another
+        // element and not the old one with a new text.
+        let kept = whole ? diff.kept.filter { !diff.keptByPlace.contains($0.key) } : diff.kept
+        let numbers = usable ? Self.numbers(for: last.entries, above: baseline, kept: kept) : nil
         let plainLines = settings.withholdText ? [] : diff.lines(limit: settings.lineLimit, newNumbers: false)
         var observation = ActionObservation(
-            outcome: settled ? (hasChanges ? .changed : .noChange) : .notSettled,
+            outcome: settled ? (diff.isEmpty ? .noChange : .changed) : .notSettled,
             seconds: seconds,
             reads: reads,
             added: diff.addedCount,
             removed: diff.removedCount,
             changed: diff.changedCount,
-            lines: settings.withholdText ? [] : (usable ? diff.lines(limit: settings.lineLimit) : plainLines),
-            renumbered: usable ? diff.renumberingLines : [],
+            // A screen that did not come to rest is on its way to another
+            // one: its lines would describe the middle of that.
+            lines: whole || !settled ? [] : (numbers.map { diff.numbered($0).lines(limit: settings.lineLimit) } ?? plainLines),
             textWithheld: settings.withholdText,
             aliasesUsable: usable,
             elementCount: last.entries.count
         )
         if emptied { observation.emptied = true }
-        return Result(observation: observation, settled: usable ? last : nil, plainLines: plainLines)
+        return Result(
+            observation: observation, settled: usable ? last : nil,
+            plainLines: settled ? plainLines : [], numbers: numbers, whole: whole
+        )
+    }
+
+    /// The `@N` of a read to the `@N` an action prints for it. A number
+    /// of the last read is never given to another element: an element
+    /// in `kept` has its old number, every other one a number above all
+    /// of the last read. So a number the agent remembers names the same
+    /// element or none, until the next `ui` counts from 1 again.
+    static func numbers(for entries: [Outline.Entry], above baseline: [OutlineDiff.Item], kept: [Int: Int] = [:]) -> [Int: Int] {
+        var next = (baseline.compactMap(\.alias).max() ?? 0) + 1
+        var numbers: [Int: Int] = [:]
+        for entry in entries {
+            if let old = kept[entry.aliases.at] {
+                numbers[entry.aliases.at] = old
+            } else {
+                numbers[entry.aliases.at] = next
+                next += 1
+            }
+        }
+        return numbers
     }
 
     /// More than half of the last read is gone, and nothing came or
@@ -331,6 +380,15 @@ extension ActionSettle {
         public let items: [OutlineDiff.Item]?
         public let snapshotId: String?
         public let appPackage: String?
+        /// The row aliases of the last read by `@N`.
+        public let rows: [Int: Outline.ListAlias]
+
+        public init(items: [OutlineDiff.Item]?, snapshotId: String?, appPackage: String?, rows: [Int: Outline.ListAlias] = [:]) {
+            self.items = items
+            self.snapshotId = snapshotId
+            self.appPackage = appPackage
+            self.rows = rows
+        }
 
         public static func read(udid: String, home: URL = OutlineCache.homeDirectory) -> Baseline {
             guard let payload = try? OutlineCache.read(udid: udid, home: home) else {
@@ -339,33 +397,56 @@ extension ActionSettle {
             return Baseline(
                 items: payload.entries.map(OutlineDiff.Item.init),
                 snapshotId: payload.snapshotId,
-                appPackage: payload.appPackage
+                appPackage: payload.appPackage,
+                rows: payload.rows
             )
         }
     }
 
     /// The last step, shared by both platforms: name the reads, and make
     /// the last read the alias table when its numbers are offered.
-    /// `payload` is the cache form of the read the watch ended on.
+    /// `payload` is the cache form of the read the watch ended on, and
+    /// `screen` its text as `ui` prints it.
     public static func conclude(
         _ result: Result,
         baseline: Baseline,
         payload: OutlineCache.Payload?,
+        screen: String?,
         udid: String,
         home: URL = OutlineCache.homeDirectory
     ) -> ActionObservation {
         var result = result
         result.observation.baselineSnapshotId = baseline.snapshotId
 
+        var whole = result.whole
+        var numbers = result.numbers
         if let old = baseline.appPackage, let new = payload?.appPackage, !old.isEmpty, !new.isEmpty, old != new {
             result.observation.appChange = "\(old) -> \(new)"
+            // Nothing of another app's screen is an element of the last
+            // read: every number is new.
+            whole = true
+            numbers = result.settled.map { Self.numbers(for: $0.entries, above: baseline.items ?? []) }
+        }
+        guard result.settled != nil, let payload else {
+            if result.observation.appChange != nil { result.withdrawNumbers() }
+            return result.observation
+        }
+        // Without the text of the screen there is nothing to give in
+        // place of the lines.
+        guard !whole || screen != nil else {
             result.withdrawNumbers()
             return result.observation
         }
-        guard result.settled != nil, let payload else { return result.observation }
+        let table = payload.renumbered(numbers ?? [:])
         do {
-            try OutlineCache.writePayload(payload, udid: udid, home: home)
-            result.observation.snapshotId = payload.snapshotId
+            try OutlineCache.writePayload(table, udid: udid, home: home)
+            result.observation.snapshotId = table.snapshotId
+            if whole {
+                result.observation.lines = []
+                result.observation.screen = screen.map { Self.renumbered(screen: $0, numbers ?? [:]) }
+            } else if table.rows != baseline.rows {
+                result.observation.rowsRenumbered = true
+            }
         } catch {
             // The numbers have no table behind them: take them back, and
             // drop the old table so that it is not used with the numbers
@@ -374,5 +455,46 @@ extension ActionSettle {
             result.withdrawNumbers()
         }
         return result.observation
+    }
+}
+
+extension ActionSettle {
+    /// The text of a screen as `ui` prints it, under other numbers. An
+    /// element line starts with its `@N` after the indent, so a `@N`
+    /// inside a label is not touched.
+    static func renumbered(screen: String, _ numbers: [Int: Int]) -> String {
+        screen.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            let body = line.drop { $0 == " " }
+            guard body.first == "@" else { return String(line) }
+            let digits = body.dropFirst().prefix { $0.isNumber }
+            guard let old = Int(digits), let new = numbers[old] else { return String(line) }
+            return line.prefix(line.count - body.count) + "@\(new)" + body.dropFirst(1 + digits.count)
+        }.joined(separator: "\n")
+    }
+}
+
+extension OutlineCache.Payload {
+    /// The row aliases by `@N`.
+    var rows: [Int: Outline.ListAlias] {
+        Dictionary(entries.compactMap { entry in entry.aliases.list.map { (entry.aliases.at, $0) } }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+extension OutlineCache.Payload {
+    /// The same read under the numbers an action printed. The row
+    /// aliases stay those of the read: `#N` is the place in the list.
+    func renumbered(_ numbers: [Int: Int]) -> OutlineCache.Payload {
+        OutlineCache.Payload(
+            version: version, udid: udid, capturedAt: capturedAt, screen: screen,
+            entries: entries.map { entry in
+                Entry(
+                    aliases: Outline.Aliases(at: numbers[entry.aliases.at] ?? entry.aliases.at, list: entry.aliases.list),
+                    role: entry.role, label: entry.label, x: entry.x, y: entry.y, w: entry.w, h: entry.h,
+                    uniqueId: entry.uniqueId, resourceId: entry.resourceId, sourceIndex: entry.sourceIndex,
+                    states: entry.states, region: entry.region, valueDigest: entry.valueDigest
+                )
+            },
+            orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID
+        )
     }
 }

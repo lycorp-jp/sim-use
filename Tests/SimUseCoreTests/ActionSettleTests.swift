@@ -55,7 +55,8 @@ struct ActionSettleTests {
         let result = await stage.observe(baseline: before, settings: quick)
         #expect(result.observation.outcome == .changed)
         #expect(result.observation.added == 1 && result.observation.removed == 1)
-        #expect(result.observation.lines == ["+ @1  Button  \"Done\"  (0,100 100x40)", "- was @1  StaticText  \"Loading\""])
+        // The new element gets a number above those of the last read.
+        #expect(result.observation.lines == ["+ @3  Button  \"Done\"  (0,100 100x40)", "- was @1  StaticText  \"Loading\""])
         #expect(result.observation.aliasesUsable)
         #expect(result.settled?.entries.count == 2)
         #expect(result.observation.text.hasPrefix("sent, changed: +1 -1 compared with your last read"))
@@ -100,14 +101,32 @@ struct ActionSettleTests {
         #expect(result.observation.seconds < 1.0)
     }
 
-    @Test("only the numbers moved: changed, with the renumbering")
-    func renumberedOnly() async {
+    @Test("the same elements under other numbers of the read are no change")
+    func otherNumbersOnly() async {
         let before = [entry("Save", at: 1), entry("Delete", at: 2, y: 50)]
         let stage = Stage { _ in [entry("Save", at: 2), entry("Delete", at: 3, y: 50)] }
         let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .noChange)
+    }
+
+    @Test("an element that came in above the others: they keep their numbers and it gets a new one")
+    func numbersStay() async {
+        let before = [entry("Save", at: 1), entry("Delete", at: 2, y: 50)]
+        let stage = Stage { _ in [entry("Banner", role: "StaticText", at: 1, y: 900), entry("Save", at: 2), entry("Delete", at: 3, y: 50)] }
+        let result = await stage.observe(baseline: before, settings: quick)
         #expect(result.observation.outcome == .changed)
-        #expect(result.observation.renumbered == ["@1..@2 are now @2..@3"])
-        #expect(result.observation.text.contains("renumbered: @1..@2 are now @2..@3"))
+        #expect(result.observation.lines == ["+ @3  StaticText  \"Banner\"  (0,900 100x40)"])
+        #expect(result.numbers == [1: 3, 2: 1, 3: 2])
+        #expect(result.observation.text.contains("Your earlier @N still name the same elements"))
+    }
+
+    @Test("a number that went away is not given to a new element")
+    func numbersAreNotReused() async {
+        let before = [entry("Save", at: 1), entry("Delete", at: 2, y: 50), entry("Share", at: 3, y: 100)]
+        let stage = Stage { _ in [entry("Save", at: 1), entry("Share", at: 2, y: 100), entry("Print", at: 3, y: 150)] }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.numbers == [1: 1, 2: 3, 3: 4])
+        #expect(result.observation.lines == ["+ @4  Button  \"Print\"  (0,150 100x40)", "- was @2  Button  \"Delete\""])
     }
 
     @Test("a screen that keeps changing is not settled and gives no numbers")
@@ -240,13 +259,17 @@ struct ActionSettleTests {
         #expect(!json.contains(secret))
     }
 
-    @Test("when the lines are cut the numbers are not offered")
-    func cutLines() async {
+    @Test("more changes than the limit: no lines, and every number is above those of the last read")
+    func wholeScreen() async {
         let stage = Stage { _ in (0..<40).map { entry("Row \($0)", at: $0 + 1, y: $0 * 40) } }
         let result = await stage.observe(baseline: [entry("Old", role: "StaticText", at: 1, y: 9000)], settings: quick)
-        #expect(result.observation.lines.count == 31)
-        #expect(!result.observation.aliasesUsable)
-        #expect(result.settled == nil)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.added == 40 && result.observation.removed == 1)
+        #expect(result.observation.lines.isEmpty)
+        #expect(result.observation.aliasesUsable)
+        #expect(result.whole)
+        #expect(result.numbers?.values.min() == 2 && result.numbers?.count == 40)
+        #expect(result.settled?.entries.count == 40)
     }
 
     // MARK: - The second look after a quiet screen
@@ -301,15 +324,9 @@ struct ActionSettleTests {
         for text in [result.observation.text, json] {
             #expect(!text.contains("~ @") && !text.contains("+ @"), "\(text)")
         }
-        // The old number of a removed element is the only name for it.
-        #expect(result.observation.lines.contains { $0.hasPrefix("- was @2") })
-        #expect(result.observation.renumbered.isEmpty)
-
-        // Cut at the limit: the numbers are not offered either.
-        let many = Stage { _ in (1...5).map { entry("Row \($0)", at: $0, y: $0 * 50) } }
-        let cut = await many.observe(baseline: [], settings: ActionSettle.Settings(quiet: 0.3, lineLimit: 2))
-        #expect(!cut.observation.aliasesUsable)
-        #expect(!cut.observation.lines.contains { $0.contains("+ @") })
+        // A screen on its way to another one has no lines, only the counts.
+        #expect(result.observation.lines.isEmpty)
+        #expect(result.observation.text.contains("so far)"))
     }
 
     // MARK: - The baseline and the alias table
@@ -343,15 +360,20 @@ struct ActionSettleTests {
         let stage = Stage { _ in after }
         let result = await stage.observe(baseline: before, settings: quick)
         let new = payload(after, app: "app.one")
-        let observation = ActionSettle.conclude(result, baseline: baseline, payload: new, udid: "u", home: home)
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: new, screen: "SCREEN", udid: "u", home: home)
 
         #expect(observation.baselineSnapshotId == old.snapshotId)
         #expect(observation.snapshotId == new.snapshotId)
         #expect(observation.aliasesUsable)
-        #expect(try OutlineCache.read(udid: "u", home: home).snapshotId == new.snapshotId)
+        #expect(observation.screen == nil)
+        let table = try OutlineCache.read(udid: "u", home: home)
+        #expect(table.snapshotId == new.snapshotId)
+        // The table has the number that was printed, not the one of the read.
+        #expect(observation.lines.first == "+ @2  Button  \"Done\"  (0,100 100x40)")
+        #expect(table.entries.map(\.aliases.at) == [2])
     }
 
-    @Test("another app in front: the table stays and the numbers are not offered")
+    @Test("another app in front: its whole screen is given, with the numbers of the read")
     func anotherApp() async throws {
         let home = try temporaryHome()
         let before = [entry("Open", at: 1)]
@@ -362,14 +384,93 @@ struct ActionSettleTests {
         let after = [entry("Other", at: 1)]
         let stage = Stage { _ in after }
         let result = await stage.observe(baseline: before, settings: quick)
-        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(after, app: "app.two"), udid: "u", home: home)
+        let new = payload(after, app: "app.two")
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: new, screen: "  @1  Button  \"Other\"", udid: "u", home: home)
 
         #expect(observation.appChange == "app.one -> app.two")
-        #expect(!observation.aliasesUsable)
-        #expect(observation.lines == ["~ Button  \"Other\"  \"Open\" -> \"Other\""])
-        #expect(observation.renumbered.isEmpty)
-        #expect(observation.snapshotId == nil)
-        #expect(try OutlineCache.read(udid: "u", home: home).snapshotId == old.snapshotId)
+        #expect(observation.aliasesUsable)
+        #expect(observation.lines.isEmpty)
+        // Counted on from the last read: the old @1 names nothing now.
+        #expect(observation.screen == "  @2  Button  \"Other\"")
+        #expect(observation.snapshotId == new.snapshotId)
+        #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [2])
+        #expect(observation.text.contains("Another app is in front now (app.one -> app.two)."))
+        #expect(observation.text.contains("Every @N above is new"))
+    }
+
+    @Test("more changes than the limit: the text is the new screen, and nothing of the old one")
+    func wholeScreenText() async throws {
+        let home = try temporaryHome()
+        let before = [entry("Old", role: "StaticText", at: 1, y: 9000)]
+        try OutlineCache.writePayload(payload(before, app: "app.one"), udid: "u", home: home)
+        let baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        let after = (0..<40).map { entry("Row \($0)", at: $0 + 1, y: $0 * 40) }
+        let result = await Stage { _ in after }.observe(baseline: before, settings: quick)
+        let new = payload(after, app: "app.one")
+
+        let screen = "App: Fixture\n  @1  Button  \"Row 0\"\n    @2 #1  Button  \"mail @1 now\"\n"
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: new, screen: screen, udid: "u", home: home)
+        #expect(observation.text.contains("sent, changed: +40 -1 compared with your last read"))
+        // The numbers go on after the @1 of the last read; a @N in a label stays.
+        #expect(observation.text.contains("The screen now:\nApp: Fixture\n  @2  Button  \"Row 0\"\n    @3 #1  Button  \"mail @1 now\"\nYour earlier @N still name the same elements"))
+        #expect(!observation.text.contains("was @1"))
+        #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == Array(2...41))
+
+        // Without the text of the screen there is nothing to give: no numbers, and the table stays.
+        let other = try temporaryHome()
+        try OutlineCache.writePayload(payload(before, app: "app.one"), udid: "u", home: other)
+        let bare = ActionSettle.conclude(result, baseline: baseline, payload: new, screen: nil, udid: "u", home: other)
+        #expect(!bare.aliasesUsable && bare.screen == nil)
+        #expect(try OutlineCache.read(udid: "u", home: other).entries.count == 1)
+    }
+
+    @Test("a list that was scrolled: the rows that stay keep their @N in the whole screen, an element at an old place does not")
+    func wholeScreenKeepsWhatStays() async {
+        let before = (0..<30).map { entry("Row \($0)", at: $0 + 1, y: $0 * 40) } + [entry("Title", role: "Heading", at: 31, y: 5000)]
+        // Scrolled by 25 rows: 5 rows stay at a new place, 25 are new, and
+        // the heading gave its place to another one.
+        let after = (25..<55).map { entry("Row \($0)", at: $0 - 24, y: ($0 - 25) * 40) } + [entry("Other", role: "Heading", at: 31, y: 5000)]
+        let result = await Stage { _ in after }.observe(baseline: before, settings: quick)
+        #expect(result.whole)
+        // Row 25 was @26 and is the first element of the new read.
+        #expect(result.numbers?[1] == 26)
+        #expect(result.numbers?[5] == 30)
+        // The first new row is counted on from @31, the last number of the last read.
+        #expect(result.numbers?[6] == 32)
+        // Same role and place, another text: on a new screen that is not the old element.
+        #expect(result.numbers?[31] == 57)
+    }
+
+    @Test("a row that came into a list: @N stay, #N follow the screen, and that is said")
+    func rowsFollowTheScreen() async throws {
+        func row(_ label: String, at: Int, index: Int, y: Int) -> Outline.Entry {
+            Outline.Entry(
+                aliases: Outline.Aliases(at: at, list: Outline.ListAlias(scope: 1, index: index)), role: "Button", label: label,
+                frame: Outline.Frame(x: 0, y: y, width: 100, height: 40),
+                region: Outline.Region(kind: "content"), states: [], value: nil
+            )
+        }
+        let home = try temporaryHome()
+        let before = [row("Milk", at: 1, index: 1, y: 0), row("Eggs", at: 2, index: 2, y: 50)]
+        try OutlineCache.writePayload(payload(before, app: "app.one"), udid: "u", home: home)
+        let baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        let after = [row("Bread", at: 1, index: 1, y: 0), row("Milk", at: 2, index: 2, y: 50), row("Eggs", at: 3, index: 3, y: 100)]
+        let result = await Stage { _ in after }.observe(baseline: before, settings: quick)
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(after, app: "app.one"), screen: "S", udid: "u", home: home)
+
+        #expect(observation.lines.contains("+ @3 #1  Button  \"Bread\"  (0,0 100x40)"))
+        #expect(observation.lines.contains { $0.hasPrefix("~ @1 #2  Button  \"Milk\"  moved") })
+        #expect(observation.rowsRenumbered == true)
+        #expect(observation.text.contains("The rows of a list changed"))
+        let table = try OutlineCache.read(udid: "u", home: home)
+        #expect(table.entries.map(\.aliases.at) == [3, 1, 2])
+        #expect(table.entries.map { $0.aliases.list?.index } == [1, 2, 3])
+
+        // A change beside the list leaves #N alone, and nothing is said about them.
+        let renamed = [row("Milk", at: 1, index: 1, y: 0), row("Eggs!", at: 2, index: 2, y: 50)]
+        let quietRows = await Stage { _ in renamed }.observe(baseline: before, settings: quick)
+        let same = ActionSettle.conclude(quietRows, baseline: baseline, payload: payload(renamed, app: "app.one"), screen: "S", udid: "u", home: home)
+        #expect(same.rowsRenumbered == nil)
     }
 
     @Test("a screen that did not settle does not replace the table")
@@ -383,7 +484,7 @@ struct ActionSettleTests {
         let stage = Stage { time in [entry("Frame \(Int(time * 10))", at: 1)] }
         let result = await stage.observe(baseline: before, settings: quick)
         #expect(result.observation.outcome == .notSettled)
-        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(before, app: "app.one"), udid: "u", home: home)
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(before, app: "app.one"), screen: "SCREEN", udid: "u", home: home)
         #expect(observation.snapshotId == nil)
         #expect(try OutlineCache.read(udid: "u", home: home).snapshotId == old.snapshotId)
     }

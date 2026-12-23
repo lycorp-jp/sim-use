@@ -320,24 +320,43 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 
 ### What an action prints
 
-`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s), compare it with your last `ui` and print only the differences:
+`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
 
 ```
-✓ Tap at (201.0, 407.0) completed successfully
-sent, changed: +3 -13 ~1 compared with your last read, settled after 1.84s
-~ @6  Button  "General"  moved (16,381 370x52) -> (16,62 44x44), id com.apple.settings.general -> BackButton
-+ @7  Heading  "Screen Capture"  (167,74 68x21)
-- was @7  Button  "Apple Account"
+✓ Tap at (83.0, 606.0) completed successfully
+sent, changed: +1 -1 ~1 compared with your last read, settled after 0.94s
++ @33  StaticText  "4"  (316,195 32x57)
+~ @28  Button  "Selected"  "Down" -> "Selected", id arrow.down -> checkmark
+- was @13  StaticText  "・"
+Your earlier @N still name the same elements; new elements have new numbers.
 ```
 
-`+` is a new element, `-` one that is gone, `~` one that changed. The `@N` in these lines are new numbers and can be used at once, unless the output says to run `ui` first. The first line names the outcome:
+`+` is a new element, `-` one that is gone, `~` one that changed. When more than 20 lines changed, the new screen is printed instead, as `ui` prints it:
+
+```
+✓ Tap at (201.0, 822.0) completed successfully
+sent, changed: +12 -13 ~4 compared with your last read, settled after 2.36s
+The screen now:
+App: Croc24  402x874
+
+[Top  y<120]
+  @1  StaticText  "11:42"  (53,22 42x20)
+  @45  StaticText  "Challenge"  (184,74 34x20)
+  @7  Button  "Settings"  #gear  (340,66 46x36)
+  …
+Your earlier @N still name the same elements; new elements have new numbers.
+```
+
+A number keeps its meaning until the next `ui`: an element that is still on the screen keeps its `@N`, a new element gets a number above all earlier ones, and the number of an element that went away is not used again. So the numbers of an action are not in reading order, and a number from before the action either names the same element or fails with `No element has @N`. When another app is in front, its screen is printed and every number is new. `#N` is different: it is the place of a row in a list, so after a row came, went or moved it counts the rows of the new screen, and the output says so. Only `ui` numbers the screen from 1 again.
+
+The first line names the outcome:
 
 | First line | Meaning |
 | --- | --- |
 | `sent, changed` | The screen came to rest and differs from your last read. |
 | `sent, no change` | The screen came to rest and equals your last read. This does not prove that the action did nothing: wait for the result you expect with `wait`. |
 | `sent, settled … no earlier read` | The screen came to rest; there was no `ui` to compare it with. |
-| `sent, not settled` | The screen was still changing after 3 s. |
+| `sent, not settled` | The screen was still changing after 3 s. Only the counts are printed: wait for the element you expect, then run `ui`. |
 | `sent, result unknown` | The action was sent and reading the screen failed. Read the screen before you send the action again. |
 
 The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.

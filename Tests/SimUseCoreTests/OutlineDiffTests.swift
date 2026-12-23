@@ -103,8 +103,8 @@ struct OutlineDiffTests {
         #expect(diff.counts == "+40 -1")
     }
 
-    @Test("a row inserted at the top renumbers everything below it as one run")
-    func renumberedRun() {
+    @Test("a row inserted at the top: the elements below it are known under their old numbers")
+    func keptNumbers() {
         let old = [item("Save", alias: 1), item("Delete", alias: 2, y: 50), item("Share", alias: 3, y: 100)]
         let new = [
             item("New banner", role: "StaticText", alias: 1, y: 900),
@@ -112,23 +112,24 @@ struct OutlineDiffTests {
         ]
         let diff = OutlineDiff.between(old: old, new: new)
         #expect(diff.counts == "+1")
-        #expect(diff.renumbered == [.init(from: 1...3, to: 2...4)])
-        #expect(diff.renumberingLines == ["@1..@3 are now @2..@4"])
+        #expect(diff.kept == [2: 1, 3: 2, 4: 3])
+        // Printed under the numbers the caller chose for the new read.
+        #expect(diff.numbered([1: 4, 2: 1, 3: 2, 4: 3]).lines().first?.hasPrefix("+ @4  StaticText  \"New banner\"") == true)
     }
 
-    @Test("numbers that did not move are not reported, and separate moves stay separate")
-    func renumberedParts() {
+    @Test("every element that stayed is paired with its old number, also when two swap")
+    func keptNumbersInParts() {
         let old = [item("A", alias: 1), item("B", alias: 2, y: 50), item("C", alias: 3, y: 100), item("D", alias: 4, y: 150)]
         let new = [item("A", alias: 1), item("C", alias: 2, y: 100), item("D", alias: 3, y: 150)]
         let diff = OutlineDiff.between(old: old, new: new)
         #expect(diff.lines() == ["- was @2  Button  \"B\""])
-        #expect(diff.renumberingLines == ["@3..@4 are now @2..@3"])
+        #expect(diff.kept == [1: 1, 2: 3, 3: 4])
 
         let swapped = OutlineDiff.between(
             old: [item("A", alias: 1, id: "a"), item("B", alias: 2, y: 50, id: "b")],
             new: [item("B", alias: 1, y: 50, id: "b"), item("A", alias: 2, id: "a")]
         )
-        #expect(swapped.renumberingLines == ["@1 is now @2", "@2 is now @1"])
+        #expect(swapped.kept == [1: 2, 2: 1])
     }
 
     @Test("quotes and line breaks in a label stay on one line")

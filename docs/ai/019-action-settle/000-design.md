@@ -24,9 +24,12 @@ Three different results look the same today:
 ## Decision
 
 After an action is sent, the command watches the outline until it stops
-changing, compares it with the last read the agent made, and prints only the
-differences. This is the default on both platforms. `--no-wait` gives the old
-behaviour.
+changing and compares it with the last read the agent made. A small
+difference is printed as change lines. When more than 20 lines changed, or
+another app is in front, the command prints the new screen as `ui` would
+instead: the lines would repeat a screen that is gone, and the agent would
+need a `ui` anyway. This is the default on both platforms. `--no-wait` gives
+the old behaviour.
 
 ### Outcomes
 
@@ -78,18 +81,52 @@ two reads with the same content cannot be told apart.
 
 ### Numbers
 
-An element that did not change but has a new `@N` is reported, because the
-agent may hold the old number. Runs are merged into ranges (`@3..@9 are now
-@4..@10`). A removed element is printed with its old number.
+A number never changes its meaning between two `ui`. Decided with onevcat
+after the first trials: with the numbers of the new read, a row that came in
+at the top moved every number below it, and a number the agent held then
+named another element. The tap verification of 017 could not catch that,
+because it checks against the table the action had just written. In the
+`ios-reorder-by-tap` scene of the baseline set, 4 of 6 taps with numbers from
+before the reordering hit another button and reported success.
 
-New numbers are given only when all of this holds: the screen settled, the
-lines were not cut at the limit, the text was not withheld, the same app is
-in front as at the last read, the screen is not an emptied one (see below),
-and the alias cache was written. Only the last, stable read writes the cache and the
-snapshot id; the reads in between do not touch it. In every other case the
-changed lines carry no new number, the renumbering is left out, and the text
-asks for a new `ui` before a number is used. A removed element keeps its old
-number in the line, because it is the only name the agent has for it.
+- With change lines, an element that is on both screens keeps its `@N`. A new
+  element gets a number above every number of the last read. The number of
+  an element that went away is not given to another one.
+- With the whole screen the rule is the same, with one difference. A pair
+  that `OutlineDiff` made only by role and place is an element with a new
+  text on a screen that changed in a few places, and another element at the
+  same place on a new screen. So there it counts as new. A list that was
+  scrolled keeps the numbers of the rows that stayed; a page that replaced
+  another keeps those of the status bar and little else. An old number then
+  names the same element or nothing, and a command that uses it fails
+  instead of touching an element of the new screen.
+- When another app is in front, every element is new.
+- Only `ui` counts from 1 again.
+
+The table that is written is the last read under the printed numbers, and
+the printed screen is the text of `ui` with the numbers replaced at the start
+of each element line.
+
+The row alias `#N` is the place in a list and not a name, so it follows the
+screen: after a row came, went or moved, `#N` counts the rows as they are
+now. The change lines print it beside `@N`, and one line says that an earlier
+`#N` can name another row. Keeping the old `#N` would make it say something
+false; refusing every `#N` until the next `ui` would take back the read the
+action saves, in the most common small change of a list.
+
+Numbers are given only when all of this holds: the screen settled, the text
+was not withheld, the screen is not an emptied one (see below), and the alias
+cache was written. Only the last, stable read writes the cache and the
+snapshot id; the reads in between do not touch it. In every other case no
+number is given and the text asks for a new `ui` before a number is used. A
+screen that did not come to rest is printed with its counts only: in the
+trials its lines described the middle of a page transition (the old rows at
+x = -105). A removed element keeps its old number in the line, because it is
+the only name the agent has for it.
+
+The numbers of an action are not in reading order and grow with every
+action (@73 after six actions in one trial). That is the price of a number
+that does not change its meaning; `ui` counts from 1 again.
 
 ### An emptied screen
 
@@ -126,10 +163,10 @@ change after a tap that opens a page came 0.23 to 0.39 s after the tap
 returned, and later on a device that had just booted; with the quiet time
 alone the command reported `no_change` and the page opened afterwards. A
 change that was seen needs only the quiet time after it, so the extra time
-is paid only by actions without a visible effect. At most 30 change lines are printed; when
-the difference is larger the text says how many were left out and asks for
-`ui`. A new screen is the usual reason, and a full read is the better answer
-to it than a long difference.
+is paid only by actions without a visible effect. At most 20 change lines are printed; when
+the difference is larger the new screen is printed in their place. A new
+screen is the usual reason, and the removed lines of the old one are of no
+use to the agent.
 
 In a `batch` only the last step is observed.
 
@@ -141,7 +178,8 @@ action, and the screen in between is not a result. `key`, `key-combo` and
 
 - **Print the whole outline after each action.** AXe does this. It costs the
   most tokens exactly where the agent needs the least, and in our runs the
-  screen it printed was the middle of the transition.
+  screen it printed was the middle of the transition. We print it only when
+  most of the screen changed, and only the screen that came to rest.
 - **Compare with a read made just before the action.** It costs one more
   read per action (about 0.7 s on iOS) and answers a question the agent did
   not ask: its own picture is from its last read.
@@ -163,11 +201,12 @@ action, and the screen in between is not a result. `key`, `key-combo` and
 ## Tests
 
 - `Tests/SimUseCoreTests/OutlineDiffTests.swift`: pairing, duplicates,
-  renumbering ranges, the line limit.
+  the old number of each element that stayed, the line limit.
 - `Tests/SimUseCoreTests/ActionSettleTests.swift`: each outcome on a fake
   clock, a result that arrives after the quiet time, a read that fails after
   the action (read once, no resend), withheld text, no numbers when not
-  settled or cut.
+  settled, numbers that stay and are not given again, the whole screen for a
+  large change and for another app, row aliases that follow the screen.
 - To be added with the commands: E2E on both platforms (among them a button
   that appears one second after the tap), and the
   `android-transition` scene of the baseline set as acceptance (the old build

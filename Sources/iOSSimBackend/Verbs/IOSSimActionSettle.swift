@@ -26,6 +26,7 @@ public enum IOSSimActionSettle {
                 fetch: {
                     let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(for: udid, logger: logger)
                     let (outline, appPackage, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid)
+                    last.screen = outline.text
                     last.payload = OutlineCache.makePayload(
                         outline: outline,
                         udid: udid,
@@ -36,7 +37,7 @@ public enum IOSSimActionSettle {
                     return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
                 }
             )
-            return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, udid: udid)
+            return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)
         }
     }
 
@@ -45,10 +46,11 @@ public enum IOSSimActionSettle {
         options.noWait ? nil : Watch(udid: udid, baseline: .read(udid: udid))
     }
 
-    /// The cache form of the latest read, kept beside the snapshot the
-    /// engine compares.
+    /// The cache form and the text of the latest read, kept beside the
+    /// snapshot the engine compares.
     private final class LastRead: @unchecked Sendable {
         var payload: OutlineCache.Payload?
+        var screen: String?
     }
 }
 
