@@ -53,6 +53,10 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     /// Set when another app is in front than at the last read, as
     /// `old -> new`. The numbers are then not offered.
     public var appChange: String? = nil
+    /// True when the screen lost most of the elements of the last read
+    /// and showed nothing new until the limit: probably the screen between
+    /// two screens, as when an app starts. The numbers are not offered.
+    public var emptied: Bool? = nil
 
     public init(
         outcome: Outcome,
@@ -110,6 +114,10 @@ public struct ActionObservation: Codable, Equatable, Sendable {
             out.append("The changed lines are not shown because the action entered text. Run `sim-use ui` to see the screen.")
         }
         out.append(contentsOf: lines)
+        if emptied == true {
+            out.append("Most of the screen is gone and nothing new is shown: it may still be loading. "
+                + "Wait for the element you expect with `sim-use wait`, then run `sim-use ui`.")
+        }
         if let appChange {
             out.append("Another app is in front now (\(appChange)): run `sim-use ui` to read it.")
         }
@@ -190,7 +198,13 @@ public enum ActionSettle {
             selector: nil, absent: false, stable: true,
             quiet: settings.quiet, timeout: settings.timeout, pollInterval: settings.pollInterval
         )
-        // Every read is counted here, over both rounds of watching.
+        func follow(_ left: TimeInterval) -> WaitRequest {
+            WaitRequest(
+                selector: nil, absent: false, stable: true,
+                quiet: settings.quiet, timeout: left, pollInterval: settings.pollInterval
+            )
+        }
+        // Every read is counted here, over all rounds of watching.
         var reads = 0
         func read() async throws -> WaitSnapshot {
             reads += 1
@@ -217,11 +231,25 @@ public enum ActionSettle {
                     // It moved, and there is no time left to see it rest.
                     (settled, last) = (false, later)
                 } else {
-                    let follow = WaitRequest(
-                        selector: nil, absent: false, stable: true,
-                        quiet: settings.quiet, timeout: left, pollInterval: settings.pollInterval
-                    )
-                    (settled, last) = Self.state(try await WaitEngine.observe(follow, now: now, sleep: sleep, fetch: read))
+                    (settled, last) = Self.state(try await WaitEngine.observe(follow(left), now: now, sleep: sleep, fetch: read))
+                }
+            }
+            // The screen rests, but it lost most of the last read and shows
+            // nothing new: the screen between two screens, as when an app
+            // starts. Watch until the next one comes or the limit is over.
+            if settled, let baseline, Self.emptied(from: baseline, to: last) {
+                let hollow = last
+                while settings.timeout - (now() - start) > 0 {
+                    try await sleep(settings.pollInterval)
+                    let later = try await read()
+                    guard later.signature != hollow.signature else { continue }
+                    let left = settings.timeout - (now() - start)
+                    if left <= 0 {
+                        (settled, last) = (false, later)
+                    } else {
+                        (settled, last) = Self.state(try await WaitEngine.observe(follow(left), now: now, sleep: sleep, fetch: read))
+                    }
+                    break
                 }
             }
         } catch {
@@ -252,9 +280,10 @@ public enum ActionSettle {
         let diff = OutlineDiff.between(old: baseline, new: last.entries.map(OutlineDiff.Item.init))
         let hasChanges = !diff.isEmpty || !diff.renumbered.isEmpty
         let cut = diff.changes.count > settings.lineLimit
-        let usable = settled && !settings.withholdText && !cut
+        let emptied = settled && Self.emptied(from: baseline, to: last)
+        let usable = settled && !settings.withholdText && !cut && !emptied
         let plainLines = settings.withholdText ? [] : diff.lines(limit: settings.lineLimit, newNumbers: false)
-        let observation = ActionObservation(
+        var observation = ActionObservation(
             outcome: settled ? (hasChanges ? .changed : .noChange) : .notSettled,
             seconds: seconds,
             reads: reads,
@@ -267,7 +296,15 @@ public enum ActionSettle {
             aliasesUsable: usable,
             elementCount: last.entries.count
         )
+        if emptied { observation.emptied = true }
         return Result(observation: observation, settled: usable ? last : nil, plainLines: plainLines)
+    }
+
+    /// At least half of the last read is gone, and nothing came or changed.
+    private static func emptied(from baseline: [OutlineDiff.Item], to snapshot: WaitSnapshot) -> Bool {
+        let diff = OutlineDiff.between(old: baseline, new: snapshot.entries.map(OutlineDiff.Item.init))
+        return diff.addedCount == 0 && diff.changedCount == 0
+            && diff.removedCount > 0 && diff.removedCount * 2 >= baseline.count
     }
 
     private static func state(_ outcome: WaitEngine.Outcome) -> (settled: Bool, last: WaitSnapshot) {

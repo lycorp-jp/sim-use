@@ -120,6 +120,45 @@ struct ActionSettleTests {
         #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
     }
 
+    @Test("a screen that only lost most of its elements is watched until the next screen comes")
+    func emptyScreenBetweenTwoScreens() async {
+        let home = [entry("Maps", at: 1), entry("Photos", at: 2, y: 50), entry("Settings", at: 3, y: 100), entry("Clock", role: "StaticText", at: 4, y: 800)]
+        let bar = [entry("Clock", role: "StaticText", at: 1, y: 800)]
+        let app = bar + [entry("General", at: 2, y: 300)]
+        let stage = Stage { $0 < 2.0 ? bar : app }
+        let result = await stage.observe(baseline: home, settings: quick)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.added == 1 && result.observation.removed == 3)
+        #expect(result.observation.emptied == nil)
+        #expect(result.observation.aliasesUsable)
+        #expect(result.observation.seconds >= 2.0)
+    }
+
+    @Test("a screen that stays without most of its elements gives no numbers and says that it may be loading")
+    func emptyScreenUntilTheLimit() async {
+        let home = [entry("Maps", at: 1), entry("Photos", at: 2, y: 50), entry("Settings", at: 3, y: 100), entry("Clock", role: "StaticText", at: 4, y: 800)]
+        let stage = Stage { _ in [entry("Clock", role: "StaticText", at: 1, y: 800)] }
+        let result = await stage.observe(baseline: home, settings: quick)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.emptied == true)
+        #expect(!result.observation.aliasesUsable)
+        #expect(result.settled == nil)
+        #expect(result.observation.seconds >= 3.0)
+        #expect(result.observation.text.contains("it may still be loading"))
+        #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
+    }
+
+    @Test("a few elements that went away, as a closed popup, are a settled change at once")
+    func closedPopup() async {
+        let before = [entry("Title", role: "Heading", at: 1), entry("Row", at: 2, y: 50), entry("Other", at: 3, y: 100), entry("OK", at: 4, y: 400)]
+        let stage = Stage { _ in Array(before.dropLast()) }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.removed == 1)
+        #expect(result.observation.aliasesUsable)
+        #expect(result.observation.seconds < 1.0)
+    }
+
     @Test("without an earlier read there is nothing to compare, and that is said")
     func noBaseline() async {
         let stage = Stage { _ in [entry("Save", at: 1)] }

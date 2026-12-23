@@ -84,11 +84,24 @@ agent may hold the old number. Runs are merged into ranges (`@3..@9 are now
 
 New numbers are given only when all of this holds: the screen settled, the
 lines were not cut at the limit, the text was not withheld, the same app is
-in front as at the last read, and the alias cache was written. Only the last, stable read writes the cache and the
+in front as at the last read, the screen is not an emptied one (see below),
+and the alias cache was written. Only the last, stable read writes the cache and the
 snapshot id; the reads in between do not touch it. In every other case the
 changed lines carry no new number, the renumbering is left out, and the text
 asks for a new `ui` before a number is used. A removed element keeps its old
 number in the line, because it is the only name the agent has for it.
+
+### An emptied screen
+
+An app that starts shows a screen without content for a moment, and that
+screen can rest longer than the quiet time. Found by hand on the iOS
+Simulator: a tap on the Settings icon of the home screen reported `-14`,
+settled, with numbers, before Settings drew anything. So a screen that lost
+at least half of the last read and has no new or changed element is not
+taken as the result: it is watched until it changes or the limit is over.
+When it stays like that, the outcome is `changed` with `emptied` set, no
+numbers are given, and the text says that the screen may still be loading.
+A popup that closes removes less than half of the read and settles as before.
 
 ### Text input
 
