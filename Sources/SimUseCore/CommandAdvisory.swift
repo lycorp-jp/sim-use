@@ -10,6 +10,9 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         case fullScreenTapTarget = "full_screen_tap_target"
         case orientationCalibrationFallback = "orientation_calibration_fallback"
         case remoteContentRecovery = "remote_content_recovery"
+        /// Another process draws a part of the screen, and the place of its
+        /// elements could not be found.
+        case remoteFramesUnknown = "remote_frames_unknown"
         /// An Xcode 27 resizable app session (Resize Mode) is active on
         /// the simulator: the frontmost app renders on a virtual
         /// "Resizable" display while every simulator primitive sim-use

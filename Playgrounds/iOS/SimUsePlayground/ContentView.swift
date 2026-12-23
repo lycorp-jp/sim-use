@@ -78,6 +78,8 @@ struct ContentView: View {
         // System
         case "permissions-test":
             PermissionsTestView()
+        case "share-sheet-test":
+            ShareSheetTestView()
 
         // Hardware
         case "button-test":
@@ -120,7 +122,8 @@ struct MainMenuView: View {
             ("chrome-test", "Chrome Test", "Navigation bar, toolbar and tab bar placement")
         ]),
         ("System", [
-            ("permissions-test", "Permissions Test", "System permission prompt dismissal")
+            ("permissions-test", "Permissions Test", "System permission prompt dismissal"),
+            ("share-sheet-test", "Share Sheet Test", "Controls that another process draws")
         ]),
         ("Hardware", [
             ("button-test", "Button Test", "Hardware button press detection")

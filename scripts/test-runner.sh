@@ -392,6 +392,7 @@ run_tests() {
             "RotateTests"
             "RoutedVideoTests"
             "ScreenshotTests"
+            "ShareSheetTests"
             "SideBarOutlineTests"
             "StreamVideoDebugTest"
             "StreamVideoTests"
