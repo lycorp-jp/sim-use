@@ -87,6 +87,9 @@ class WebPage:
         self.page = page
         self.server: PageServer | None = None
 
+    def turn(self, orientation: str) -> None:
+        self.device.turn(orientation)
+
     def open(self, screen: str) -> Truth:
         # A new address, so that nothing from the page before can arrive.
         self.close()

@@ -23,6 +23,7 @@ public struct AndroidCommand: ParsableCommand {
             AndroidTouchCommand.self,
             AndroidPasteCommand.self,
             AndroidKeyboardStateCommand.self,
+            AndroidWaitCommand.self,
             AndroidGestureCommand.self,
             AndroidMultiTouchCommand.self,
             AndroidScrollCommand.self,

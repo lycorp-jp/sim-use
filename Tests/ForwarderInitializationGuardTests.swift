@@ -199,6 +199,11 @@ struct ForwarderInitializationGuardTests {
         assertFullyInitialized(try KeyboardState.parse(["--udid", iosUDID]).makeIOSSubcommand())
     }
 
+    @Test("wait forwarder copies every field")
+    func wait() throws {
+        assertFullyInitialized(try Wait.parse(["--stable", "--udid", iosUDID]).makeIOSSubcommand())
+    }
+
     @Test("gesture forwarder copies every field")
     func gesture() throws {
         assertFullyInitialized(try Gesture.parse(["scroll-up", "--udid", iosUDID]).makeIOSSubcommand())

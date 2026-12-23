@@ -5,18 +5,22 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 import unittest.mock
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
+from baseline.rotate import RotationError, rotate  # noqa: E402
+from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.web import place  # noqa: E402
 import run  # noqa: E402
@@ -128,6 +132,12 @@ class ProblemTests(unittest.TestCase):
         self.assertEqual(triage(["wrong-target"], known), (["wrong-target"], [], ["missing"]))
         self.assertEqual(triage(["missing"], None), (["missing"], [], []))
 
+    def test_a_problem_that_occurs_sometimes_is_not_fixed_when_it_is_absent(self):
+        known = {"problems": ["false-tap"], "why": "limit", "sometimes": True}
+        self.assertEqual(triage([], known), ([], [], []))
+        self.assertEqual(triage(["false-tap"], known), ([], ["false-tap"], []))
+        self.assertEqual(triage(["missing"], known), (["missing"], [], []))
+
     def test_expectations(self):
         self.assertEqual(problems(self.result(expect="absent")), ["unwanted"])
         self.assertEqual(problems(self.result(expect="optional")), [])
@@ -139,7 +149,7 @@ class CompareTests(unittest.TestCase):
         elements = [element_result(found)]
         summary = summarize(elements, [], {"read_warm": [100, 101, 110]})
         self.old = {"host": "h", "device": "d", "scenes": [{
-            "id": "s", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
+            "id": "s", "orientation": "portrait", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
         self.new = copy.deepcopy(self.old)
 
     def test_equal_results(self):
@@ -171,6 +181,9 @@ class CompareTests(unittest.TestCase):
 
 class ReorderingDevice:
     """Two buttons that trade places on a trigger or on a tap on the third."""
+
+    def turn(self, _: str) -> None:
+        pass
 
     def open(self, _: str) -> Truth:
         self.order, self.log = ["a", "b", "swap"], []
@@ -265,6 +278,9 @@ class FormDevice:
     def __init__(self, events=None):
         self.events_of_fill = events or (lambda id, text: [{"id": id, "value": text, "seq": 1, "time": 0}])
 
+    def turn(self, _: str) -> None:
+        pass
+
     def open(self, _: str) -> Truth:
         self.shift, self.log = 0, []
         return truth(*(icon(id, 10 + 60 * n, tappable=True, input="é") for n, id in enumerate("ab")))
@@ -341,6 +357,76 @@ class FileTests(unittest.TestCase):
         self.assertEqual(len({scene["id"] for scene in scenes}), len(scenes))
         for known in (entry for scene in scenes for entry in scene["known"].values()):
             self.assertTrue(known["problems"] and known["why"])
+
+
+class SceneTests(unittest.TestCase):
+    PHONE = {"type": "iPhone-17", "runtime": "iOS-27-2"}
+    PAD = {"type": "iPad-mini-A17-Pro", "runtime": "iOS-26-5"}
+
+    def test_a_scene_can_be_for_some_devices_only(self):
+        self.assertTrue(runs_on({}, self.PHONE))
+        self.assertFalse(runs_on({"devices": ["iPad"]}, self.PHONE))
+        self.assertTrue(runs_on({"devices": ["iPhone-Duo", "iPad"]}, self.PAD))
+
+    def test_a_known_problem_can_be_for_one_runtime_only(self):
+        scene = {"known": {"a": {"problems": ["missing"], "why": "x"},
+                           "b": {"problems": ["missing"], "why": "y", "runtime": "iOS-26"}}}
+        self.assertEqual(list(known_on(scene, self.PHONE)), ["a"])
+        self.assertEqual(list(known_on(scene, self.PAD)), ["a", "b"])
+
+    def test_the_ids_in_scenes_json_are_unique(self):
+        ids = [scene["id"] for scene in load_scenes()]
+        self.assertEqual(len(set(ids)), len(ids))
+
+
+class RotateTests(unittest.TestCase):
+    """`rotate` believes the app, not the command."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.container = Path(directory.name)
+        (self.container / "Documents/baseline").mkdir(parents=True)
+        self.replace("ANIMATION", 0)
+        self.replace("_container", return_value=self.container)
+
+    def replace(self, name: str, *new, **mock):
+        patcher = patch(f"baseline.rotate.{name}", *new, **mock)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def app_reports(self, orientation: str) -> None:
+        (self.container / "Documents/baseline/interface.json").write_text(json.dumps({"orientation": orientation}))
+
+    def run_command(self, exit_code: int = 0, then: str | None = None):
+        def command(*_, **__):
+            if then:
+                self.app_reports(then)
+            return subprocess.CompletedProcess([], exit_code, "", "no such device")
+        return self.replace("subprocess.run", side_effect=command)
+
+    def test_it_returns_when_the_app_has_turned(self):
+        self.app_reports("portrait")
+        command = self.run_command(then="landscape-left")
+        rotate("U", "landscape-left", bundle_id="b", timeout=0)
+        self.assertEqual(command.call_count, 1)
+
+    def test_a_success_without_a_turn_is_an_error(self):
+        self.app_reports("portrait")
+        self.run_command()
+        with self.assertRaisesRegex(RotationError, "the app is in portrait"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_a_failed_command_is_an_error(self):
+        self.run_command(exit_code=1)
+        with self.assertRaisesRegex(RotationError, "no such device"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_the_right_orientation_needs_no_command(self):
+        self.app_reports("landscape-left")
+        command = self.run_command()
+        rotate("U", "landscape-left", bundle_id="b")
+        self.assertEqual(command.call_count, 0)
 
 
 if __name__ == "__main__":
