@@ -183,6 +183,9 @@ plan_for_file() {
             else
                 add_ios $IOS_SMOKE; add_android $ANDROID_SMOKE; note "$file" "smoke"
             fi ;;
+        # The wait loop and its flags are shared by both platforms.
+        Sources/SimUseCore/WaitEngine.swift|Sources/SimUseCore/Options/WaitOptions.swift)
+            add_ios WaitTests; add_android AndroidWaitTests; note "$file" "wait suites" ;;
         # Shared options, output and daemon code.
         Sources/SimUseCore/*|Sources/SimUse/*)
             add_ios $IOS_SMOKE; add_android $ANDROID_SMOKE; note "$file" "smoke" ;;
