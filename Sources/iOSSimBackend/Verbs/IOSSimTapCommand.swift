@@ -379,6 +379,15 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 stepMs: stepMs,
                 logger: logger
             )
+        } else if duration == nil {
+            // The default hold is a delay inside one HID event. Two events
+            // with a sleep between them can lose the first one when the
+            // transport has to connect again, after a reboot for example.
+            try await HIDInteractor.performHIDEvent(
+                FBSimulatorHIDEvent.tapAt(x: dispatchPoint.x, y: dispatchPoint.y, duration: Self.defaultHold),
+                for: device.resolved,
+                logger: logger
+            )
         } else if let duration = Self.hold(for: duration) {
             // Split the tap into down → sleep → up so iOS gesture
             // recognisers (notably UISwitch) observe a real hold. A
