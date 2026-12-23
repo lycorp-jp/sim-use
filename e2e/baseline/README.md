@@ -130,11 +130,13 @@ The runner deletes the files of the last run, starts the app on the screen and w
 
 ### Web scenes
 
-An entry with `"web": true` shows `web/page.html`, in Safari (`"screen": "safari"`) or in a web view of the Playground. The runner serves the page and the page sends its answers back, so a native part has nothing to record. The same page must work everywhere.
+An entry with `"web": "<file>"` shows that page from `web/`, in Safari (`"screen": "safari"`) or in a web view of the Playground. The runner serves the page and the page sends its answers back, so a native part has nothing to record. The same page must work everywhere.
 
 The page knows only its own viewport. It draws a square of one color at its top left corner, and the runner finds that square in a screenshot to know where the page is on the screen. Elements take their attributes from `data-id`, `data-role`, `data-expect` and `data-input`.
 
 `data-input` (`input` in the answers) is a text to enter after the taps. Each field gets a new page, because the keyboard of the field before can move the page. The page numbers and sends each new value of the field, and the last one must be equal to the text.
+
+`page.html` has the usual kinds of elements. `icons.html` has 35 small icons with space around them, at places that fit no regular grid. Safari and `WKWebView` do not put their content in the tree that sim-use reads, so sim-use finds it by testing points. WebKit answers with an element near the point, even when the point is on the background. That makes single small elements easy to find and hides how many a search misses, so the page has many.
 
 ### A scene that changes after the reading
 

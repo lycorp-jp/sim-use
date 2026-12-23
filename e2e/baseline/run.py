@@ -296,7 +296,7 @@ def command_run(args: argparse.Namespace) -> int:
     clean = True
     try:
         for scene in scenes:
-            source = WebPage(device) if scene.get("web") else device
+            source = WebPage(device, scene["web"]) if "web" in scene else device
             try:
                 outcome = run_scene(scene, source, tool, args.reads, args.cold_reads)
             finally:
