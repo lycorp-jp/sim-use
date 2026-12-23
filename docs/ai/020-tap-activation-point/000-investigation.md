@@ -52,11 +52,17 @@ switches. It covers the time only, and an agent must know it.
      probes the centre.
    - `tap @N`, `#N`, `--label`, `--id` and the batch step use it. `--point` does
      not change.
-2. **Hold a tap for 30 ms by default.** A tap without `--duration` is now
-   down, 30 ms, up. In a batch the hold is a delay inside one HID event, so
-   that the step stays one event that merges with its neighbours.
-   `--duration 0` gives the combined event.
-   30 ms is three times the shortest hold that worked.
+2. **Hold a tap for 30 ms by default.** A tap without `--duration` is one
+   HID event that holds a delay of 30 ms between down and up, also in a batch,
+   where the step stays one event that merges with its neighbours.
+   `--duration 0` gives the combined event without a hold, and a positive
+   `--duration` is down, sleep, up as before. 30 ms is three times the shortest
+   hold that worked.
+   - The first version sent the default hold as two events with a sleep
+     between them. The first tap after the daemon started or after a reboot
+     of the simulator then failed (`HIDRebootRecoveryTests`, and 2 of the
+     misses in the table above): the first event is lost while the transport
+     connects again. One event does not have this problem.
 
 ## Rejected
 
@@ -69,8 +75,8 @@ switches. It covers the time only, and an agent must know it.
 
 ## Results
 
-- Settings switch row with `tap @N`: 14 of 15 with the new default, 0 of 15
-  with `--duration 0`.
+- Settings switch row with `tap @N`: 30 of 30 with the new default, the first
+  tap after a daemon start included; 0 of 15 with `--duration 0`.
 - A React Native `Switch` (63 × 28 pt, activation point at the centre): 4 of 4
   with the new default, 1 of 6 with `--duration 0`. Its cause was the time only.
 - Baseline scene `ios-dense-controls`, three runs: the known `false-tap` of
@@ -79,6 +85,7 @@ switches. It covers the time only, and an agent must know it.
 
 ## Open
 
-- Two misses with a hold were the first tap after the daemon started. The
-  cause is unknown.
 - `long-press`, `swipe` and the physical iOS backend still use the centre.
+- The paste suite needs a simulator in English: it finds the edit menu by its
+  English labels. On a simulator in Chinese it fails with and without this
+  change.
