@@ -1,0 +1,95 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     The web scene of e2e/baseline. The page itself sends its answers and the
+     touches it received to the runner; see README.md. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseline web</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 16px/20px -apple-system, Roboto, sans-serif; color: #111; background: #fff; }
+  /* The runner finds this square in a screenshot, to know where the page is. */
+  #marker { position: absolute; left: 0; top: 0; width: 24px; height: 24px; background: #f0f; }
+  main { width: 340px; margin: 32px auto 0; }
+  section { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
+  h1, p { width: fit-content; }
+  h1 { font-size: 20px; line-height: 24px; }
+  button, .control { font: inherit; border: 0; border-radius: 6px; background: #dbe9ff; color: #0645ad; padding: 6px 10px; }
+  .icon { padding: 0; border-radius: 0; background: #0645ad; clip-path: circle(); }
+  .small { font-size: 10px; line-height: 12px; }
+  input[type=text] { width: 162px; height: 32px; font: inherit; border: 1px solid #888; border-radius: 6px; padding: 0 8px; }
+  input[type=checkbox] { width: 20px; height: 20px; }
+  iframe { width: 162px; height: 64px; border: 1px solid #ccc; }
+</style>
+<div id="marker" aria-hidden="true"></div>
+<main>
+  <h1 data-id="heading" data-role="heading">Baseline page</h1>
+  <p data-id="paragraph" data-role="text">Plain paragraph text.</p>
+  <section class="small">
+    <a href="#" data-id="terms" data-role="link">Terms</a>
+    <a href="#" data-id="privacy" data-role="link">Privacy</a>
+    <span data-id="note" data-role="text">Small note</span>
+  </section>
+  <section>
+    <button class="icon" style="width: 14px; height: 14px" aria-label="Icon 14" data-id="icon-14" data-role="button"></button>
+    <button class="icon" style="width: 20px; height: 20px" aria-label="Icon 20" data-id="icon-20" data-role="button"></button>
+    <button class="icon" style="width: 28px; height: 28px" aria-label="Icon 28" data-id="icon-28" data-role="button"></button>
+    <img src="square.svg" width="40" height="40" alt="Blue square" data-id="image" data-role="image">
+    <button style="padding: 0" data-id="image-button" data-role="button" data-name="Photo button"><img src="square.svg" width="40" height="40" alt="Photo button" style="display: block"></button>
+  </section>
+  <section>
+    <div class="control" role="button" tabindex="0" data-id="role-control" data-role="button">Role control</div>
+    <div class="control" data-id="div-control" data-role="button">Div control</div>
+    <input type="checkbox" aria-label="Accept" data-id="checkbox" data-role="checkbox">
+  </section>
+  <section>
+    <button data-id="open-1" data-role="button">Open</button>
+    <button data-id="open-2" data-role="button">Open</button>
+    <button aria-hidden="true" tabindex="-1" data-id="hidden" data-role="button" data-expect="absent">Hidden</button>
+    <baseline-shadow></baseline-shadow>
+  </section>
+  <section>
+    <iframe id="same" title="Same origin"></iframe>
+    <iframe id="cross" title="Cross origin"></iframe>
+  </section>
+  <section>
+    <input type="text" aria-label="Message" data-id="unicode-input" data-role="input" data-input="héllo 世界 😀" autocomplete="off" autocapitalize="off" autocorrect="off">
+    <input type="text" aria-label="Search" data-id="ascii-input" data-role="input" data-input="plain text 123" autocomplete="off" autocapitalize="off" autocorrect="off">
+  </section>
+</main>
+<script src="scene.js"></script>
+<script>
+  customElements.define("baseline-shadow", class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = `<style>button { font: inherit; border: 0; border-radius: 6px; background: #dbe9ff; color: #0645ad; padding: 6px 10px; }</style>
+        <button data-id="shadow" data-role="button">Shadow</button>`;
+    }
+  });
+  const frames = [["same", location.hostname], ["cross", location.hostname === "localhost" ? "127.0.0.1" : "localhost"]];
+  const nested = {};
+  function publish() {
+    if (Object.keys(nested).length < frames.length) return;
+    const elements = collect(document);
+    for (const [name] of frames) {
+      const frame = document.getElementById(name);
+      const box = frame.getBoundingClientRect();
+      for (const element of nested[name]) {
+        const [x, y, width, height] = element.frame;
+        elements.push({ ...element, frame: [x + box.x + frame.clientLeft, y + box.y + frame.clientTop, width, height] });
+      }
+    }
+    // The inputs are last, because the keyboard can move the page.
+    elements.sort((a, b) => (a.input !== null) - (b.input !== null));
+    const box = document.querySelector("main").getBoundingClientRect();
+    send("truth", { ratio: devicePixelRatio, marker: 24, area: [box.x, box.y, box.width, box.height], elements });
+  }
+  addEventListener("message", ({ data }) => { nested[data.name] = data.elements; publish(); });
+  addEventListener("resize", publish);
+  for (const [name, host] of frames) {
+    document.getElementById(name).src = `http://${host}:${location.port}/frame.html#${name}`;
+  }
+  listen(document);
+</script>
+</html>

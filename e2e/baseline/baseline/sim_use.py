@@ -15,6 +15,8 @@ class SimUse(Adapter):
     def __init__(self, device: str, options: dict[str, str]):
         super().__init__(device, options)
         self.binary = options.get("bin", "sim-use")
+        #: "id" taps `#<id>`, which reads the screen again, where there is one.
+        self.refs = options.get("refs", "alias")
 
     def _run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([self.binary, *arguments], capture_output=True, text=True, timeout=120)
@@ -41,7 +43,15 @@ class SimUse(Adapter):
         ]
 
     def tap(self, element: ReadElement) -> TapResult:
-        done = self._run("tap", str(element.handle), "--device", self.device)
+        by_id = self.refs == "id" and element.id
+        done = self._run("tap", f"#{element.id}" if by_id else str(element.handle), "--device", self.device)
+        return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip(), ref="id" if by_id else "alias")
+
+    def fill(self, element: ReadElement, text: str) -> TapResult:
+        if not (tap := self.tap(element)).ok:
+            return tap
+        # `type` presses the keys of a US keyboard; the skill says to paste the rest.
+        done = self._run("type" if text.isascii() else "paste", text, "--device", self.device)
         return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip())
 
     def close(self) -> None:
