@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
+from baseline.device import IOSSimulator  # noqa: E402
 from baseline.rotate import RotationError, rotate  # noqa: E402
 from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
@@ -91,6 +92,20 @@ class MatchTests(unittest.TestCase):
             back = match(layers, [ReadElement("FRONT", Frame(10, 10, 12, 12)),
                                   ReadElement("BACK", Frame(10, 10, 12, 12), id=id)])[0][0]
             self.assertEqual(problems(element_result(back)), ["unwanted"])
+
+    def test_a_key_of_the_keyboard_is_not_the_hidden_element_behind_it(self):
+        [back], _ = match(truth(icon("back", expect="absent")), [ReadElement("I", Frame(10, 10, 12, 12))])
+        self.assertEqual(problems(element_result(back)), [])
+
+
+class DeviceTests(unittest.TestCase):
+    def test_a_scene_opens_with_the_software_keyboard_after_a_tool_typed(self):
+        device = IOSSimulator("UDID")
+        with patch.object(device, "_simctl") as simctl:
+            device.launch("baseline-keypad")
+        keyboard, launch = simctl.call_args_list
+        self.assertEqual(keyboard.args[-3:], ("AutomaticMinimizationEnabled", "-bool", "false"))
+        self.assertEqual(launch.args[0], "launch")
 
 
 class ProblemTests(unittest.TestCase):

@@ -103,6 +103,10 @@ class IOSSimulator:
                            "is this build of it installed?")
 
     def launch(self, screen: str | None = None, environment: dict[str, str] | None = None) -> None:
+        # iOS hides the software keyboard after a tool typed with hardware key
+        # events, and keeps that also after a restart of the device.
+        self._simctl("spawn", self.udid, "defaults", "write", "com.apple.keyboard.preferences",
+                     "AutomaticMinimizationEnabled", "-bool", "false")
         arguments = ("--launch-arg", f"screen={screen}") if screen else ()
         self._simctl("launch", "--terminate-running-process", self.udid, IOS_BUNDLE_ID, *arguments,
                      environment={f"SIMCTL_CHILD_{k}": v for k, v in (environment or {}).items()})
