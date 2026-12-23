@@ -54,6 +54,7 @@ private final class FakeScreen {
             "role": control.role, "AXLabel": control.label, "pid": control.pid,
             "AXFrame": NSStringFromRect(f),
             "frame": ["x": f.minX, "y": f.minY, "width": f.width, "height": f.height] as [String: Any],
+            "activation_point": ["x": f.midX, "y": f.midY] as [String: Any],
         ]
     }
 
@@ -83,6 +84,10 @@ private final class FakeScreen {
             if let rect = CollapsedChildrenRecovery.rect(of: node) {
                 #expect(NSRectFromString(node["AXFrame"] as? String ?? "") == rect)
                 #expect(frames.updateValue(rect, forKey: label) == nil, "\(label) is in the tree two times")
+                // The activation point moves with the frame.
+                let point = node["activation_point"] as? [String: Any]
+                #expect((point?["x"] as? NSNumber)?.doubleValue == Double(rect.midX), "activation point of \(label)")
+                #expect((point?["y"] as? NSNumber)?.doubleValue == Double(rect.midY), "activation point of \(label)")
             }
         }
         return frames

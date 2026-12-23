@@ -77,7 +77,7 @@ struct Tap: SimUseExecutableCommand {
     @Option(
         name: .customLong("duration"),
         help: ArgumentHelp(
-            "How long to hold the touch between down and up in seconds. Default: 0.03, because controls such as UISwitch (`CheckBox` in the outline) ignore a touch that is down for no time. Pass 0 for a single combined HID event."
+            "How long to hold the touch between down and up in seconds. Default for a single-finger tap on an iOS simulator: 0.03, because controls such as UISwitch (`CheckBox` in the outline) ignore a touch that is down for no time. Pass 0 for a single combined HID event."
         )
     )
     var duration: Double?

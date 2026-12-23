@@ -233,9 +233,11 @@ public enum OutlineFormatter {
     /// The activation point of an element, when it is more than a point away
     /// from the centre that a tap uses by default.
     static func touch(of element: AccessibilityElement, in frame: Outline.Frame) -> Outline.Point? {
-        guard let point = element.touchPoint else { return nil }
+        guard let point = element.activationInFrame else { return nil }
         let x = Int(point.x.rounded())
         let y = Int(point.y.rounded())
+        // Rounding can move the point onto the edge, which the next element can own.
+        guard x >= frame.x, x < frame.x + frame.width, y >= frame.y, y < frame.y + frame.height else { return nil }
         guard abs(x - (frame.x + frame.width / 2)) > 1 || abs(y - (frame.y + frame.height / 2)) > 1 else { return nil }
         return Outline.Point(x: x, y: y)
     }

@@ -85,22 +85,49 @@ struct ActivationPointTests {
         #expect(entry.touchX == 10)
     }
 
-    @Test("a tap by label or id goes to the activation point")
+    @Test("a tap by label or id goes to the activation point; other gestures keep the centre")
     func resolver() throws {
         let roots = try decodeTree(settingsTree)
-        let byLabel = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: .label("Haptics"))
-        #expect(byLabel.x == 336.5)
-        #expect(byLabel.y == 497)
-        let byID = try AccessibilityTargetResolver.resolveCenterPoint(roots: roots, query: .id("dictation"))
-        #expect(byID.x == 201)
-        #expect(byID.y == 826.5)
+        let tap = try AccessibilityTargetResolver.resolveTarget(roots: roots, query: .label("Haptics"), touch: .activation)
+        #expect(tap.x == 336.5)
+        #expect(tap.y == 497)
+        // Long-press and the paste menu use the default policy.
+        let other = try AccessibilityTargetResolver.resolveTarget(roots: roots, query: .label("Haptics"))
+        #expect(other.x == 201)
+        #expect(other.y == 497)
+        let outside = try AccessibilityTargetResolver.resolveTarget(roots: roots, query: .id("dictation"), touch: .activation)
+        #expect(outside.x == 201)
+        #expect(outside.y == 826.5)
     }
 
-    @Test("a tap without a duration holds, and zero asks for the combined event")
-    func hold() {
-        #expect(IOSSimTapCommand.hold(for: nil) == 0.03)
-        #expect(IOSSimTapCommand.hold(for: 0) == nil)
-        #expect(IOSSimTapCommand.hold(for: 0.5) == 0.5)
+    @Test("a point on the right or bottom edge belongs to the next element")
+    func edges() throws {
+        func element(_ x: Double, _ y: Double) throws -> AccessibilityElement {
+            let json = #"{"type":"Button","AXLabel":"A","frame":{"x":0,"y":0,"width":100,"height":44},"activation_point":{"x":\#(x),"y":\#(y)}}"#
+            return try JSONDecoder().decode(AccessibilityElement.self, from: Data(json.utf8))
+        }
+        let frame = Outline.Frame(x: 0, y: 0, width: 100, height: 44)
+        #expect(try element(100, 22).activationInFrame == nil)
+        #expect(try element(50, 44).activationInFrame == nil)
+        // 99.8 is inside, and rounds to 100, where a neighbour can start.
+        #expect(try element(99.8, 22).activationInFrame != nil)
+        #expect(OutlineFormatter.touch(of: try element(99.8, 22), in: frame) == nil)
+        #expect(OutlineFormatter.touch(of: try element(90, 22), in: frame) == Outline.Point(x: 90, y: 22))
+    }
+
+    @Test("(0, 0) is the placeholder of an element off the screen, also in a frame at the origin")
+    func origin() throws {
+        let json = #"{"type":"Button","AXLabel":"A","frame":{"x":0,"y":0,"width":100,"height":44},"activation_point":{"x":0,"y":0}}"#
+        let element = try JSONDecoder().decode(AccessibilityElement.self, from: Data(json.utf8))
+        #expect(element.activationInFrame == nil)
+        #expect(OutlineFormatter.touch(of: element, in: Outline.Frame(x: 0, y: 0, width: 100, height: 44)) == nil)
+    }
+
+    @Test("a tap without a duration is one event with a hold; zero is the combined event")
+    func dispatch() {
+        #expect(IOSSimTapCommand.dispatch(for: nil) == .held(0.03))
+        #expect(IOSSimTapCommand.dispatch(for: 0) == .combined)
+        #expect(IOSSimTapCommand.dispatch(for: 0.5) == .split(0.5))
     }
 
     @Test("the outline JSON has `touch` only where it differs from the centre")

@@ -44,14 +44,26 @@ switches. It covers the time only, and an agent must know it.
    366), and other elements report their centre. idb does not read this
    attribute, so `patches/idb/activation-point.patch` adds the key
    `activation_point` and sim-use requests it for full reads.
-   - It is used only when it is inside the frame of the element. A row off the
-     screen reports (0, 0), and an element from a point probe has no value.
+   - It is used only when it is inside the frame of the element, with the
+     right and bottom edge excluded, because those can belong to the next
+     element; the rounded point of the alias cache is checked again. (0, 0) is
+     never used: a row off the screen reports it, also when its frame holds
+     the origin. An element from a point probe has no value.
    - The outline entry and the alias cache keep the centre and get the
      optional `touch`, present only when it is more than one point from the
-     centre. The check of [017](../017-alias-verification/000-plan.md) still
-     probes the centre.
-   - `tap @N`, `#N`, `--label`, `--id` and the batch step use it. `--point` does
-     not change.
+     centre.
+   - A target with a `touch` skips the point probe of
+     [017](../017-alias-verification/000-plan.md) and takes the full read. The
+     probe proves the centre only and a point read has no activation point, so
+     a row that became narrower around the same centre passed the probe and
+     was touched at the old place, outside the row. A target without `touch`
+     keeps the probe.
+   - A frame that [the share sheet correction](../../../Sources/iOSSimBackend/A11y/RemoteFrameCorrector.swift)
+     moves takes its activation point with it.
+   - Only `tap` uses it: `tap @N`, `#N`, `--label`, `--id`, with any
+     `--duration`, and the tap step of a batch. `long-press` and the menu press
+     of `paste --target-id` go through the same resolver and keep the centre.
+     `--point` does not change.
 2. **Hold a tap for 30 ms by default.** A tap without `--duration` is one
    HID event that holds a delay of 30 ms between down and up, also in a batch,
    where the step stays one event that merges with its neighbours.
@@ -85,7 +97,7 @@ switches. It covers the time only, and an agent must know it.
 
 ## Open
 
-- `long-press`, `swipe` and the physical iOS backend still use the centre.
+- `long-press`, `paste`, `swipe` and the physical iOS backend use the centre, on purpose for the first two: a long press on a row is not a press on its switch.
 - The paste suite needs a simulator in English: it finds the edit menu by its
   English labels. On a simulator in Chinese it fails with and without this
   change.

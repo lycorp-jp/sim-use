@@ -315,6 +315,12 @@ final class RemoteFrameCorrector {
             node["AXFrame"] = NSStringFromRect(frame)
             node["frame"] = ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height]
         }
+        // The activation point is in the same space as the frame. One that stayed behind could
+        // be inside the moved frame by chance and send the touch to the wrong place.
+        if let point = node["activation_point"] as? [String: Any],
+           let x = (point["x"] as? NSNumber)?.doubleValue, let y = (point["y"] as? NSNumber)?.doubleValue {
+            node["activation_point"] = ["x": x + offset.dx, "y": y + offset.dy]
+        }
         if let children = node["children"] as? [[String: Any]] {
             node["children"] = children.map { moved($0, by: offset) }
         }

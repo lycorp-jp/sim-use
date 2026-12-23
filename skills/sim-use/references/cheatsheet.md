@@ -201,7 +201,7 @@ sim-use ios key-combo --modifiers 227,225 --key 4     # Cmd+Shift+A
 |---|---|---|---|
 | `--pre-delay` | 0–10s | Delay before action | tap, swipe, gesture |
 | `--post-delay` | 0–10s | Delay after action | tap, swipe, gesture |
-| `--duration` | 0–10s | Action duration | swipe, gesture, button, key, tap (default 0.03s on iOS simulators after 0.16.2) |
+| `--duration` | 0–10s | Action duration | swipe, gesture, button, key, tap (default 0.03s for a single-finger tap on an iOS simulator after 0.16.2) |
 | `--delay` | 0–5s | Between-item delay | key-sequence, touch |
 
 ## UDID auto-resolution

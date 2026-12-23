@@ -115,17 +115,16 @@ public struct AccessibilityElement: Decodable {
         return normalizedValue ?? ""
     }
 
-    /// The point to touch: the activation point when it is a real point of the
-    /// element, the centre of the frame otherwise. An element off the screen
-    /// reports (0, 0), and most elements report their centre.
-    public var touchPoint: (x: Double, y: Double)? {
-        guard let frame, frame.width > 0, frame.height > 0 else { return nil }
-        if let point = activationPoint,
-           point.x >= frame.x, point.x <= frame.x + frame.width,
-           point.y >= frame.y, point.y <= frame.y + frame.height {
-            return (point.x, point.y)
-        }
-        return (frame.x + frame.width / 2, frame.y + frame.height / 2)
+    /// The activation point when it is a real point of the element, nil
+    /// otherwise. An element off the screen reports (0, 0), also when its
+    /// frame holds the origin, and the right and bottom edge of a frame can
+    /// already belong to the next element.
+    public var activationInFrame: (x: Double, y: Double)? {
+        guard let frame, frame.width > 0, frame.height > 0, let point = activationPoint else { return nil }
+        guard point.x != 0 || point.y != 0 else { return nil }
+        guard point.x >= frame.x, point.x < frame.x + frame.width,
+              point.y >= frame.y, point.y < frame.y + frame.height else { return nil }
+        return (point.x, point.y)
     }
 
     public var isActionable: Bool {

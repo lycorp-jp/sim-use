@@ -31,9 +31,13 @@ package struct AliasVerification {
     private let uniqueKey: KeyPath<Entry, String?>?
     private let peers: [Entry]
 
-    package init(target: Entry, cached: OutlineCache.Payload) {
+    /// The caller touches the activation point of the target, not its centre.
+    private let touchesActivationPoint: Bool
+
+    package init(target: Entry, cached: OutlineCache.Payload, touchesActivationPoint: Bool = false) {
         self.target = target
         self.cached = cached
+        self.touchesActivationPoint = touchesActivationPoint
         self.peers = cached.entries.filter { $0.role == target.role && $0.label == target.label }
         self.uniqueKey = [\Entry.uniqueId, \Entry.resourceId].first { key in
             guard let id = target[keyPath: key], !id.isEmpty else { return false }
@@ -42,7 +46,12 @@ package struct AliasVerification {
     }
 
     package var shouldProbe: Bool {
-        cached.snapshotId != nil && (uniqueKey != nil || (peers.count == 1 && !target.label.isEmpty))
+        // A point probe proves the centre only, and a point read has no
+        // activation point. An off-centre touch that the cache holds can be
+        // outside the element by now (a row that became narrower with the same
+        // centre), so that target takes the full read and its fresh point.
+        if touchesActivationPoint, target.touch != nil { return false }
+        return cached.snapshotId != nil && (uniqueKey != nil || (peers.count == 1 && !target.label.isEmpty))
     }
 
     private func sameApp(_ live: Snapshot) -> Bool {

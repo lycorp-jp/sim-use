@@ -300,11 +300,21 @@ public struct AccessibilityTargetResolver {
         public let advisory: CommandAdvisory?
     }
 
+    /// Where a resolved element is touched.
+    public enum TouchPolicy: Sendable {
+        /// The centre of the frame.
+        case center
+        /// The activation point when the element has one inside its frame:
+        /// the switch of a row that hosts one. Only `tap` uses it.
+        case activation
+    }
+
     public static func resolveTarget(
         roots: [AccessibilityElement],
         query: AccessibilityQuery,
         elementType: String? = nil,
-        frameFilter: FrameFilter? = nil
+        frameFilter: FrameFilter? = nil,
+        touch: TouchPolicy = .center
     ) throws -> ResolvedTarget {
         var allElements = roots.flatMap { $0.flattened() }
 
@@ -334,9 +344,9 @@ public struct AccessibilityTargetResolver {
             throw ElementResolutionError.invalidFrame(reason: "Matched element has an invalid frame size (\(frame.width)x\(frame.height)).")
         }
 
-        let touch = matchedElement.touchPoint
-        let centerX = touch?.x ?? frame.x + (frame.width / 2.0)
-        let centerY = touch?.y ?? frame.y + (frame.height / 2.0)
+        let activation = touch == .activation ? matchedElement.activationInFrame : nil
+        let centerX = activation?.x ?? frame.x + (frame.width / 2.0)
+        let centerY = activation?.y ?? frame.y + (frame.height / 2.0)
         let advisory = query.tapAdvisoryQuery.flatMap {
             FullScreenTapAdvisory.advisory(matched: frame, roots: roots, query: $0)
         }
