@@ -165,13 +165,46 @@ enum PasteEditMenu {
     }
 
     static func items(in roots: [AccessibilityElement]) -> [Item] {
-        roots.flatMap { $0.flattened() }.compactMap { element in
-            guard element.enabled != false,
-                  let type = element.type, ["Button", "MenuItem", "StaticText"].contains(type),
-                  let label = element.normalizedLabel, let frame = element.frame,
-                  frame.width > 0, frame.height > 0 else { return nil }
-            return Item(label: label, frame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), identifier: element.normalizedUniqueId)
+        roots.flatMap { $0.flattened() }.compactMap(item(of:))
+    }
+
+    private static func item(of element: AccessibilityElement) -> Item? {
+        guard element.enabled != false,
+              let type = element.type, ["Button", "MenuItem", "StaticText"].contains(type),
+              let label = element.normalizedLabel, let frame = element.frame,
+              frame.width > 0, frame.height > 0 else { return nil }
+        return Item(label: label, frame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), identifier: element.normalizedUniqueId)
+    }
+
+    /// The actions of a menu without a group, after the baseline. The tree
+    /// does not say which buttons belong to the menu, so they must have the
+    /// shape of one menu: rows of buttons side by side, one row below the
+    /// other, and Paste and Select All there one time at most. Without that,
+    /// no button is an action.
+    private static func ungroupedActionItems(_ actions: [AccessibilityElement], excluding baseline: [Item]) -> [Item] {
+        let items = actions.compactMap(item(of:)).filter { !$0.isPreexisting(in: baseline) }
+        guard items.filter({ pasteLabels.contains($0.label) }).count <= 1,
+              items.filter({ selectAllLabels.contains($0.label) }).count <= 1 else { return [] }
+        var rows: [CGRect] = []
+        for (_, row) in Dictionary(grouping: items.map(\.frame), by: { $0.minY.rounded() }).sorted(by: { $0.key < $1.key }) {
+            let tiles = row.sorted { $0.minX < $1.minX }
+            // The buttons of one row touch each other.
+            for (left, right) in zip(tiles, tiles.dropFirst()) {
+                let gap = right.minX - left.maxX
+                guard gap >= -1, gap <= 8 else { return [] }
+            }
+            rows.append(tiles.reduce(CGRect.null) { $0.union($1) })
         }
+        guard let narrowest = rows.map(\.width).min() else { return [] }
+        let shared = rows.reduce((min: -CGFloat.infinity, max: CGFloat.infinity)) { (max($0.min, $1.minX), min($0.max, $1.maxX)) }
+        guard shared.max - shared.min >= narrowest / 2 else { return [] }
+        // A row with an identifier, as "Search Web" has, is not among the
+        // actions and leaves its place and two separators empty.
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            let gap = lower.minY - upper.maxY
+            guard gap >= -1, gap <= 96 else { return [] }
+        }
+        return items
     }
 
     static func actionItems(in roots: [AccessibilityElement], excluding baseline: [Item], web: Bool = false) -> [Item] {
@@ -189,7 +222,9 @@ enum PasteEditMenu {
             candidates = items(in: menus)
         } else {
             switch presentation(in: roots, web: web) {
-            case .modal(let menu): candidates = items(in: menu.groups.isEmpty ? menu.ungrouped : menu.groups)
+            case .modal(let menu):
+                if menu.groups.isEmpty { return ungroupedActionItems(menu.ungrouped, excluding: baseline) }
+                candidates = items(in: menu.groups)
             case .callout(let actions): candidates = items(in: actions)
             case .absent, .typed, .ambiguous: candidates = []
             }
@@ -332,14 +367,16 @@ enum PasteEditMenu {
     private static func ungroupedModalActions(in children: [AccessibilityElement], screen: AccessibilityElement.Frame) -> [AccessibilityElement] {
         let bounds = CGRect(x: screen.x, y: screen.y, width: screen.width, height: screen.height)
         let actions = children.filter { element in
+            // A button with children is not an action: a child could bring a label that these checks never see.
             guard ["Button", "MenuItem"].contains(element.type ?? ""), element.enabled != false,
+                  element.children?.isEmpty != false,
                   element.normalizedUniqueId?.isEmpty != false,
                   element.traits?.contains("KeyboardKey") != true,
                   let frame = element.frame, frame.width > 0, frame.height > 0 else { return false }
             let rect = CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
             return rect != bounds && bounds.contains(rect)
         }
-        return items(in: actions).contains { editingLabels.contains($0.label) } ? actions : []
+        return actions.compactMap(item(of:)).contains { editingLabels.contains($0.label) } ? actions : []
     }
 
     private static func presentation(in roots: [AccessibilityElement], web: Bool = false) -> Presentation {
