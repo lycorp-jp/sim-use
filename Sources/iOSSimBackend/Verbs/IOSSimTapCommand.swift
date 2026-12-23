@@ -12,7 +12,7 @@ import SimUseCore
 public struct IOSSimTapCommand: SimUseExecutableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "tap",
-        abstract: "Tap on a specific point on the screen, or locate an element by accessibility and tap its center."
+        abstract: "Tap on a specific point on the screen, or locate an element by accessibility and tap it."
     )
 
     @Argument(help: ArgumentHelp(
@@ -26,7 +26,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     @Option(
         name: .customLong("duration"),
         help: ArgumentHelp(
-            "How long to hold the touch between down and up in seconds. Omitted by default — the tap is dispatched as a single combined HID event for minimum latency. Provide a small positive value (e.g. 0.05) when targeting controls whose gesture recognisers ignore zero-duration HID taps, most notably UISwitch (`CheckBox` in the outline)."
+            "How long to hold the touch between down and up in seconds. Default for a single-finger tap on an iOS simulator: 0.03, because controls such as UISwitch (`CheckBox` in the outline) ignore a touch that is down for no time. Pass 0 for a single combined HID event."
         )
     )
     public var duration: Double?
@@ -162,7 +162,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             multiTouch: multiTouch,
             device: device,
             json: json,
-            settle: settle
+            settle: settle,
+            touch: .activation
         )
     }
 
@@ -181,7 +182,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         multiTouch: MultiTouchOptions,
         device: DeviceOptions,
         json: JSONOutputOptions,
-        settle: SettleOptions
+        settle: SettleOptions,
+        touch: AccessibilityTargetResolver.TouchPolicy
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
         // The caller's last read, before anything is sent.
@@ -223,9 +225,10 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
                     delayedBeforeVerification = true
-                    let (match, observation) = try await verifiedTarget(entry, cached: payload, logger: logger)
-                    resolvedPoint = (Double(match.x), Double(match.y))
-                    resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(match.x), \(match.y))"
+                    let (match, observation) = try await verifiedTarget(entry, cached: payload, touch: touch, logger: logger)
+                    let point = touch == .activation ? (x: match.touchX, y: match.touchY) : (x: match.x, y: match.y)
+                    resolvedPoint = (Double(point.x), Double(point.y))
+                    resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(point.x), \(point.y))"
                     calibration = observation.calibration
                     resolvedAdvisory = CommandAdvisory.merged([
                         observation.advisory,
@@ -251,6 +254,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                         pollInterval: timing.pollInterval,
                         elementType: targeting.elementType,
                         frameFilter: frameFilter,
+                        touch: touch,
                         logger: logger
                     )
                     resolvedPoint = hidTarget.ui
@@ -305,6 +309,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     pollInterval: timing.pollInterval,
                     elementType: targeting.elementType,
                     frameFilter: frameFilter,
+                    touch: touch,
                     logger: logger
                 )
                 resolvedPoint = hidTarget.ui
@@ -379,12 +384,20 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 stepMs: stepMs,
                 logger: logger
             )
-        } else if let duration, duration > 0 {
+        } else if case .held(let hold) = Self.dispatch(for: duration) {
+            // The default hold is a delay inside one HID event. Two events
+            // with a sleep between them can lose the first one when the
+            // transport has to connect again, after a reboot for example.
+            try await HIDInteractor.performHIDEvent(
+                FBSimulatorHIDEvent.tapAt(x: dispatchPoint.x, y: dispatchPoint.y, duration: hold),
+                for: device.resolved,
+                logger: logger
+            )
+        } else if case .split(let duration) = Self.dispatch(for: duration) {
             // Split the tap into down → sleep → up so iOS gesture
-            // recognisers (notably UISwitch in merged-a11y cells) observe
-            // a real hold duration. A combined `.tapAt` event submits
-            // down and up effectively simultaneously and is ignored by
-            // some recognisers.
+            // recognisers (notably UISwitch) observe a real hold. A
+            // combined `.tapAt` event submits down and up effectively
+            // simultaneously and is ignored by some recognisers.
             logger.info().log("Touch down (hold \(duration)s)")
             try await HIDInteractor.performHIDEvent(
                 FBSimulatorHIDEvent.touch(direction: .down, x: dispatchPoint.x, y: dispatchPoint.y),
@@ -417,10 +430,31 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         return result
     }
 
+    /// The hold of a tap that names none. A finger is never down for no time:
+    /// with a combined down and up event a UISwitch turned in 4 of 28 taps,
+    /// and with a hold of 10 ms or more in 110 of 111.
+    static let defaultHold = 0.03
+
+    /// How a single-finger tap is sent.
+    enum Dispatch: Equatable {
+        /// One HID event with down and up at the same moment: `--duration 0`.
+        case combined
+        /// One HID event with a delay between down and up: no `--duration`.
+        case held(Double)
+        /// Down, a sleep of the host, up: a positive `--duration`.
+        case split(Double)
+    }
+
+    static func dispatch(for duration: Double?) -> Dispatch {
+        guard let duration else { return .held(defaultHold) }
+        return duration > 0 ? .split(duration) : .combined
+    }
+
     private static func verifiedTarget(
-        _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload, logger: SimUseLogger
+        _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload,
+        touch: AccessibilityTargetResolver.TouchPolicy, logger: SimUseLogger
     ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult) {
-        let verification = AliasVerification(target: entry, cached: cached)
+        let verification = AliasVerification(target: entry, cached: cached, touchesActivationPoint: touch == .activation)
         func observe(_ point: AccessibilityPoint?) async throws -> (OutlineCache.Payload, AccessibilityFetcher.FetchResult) {
             let result = try await AccessibilityFetcher.fetchAccessibilityInfo(for: cached.udid, point: point, logger: logger)
             let (outline, app, pid) = IOSSimDescribeUICommand.render(result, udid: cached.udid)

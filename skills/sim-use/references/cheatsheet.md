@@ -71,7 +71,7 @@ sim-use swipe --from 50,500 --to 350,500
 sim-use long-press @5               # default 0.8s hold
 sim-use long-press --label "Photos" # selector targeting
 sim-use long-press @5 --duration 1.2  # custom hold time
-sim-use tap @5 --duration 0.05      # brief hold for toggles/switches
+sim-use tap @5 --duration 0.05      # a longer hold; releases up to 0.16.2 need it for toggles/switches
 sim-use tap @5 --pre-delay 0.3      # wait before tapping
 ```
 
@@ -201,7 +201,7 @@ sim-use ios key-combo --modifiers 227,225 --key 4     # Cmd+Shift+A
 |---|---|---|---|
 | `--pre-delay` | 0–10s | Delay before action | tap, swipe, gesture |
 | `--post-delay` | 0–10s | Delay after action | tap, swipe, gesture |
-| `--duration` | 0–10s | Action duration | swipe, gesture, button, key, tap (opt-in for toggles) |
+| `--duration` | 0–10s | Action duration | swipe, gesture, button, key, tap (default 0.03s for a single-finger tap on an iOS simulator after 0.16.2) |
 | `--delay` | 0–5s | Between-item delay | key-sequence, touch |
 
 ## UDID auto-resolution

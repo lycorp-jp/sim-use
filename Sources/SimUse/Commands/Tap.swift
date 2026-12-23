@@ -15,7 +15,7 @@ import iOSDeviceBackend
 /// declaration is identical to the one consumed by `sim-use ios tap`.
 struct Tap: SimUseExecutableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Tap on a specific point on the screen, or locate an element by accessibility and tap its center.",
+        abstract: "Tap on a specific point on the screen, or locate an element by accessibility and tap it.",
         discussion: """
         Workflow: run `sim-use describe-ui` first to capture an
         outline of the current screen — every visible element gets an
@@ -62,7 +62,7 @@ struct Tap: SimUseExecutableCommand {
           sim-use tap -x 540 -y 1268                                   # raw coordinates (last resort)
           sim-use tap --point 540,1268                                 # same, coordinate-pair form
           sim-use tap -x 540 -y 200 --coordinate-space ui              # outline (visual-space) coordinates on a rotated device
-          sim-use tap @11 --duration 0.05                              # hold briefly — needed for some UISwitch toggles
+          sim-use tap @11 --duration 0                                 # one combined HID event, without the default hold of 0.03 s
         """
     )
 
@@ -77,7 +77,7 @@ struct Tap: SimUseExecutableCommand {
     @Option(
         name: .customLong("duration"),
         help: ArgumentHelp(
-            "How long to hold the touch between down and up in seconds. Omitted by default — the tap is dispatched as a single combined HID event for minimum latency. Provide a small positive value (e.g. 0.05) when targeting controls whose gesture recognisers ignore zero-duration HID taps, most notably UISwitch (`CheckBox` in the outline)."
+            "How long to hold the touch between down and up in seconds. Default for a single-finger tap on an iOS simulator: 0.03, because controls such as UISwitch (`CheckBox` in the outline) ignore a touch that is down for no time. Pass 0 for a single combined HID event."
         )
     )
     var duration: Double?
@@ -146,7 +146,8 @@ struct Tap: SimUseExecutableCommand {
             multiTouch: multiTouch,
             device: device,
             json: json,
-            settle: settle
+            settle: settle,
+            touch: .activation
         )
     }
 

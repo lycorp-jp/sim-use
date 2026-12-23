@@ -90,6 +90,7 @@ public struct AccessibilityPoller {
         elementType: String? = nil,
         frameFilter: AccessibilityTargetResolver.FrameFilter? = nil,
         rootsProvider: CalibratedRootsProvider? = nil,
+        touch: AccessibilityTargetResolver.TouchPolicy = .center,
         logger: SimUseLogger
     ) async throws -> ResolvedHIDTarget {
         // Non-batch callers pass no provider and keep the historical
@@ -100,7 +101,7 @@ public struct AccessibilityPoller {
 
         let (roots, calibration) = try await fetchRoots(false)
         do {
-            let target = try AccessibilityTargetResolver.resolveTarget(roots: roots, query: query, elementType: elementType, frameFilter: frameFilter)
+            let target = try AccessibilityTargetResolver.resolveTarget(roots: roots, query: query, elementType: elementType, frameFilter: frameFilter, touch: touch)
             return ResolvedHIDTarget(target: target, calibration: calibration)
         } catch let error as ElementResolutionError where error.isRetryableDuringWait && waitTimeout > 0 {
             let clock = ContinuousClock()
@@ -113,7 +114,7 @@ public struct AccessibilityPoller {
 
                 let (freshRoots, freshCalibration) = try await fetchRoots(true)
                 do {
-                    let target = try AccessibilityTargetResolver.resolveTarget(roots: freshRoots, query: query, elementType: elementType, frameFilter: frameFilter)
+                    let target = try AccessibilityTargetResolver.resolveTarget(roots: freshRoots, query: query, elementType: elementType, frameFilter: frameFilter, touch: touch)
                     return ResolvedHIDTarget(target: target, calibration: freshCalibration)
                 } catch let retryError as ElementResolutionError where retryError.isRetryableDuringWait {
                     lastError = retryError

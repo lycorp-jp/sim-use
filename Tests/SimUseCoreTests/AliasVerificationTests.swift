@@ -33,6 +33,32 @@ struct AliasVerificationTests {
         }
     }
 
+    @Test("An off-centre touch from the cache takes the full read, not the point probe")
+    func staleActivationPoint() throws {
+        // A row with a switch: centre 201, width 330, touched at 337. It became
+        // narrower around the same centre, and the switch is at 265 now.
+        func row(width: Int, touch: Int) -> Entry {
+            Entry(aliases: .init(at: 1), role: "CheckBox", label: "Notify", x: 201, y: 497, w: width, h: 28,
+                  uniqueId: "notify", sourceIndex: 0, touch: Outline.Point(x: touch, y: 497))
+        }
+        let cached = row(width: 330, touch: 337)
+        let live = snapshot([row(width: 180, touch: 265)])
+
+        // The centre did not move, so a probe of the centre would pass and the
+        // tap would go to 337, outside the row that ends at 291.
+        let centre = AliasVerification(target: cached, cached: snapshot([cached]))
+        #expect(centre.shouldProbe)
+
+        let tap = AliasVerification(target: cached, cached: snapshot([cached]), touchesActivationPoint: true)
+        #expect(!tap.shouldProbe)
+        #expect(!tap.matchesPoint(live))
+        #expect(try tap.resolve(in: live).touchX == 265)
+
+        // A target that is touched at its centre keeps the point probe.
+        let plain = entry(20, id: "plain")
+        #expect(AliasVerification(target: plain, cached: snapshot([plain]), touchesActivationPoint: true).shouldProbe)
+    }
+
     @Test func refusesAnActionThatReusesAnIdentifier() {
         for android in [false, true] {
             func action(_ label: String, at x: Int) -> Entry {

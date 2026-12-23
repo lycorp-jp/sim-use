@@ -54,6 +54,7 @@ private final class FakeScreen {
             "role": control.role, "AXLabel": control.label, "pid": control.pid,
             "AXFrame": NSStringFromRect(f),
             "frame": ["x": f.minX, "y": f.minY, "width": f.width, "height": f.height] as [String: Any],
+            "activation_point": ["x": f.midX, "y": f.midY] as [String: Any],
         ]
     }
 
@@ -83,6 +84,10 @@ private final class FakeScreen {
             if let rect = CollapsedChildrenRecovery.rect(of: node) {
                 #expect(NSRectFromString(node["AXFrame"] as? String ?? "") == rect)
                 #expect(frames.updateValue(rect, forKey: label) == nil, "\(label) is in the tree two times")
+                // The activation point moves with the frame.
+                let point = node["activation_point"] as? [String: Any]
+                #expect((point?["x"] as? NSNumber)?.doubleValue == Double(rect.midX), "activation point of \(label)")
+                #expect((point?["y"] as? NSNumber)?.doubleValue == Double(rect.midY), "activation point of \(label)")
             }
         }
         return frames
@@ -100,6 +105,24 @@ struct RemoteFrameCorrectorTests {
         #expect(frames["Reminders"] == CGRect(x: 29, y: 609, width: 82, height: 120))
         #expect(frames["Copy"] == CGRect(x: 29, y: 731, width: 82, height: 134))
         #expect(frames[""] == CGRect(x: 9, y: 501, width: 384, height: 364))
+    }
+
+    @Test("The placeholder of a missing activation point does not move with the frame")
+    func placeholderActivationPoint() throws {
+        let local = CGRect(x: 0, y: 0, width: 100, height: 44)
+        var node: [String: Any] = [
+            "AXFrame": NSStringFromRect(local),
+            "frame": ["x": 0.0, "y": 0.0, "width": 100.0, "height": 44.0] as [String: Any],
+            "activation_point": ["x": 0.0, "y": 0.0] as [String: Any],
+        ]
+        var moved = RemoteFrameCorrector.moved(node, by: CGVector(dx: 9, dy: 501))
+        #expect(CollapsedChildrenRecovery.rect(of: moved) == CGRect(x: 9, y: 501, width: 100, height: 44))
+        #expect(moved["activation_point"] == nil)
+        node["activation_point"] = ["x": 80.0, "y": 22.0] as [String: Any]
+        moved = RemoteFrameCorrector.moved(node, by: CGVector(dx: 9, dy: 501))
+        let point = moved["activation_point"] as? [String: Any]
+        #expect((point?["x"] as? NSNumber)?.doubleValue == 89)
+        #expect((point?["y"] as? NSNumber)?.doubleValue == 523)
     }
 
     @Test("A popover arrow does not move the controls", arguments: [true, false])

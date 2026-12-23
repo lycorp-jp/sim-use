@@ -55,6 +55,7 @@ docs/ai/NNN-<slug>/
 | 017 | [alias-verification](017-alias-verification/000-plan.md) | 2026-12-23 | Verify numbered tap and long-press targets against the live UI. |
 | 018 | [wait-verb](018-wait-verb/000-design.md) | 2026-12-23 | `wait`: read the screen until an element appears or goes away, or until the screen stops changing; one matcher and one loop for both platforms, no bridge change. |
 | 019 | [action-settle](019-action-settle/000-design.md) | 2026-12-23 | Actions wait until the screen stops changing and print what differs from the last `ui`; five outcomes tell sent, seen and unknown apart; `--no-wait` for the old behaviour. |
+| 020 | [tap-activation-point](020-tap-activation-point/000-investigation.md) | 2026-12-23 | A tap touches the activation point of an element and holds for 30 ms, so that a switch row turns its switch. |
 
 ## History
 

@@ -82,7 +82,7 @@ Every byte of command output you read costs context. Defaults that keep the loop
 | Hardware button | `sim-use button home --device <UDID>` |
 | Android back | `sim-use button back --device <UDID>` |
 | Wait for animation | `sim-use wait --stable --device <UDID>` (releases after 0.16.2); otherwise `sleep 0.4` between commands, or `--pre-delay 0.5` |
-| Toggle/switch | `sim-use tap @N --duration 0.05 --device <UDID>` (UISwitch needs a brief hold) |
+| Toggle/switch | `sim-use tap @N --device <UDID>` (releases after 0.16.2 touch the switch of a row and hold briefly); otherwise tap the switch itself by `--point` with `--duration 0.05` |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500 --device <UDID>` |
 | Pinch zoom in | `sim-use gesture pinch-out --device <UDID>` (two-finger spread) |
 | Rotate (two-finger gesture) | `sim-use gesture rotate-cw --angle 90 --device <UDID>` |

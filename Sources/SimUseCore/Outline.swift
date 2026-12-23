@@ -63,6 +63,9 @@ public struct Outline: Equatable, Sendable {
         /// (e.g. icon + label pair inside an action-row cell). Default
         /// 0 so older fixtures / non-indenting callers stay valid.
         public let depth: Int
+        /// The point to touch when it is not the centre of `frame`: a row
+        /// that hosts a switch answers only on the switch. Nil on Android.
+        public let touch: Point?
 
         public init(
             aliases: Aliases,
@@ -75,7 +78,8 @@ public struct Outline: Equatable, Sendable {
             value: String? = nil,
             resourceId: String? = nil,
             hint: String? = nil,
-            depth: Int = 0
+            depth: Int = 0,
+            touch: Point? = nil
         ) {
             self.aliases = aliases
             self.role = role
@@ -88,12 +92,13 @@ public struct Outline: Equatable, Sendable {
             self.resourceId = resourceId
             self.hint = hint
             self.depth = depth
+            self.touch = touch
         }
 
         enum CodingKeys: String, CodingKey {
             case aliases, role, label, frame, region, states, uniqueId, value
             case resourceId = "resource_id"
-            case hint, depth
+            case hint, depth, touch
         }
 
         public init(from decoder: Decoder) throws {
@@ -109,6 +114,7 @@ public struct Outline: Equatable, Sendable {
             resourceId = try container.decodeIfPresent(String.self, forKey: .resourceId)
             hint = try container.decodeIfPresent(String.self, forKey: .hint)
             depth = try container.decodeIfPresent(Int.self, forKey: .depth) ?? 0
+            touch = try container.decodeIfPresent(Point.self, forKey: .touch)
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -124,6 +130,7 @@ public struct Outline: Equatable, Sendable {
             if let resourceId { try container.encode(resourceId, forKey: .resourceId) }
             if let hint { try container.encode(hint, forKey: .hint) }
             if depth != 0 { try container.encode(depth, forKey: .depth) }
+            if let touch { try container.encode(touch, forKey: .touch) }
         }
     }
 
@@ -255,6 +262,16 @@ public struct Outline: Equatable, Sendable {
     /// bar on Android. Renderers ship platform-specific anchors
     /// (`AndroidOutlineRenderer.yBandInset = 280` vs
     /// `OutlineFormatter.yBandInset = 120`) for this reason.
+    public struct Point: Codable, Equatable, Hashable, Sendable {
+        public let x: Int
+        public let y: Int
+
+        public init(x: Int, y: Int) {
+            self.x = x
+            self.y = y
+        }
+    }
+
     public struct Frame: Codable, Equatable, Hashable, Sendable {
         public let x: Int
         public let y: Int

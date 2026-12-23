@@ -132,6 +132,9 @@ enum LegacyAccessibilityRequestBuilder {
         remoteSamplingRegion: CGRect?
     ) -> FBAccessibilityRequestOptions {
         var options = FBAccessibilityRequestOptions(nestedFormat: nestedFormat)
+        // The centre of a frame is not always where a touch activates the
+        // element: a row that hosts a switch answers only on the switch.
+        options.keys = FBAXKeys.defaultSet.union([.activationPoint])
         if includeRemoteContent {
             // Deliberately WITHOUT collectFrameCoverage: the coverage grid
             // is created and filled with UI-space frames while its

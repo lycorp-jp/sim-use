@@ -81,6 +81,7 @@ extension IOSSimTapCommand: BatchConvertible {
                     let calibration = await context.orientationCalibration(roots: roots, logger: logger)
                     return (roots, calibration)
                 },
+                touch: .activation,
                 logger: logger
             )
             resolvedPoint = hidTarget.hid
@@ -109,7 +110,14 @@ extension IOSSimTapCommand: BatchConvertible {
             return primitives
         }
 
-        let tapEvent = FBSimulatorHIDEvent.tapAt(x: resolvedPoint.x, y: resolvedPoint.y)
+        // A tap that names no duration holds like the discrete one does. The
+        // hold is inside the event, so the step stays one mergeable event.
+        let tapEvent: FBSimulatorHIDEvent
+        if case .held(let hold) = IOSSimTapCommand.dispatch(for: duration) {
+            tapEvent = .tapAt(x: resolvedPoint.x, y: resolvedPoint.y, duration: hold)
+        } else {
+            tapEvent = .tapAt(x: resolvedPoint.x, y: resolvedPoint.y)
+        }
         return [.hidMergeable(buildDelayedEvent(preDelay: timing.preDelay, mainEvent: tapEvent, postDelay: timing.postDelay))]
     }
 }

@@ -212,7 +212,8 @@ public enum OutlineFormatter {
                 value: value,
                 resourceId: nil,
                 hint: nil,
-                depth: item.collected.depth
+                depth: item.collected.depth,
+                touch: touch(of: element, in: item.frame)
             ))
         }
 
@@ -227,6 +228,22 @@ public enum OutlineFormatter {
         var outline = Outline(text: text, entries: entries, lists: lists, screen: screen, appLabel: appLabel)
         outline.sourceIndices = ordered.map { $0.item.collected.sourceIndex }
         return outline
+    }
+
+    /// The activation point of an element, when it is more than a point away
+    /// from the centre that a tap uses by default.
+    static func touch(of element: AccessibilityElement, in frame: Outline.Frame) -> Outline.Point? {
+        guard let point = element.activationInFrame else { return nil }
+        let x = Int(point.x.rounded())
+        let y = Int(point.y.rounded())
+        // Rounding can move the point onto the edge, which the next element can own.
+        guard x >= frame.x, x < frame.x + frame.width, y >= frame.y, y < frame.y + frame.height else { return nil }
+        // The frame of the entry is rounded too, so it can hold a point that the element does not.
+        guard let exact = element.frame,
+              Double(x) >= exact.x, Double(x) < exact.x + exact.width,
+              Double(y) >= exact.y, Double(y) < exact.y + exact.height else { return nil }
+        guard abs(x - (frame.x + frame.width / 2)) > 1 || abs(y - (frame.y + frame.height / 2)) > 1 else { return nil }
+        return Outline.Point(x: x, y: y)
     }
 
     private struct FrameRoleKey: Hashable {

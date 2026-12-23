@@ -503,7 +503,7 @@ extension OutlineCache.Payload {
                     aliases: Outline.Aliases(at: numbers[entry.aliases.at] ?? entry.aliases.at, list: entry.aliases.list),
                     role: entry.role, label: entry.label, x: entry.x, y: entry.y, w: entry.w, h: entry.h,
                     uniqueId: entry.uniqueId, resourceId: entry.resourceId, sourceIndex: entry.sourceIndex,
-                    states: entry.states, region: entry.region, valueDigest: entry.valueDigest
+                    states: entry.states, region: entry.region, valueDigest: entry.valueDigest, touch: entry.touch
                 )
             },
             orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID,
