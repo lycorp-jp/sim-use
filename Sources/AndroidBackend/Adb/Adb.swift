@@ -226,6 +226,12 @@ public struct Adb: Sendable {
             throw BridgeError.transport(underlying: "Failed to spawn adb: \(error.localizedDescription)", serial: nil)
         }
 
+        #if os(Linux)
+        // Foundation on Linux keeps the process and its pipes open until
+        // `waitUntilExit()`, which returns at once when the child has exited.
+        defer { if !process.isRunning { process.waitUntilExit() } }
+        #endif
+
         let effectiveTimeout = timeout ?? defaultTimeout
         if exitSemaphore.wait(timeout: .now() + effectiveTimeout) == .timedOut {
             process.terminate()
