@@ -33,6 +33,8 @@ enum PasteEditMenu {
         let groups: [AccessibilityElement]
         /// The actions when the tree has no group around them.
         let ungrouped: [AccessibilityElement]
+        /// Buttons with an identifier next to them: never actions, but they can be rows of the menu.
+        let identifiedRows: [CGRect]
         let verifiedBackdrop: Bool
         let exposesEditor: Bool
     }
@@ -181,8 +183,8 @@ enum PasteEditMenu {
     /// shape of one menu: rows of buttons side by side, one row below the
     /// other, and Paste and Select All there one time at most. Without that,
     /// no button is an action.
-    private static func ungroupedActionItems(_ actions: [AccessibilityElement], excluding baseline: [Item]) -> [Item] {
-        let items = actions.compactMap(item(of:)).filter { !$0.isPreexisting(in: baseline) }
+    private static func ungroupedActionItems(_ menu: ModalMenu, excluding baseline: [Item]) -> [Item] {
+        let items = menu.ungrouped.compactMap(item(of:)).filter { !$0.isPreexisting(in: baseline) }
         guard items.filter({ pasteLabels.contains($0.label) }).count <= 1,
               items.filter({ selectAllLabels.contains($0.label) }).count <= 1 else { return [] }
         var rows: [CGRect] = []
@@ -195,14 +197,22 @@ enum PasteEditMenu {
             }
             rows.append(tiles.reduce(CGRect.null) { $0.union($1) })
         }
-        guard let narrowest = rows.map(\.width).min() else { return [] }
+        guard let widest = rows.map(\.width).max() else { return [] }
         let shared = rows.reduce((min: -CGFloat.infinity, max: CGFloat.infinity)) { (max($0.min, $1.minX), min($0.max, $1.maxX)) }
-        guard shared.max - shared.min >= narrowest / 2 else { return [] }
-        // A row with an identifier, as "Search Web" has, is not among the
-        // actions and leaves its place and two separators empty.
-        for (upper, lower) in zip(rows, rows.dropFirst()) {
+        guard shared.max - shared.min >= widest / 2 else { return [] }
+        func follows(_ lower: CGRect, _ upper: CGRect) -> Bool {
             let gap = lower.minY - upper.maxY
-            guard gap >= -1, gap <= 96 else { return [] }
+            return gap >= -1 && gap <= 32
+        }
+        // A row with an identifier, as "Search Web" has, is not an action, but
+        // it is a row of the menu: only such a row explains a larger gap.
+        let fillers = menu.identifiedRows.filter { min($0.maxX, shared.max) - max($0.minX, shared.min) >= widest / 2 }
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            var last = upper
+            while !follows(lower, last) {
+                guard let next = fillers.filter({ follows($0, last) && $0.maxY <= lower.minY + 1 }).min(by: { $0.minY < $1.minY }) else { return [] }
+                last = next
+            }
         }
         return items
     }
@@ -223,7 +233,7 @@ enum PasteEditMenu {
         } else {
             switch presentation(in: roots, web: web) {
             case .modal(let menu):
-                if menu.groups.isEmpty { return ungroupedActionItems(menu.ungrouped, excluding: baseline) }
+                if menu.groups.isEmpty { return ungroupedActionItems(menu, excluding: baseline) }
                 candidates = items(in: menu.groups)
             case .callout(let actions): candidates = items(in: actions)
             case .absent, .typed, .ambiguous: candidates = []
@@ -364,18 +374,21 @@ enum PasteEditMenu {
     /// application, next to the backdrop and the keys of the keyboard. Only a
     /// verified native backdrop makes them a menu, and the baseline still
     /// removes a control of the app with the same label.
-    private static func ungroupedModalActions(in children: [AccessibilityElement], screen: AccessibilityElement.Frame) -> [AccessibilityElement] {
+    private static func ungroupedModalActions(
+        in children: [AccessibilityElement], screen: AccessibilityElement.Frame, identified: Bool = false
+    ) -> [AccessibilityElement] {
         let bounds = CGRect(x: screen.x, y: screen.y, width: screen.width, height: screen.height)
         let actions = children.filter { element in
             // A button with children is not an action: a child could bring a label that these checks never see.
             guard ["Button", "MenuItem"].contains(element.type ?? ""), element.enabled != false,
                   element.children?.isEmpty != false,
-                  element.normalizedUniqueId?.isEmpty != false,
+                  (element.normalizedUniqueId?.isEmpty == false) == identified,
                   element.traits?.contains("KeyboardKey") != true,
                   let frame = element.frame, frame.width > 0, frame.height > 0 else { return false }
             let rect = CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
             return rect != bounds && bounds.contains(rect)
         }
+        if identified { return actions }
         return actions.compactMap(item(of:)).contains { editingLabels.contains($0.label) } ? actions : []
     }
 
@@ -406,6 +419,9 @@ enum PasteEditMenu {
                 frame: CGRect(x: screen.x, y: screen.y, width: screen.width, height: screen.height),
                 groups: groups,
                 ungrouped: groups.isEmpty ? ungroupedModalActions(in: children, screen: screen) : [],
+                identifiedRows: groups.isEmpty ? ungroupedModalActions(in: children, screen: screen, identified: true).compactMap {
+                    $0.frame.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+                } : [],
                 verifiedBackdrop: backdrops.count == 1 && nativeBackdrops.count == 1,
                 exposesEditor: exposesEditor
             ))

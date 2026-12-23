@@ -329,6 +329,34 @@ struct PasteEditMenuTests {
         #expect(PasteEditMenu.actionItems(in: roots, excluding: []).count == 7)
     }
 
+    @Test("Only a row with an identifier explains a gap in a menu without a group", arguments: [true, false])
+    func ungroupedModalGapNeedsRow(withRow: Bool) throws {
+        let row = withRow ? """
+        {"type":"Button","AXLabel":"Search Web","AXUniqueId":"dd-search-web","frame":{"x":136,"y":295.33,"width":250,"height":42}},
+        """ : ""
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","frame":{"x":136,"y":253.33,"width":250,"height":42}},
+          \(row)
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.label) == (withRow ? ["Paste", "AutoFill"] : []))
+    }
+
+    @Test("A small button above a menu without a group is not its row", arguments: [63.0, 88.33, 20.0])
+    func ungroupedModalRefusesNarrowRow(gap: Double) throws {
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","frame":{"x":180,"y":\(358.33 - gap - 40),"width":70,"height":40}},
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+    }
+
     @Test("A button of the app that appears with a menu without a group stops the paste", arguments: [true, false, nil])
     func ungroupedModalRefusesStrayButton(strayFirst: Bool?) throws {
         // nil: the menu has no Paste of its own, and the stray button is the only one.
