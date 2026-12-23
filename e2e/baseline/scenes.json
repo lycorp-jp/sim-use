@@ -47,7 +47,7 @@
     "id": "ios-web-view",
     "platform": "ios",
     "screen": "baseline-web",
-    "web": true,
+    "web": "page.html",
     "known": {
       "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
     }
@@ -56,10 +56,30 @@
     "id": "ios-safari",
     "platform": "ios",
     "screen": "safari",
-    "web": true,
+    "web": "page.html",
     "known": {
       "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"},
       "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
+    }
+  },
+  {
+    "id": "ios-web-view-icons",
+    "platform": "ios",
+    "screen": "baseline-web",
+    "web": "icons.html",
+    "known": {
+      "icon-1-1-20": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"}
+    }
+  },
+  {
+    "id": "ios-safari-icons",
+    "platform": "ios",
+    "screen": "safari",
+    "web": "icons.html",
+    "known": {
+      "icon-1-1-20": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"},
+      "icon-3-0-28": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"},
+      "icon-3-1-8": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"}
     }
   }
 ]

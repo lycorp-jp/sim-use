@@ -32,7 +32,7 @@ class PageServer:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                path = PAGES / (self.path.split("?")[0].lstrip("/") or "page.html")
+                path = PAGES / (self.path.split("?")[0].lstrip("/"))
                 if path.parent != PAGES or not path.is_file():
                     return self.send_error(404)
                 body = path.read_bytes()
@@ -78,20 +78,24 @@ class PageServer:
 class WebPage:
     """A web scene on a device, with the same interface as the device has for
     its own scenes. `screen` is "safari" or a screen of the Playground, which
-    gets the address in BASELINE_URL."""
+    gets the address in BASELINE_URL. `page` is a file in `web/`."""
 
-    def __init__(self, device):
+    def __init__(self, device, page: str):
+        if not (PAGES / page).is_file():
+            raise ValueError(f"no page {page} in {PAGES}")
         self.device = device
+        self.page = page
         self.server: PageServer | None = None
 
     def open(self, screen: str) -> Truth:
         # A new address, so that nothing from the page before can arrive.
         self.close()
         self.server = PageServer()
+        url = self.server.url + self.page
         if screen == "safari":
-            self.device.open_url(self.server.url)
+            self.device.open_url(url)
         else:
-            self.device.launch(screen, {"BASELINE_URL": self.server.url})
+            self.device.launch(screen, {"BASELINE_URL": url})
         page = self.server.wait_for_truth()
         time.sleep(1)  # The browser can still move the page while its bars appear.
         with tempfile.TemporaryDirectory() as directory:
