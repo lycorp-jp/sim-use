@@ -146,7 +146,8 @@ struct Tap: SimUseExecutableCommand {
             multiTouch: multiTouch,
             device: device,
             json: json,
-            settle: settle
+            settle: settle,
+            touch: .activation
         )
     }
 

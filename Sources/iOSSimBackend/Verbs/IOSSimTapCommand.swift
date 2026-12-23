@@ -183,7 +183,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         device: DeviceOptions,
         json: JSONOutputOptions,
         settle: SettleOptions,
-        touch: AccessibilityTargetResolver.TouchPolicy = .center
+        touch: AccessibilityTargetResolver.TouchPolicy
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
         // The caller's last read, before anything is sent.

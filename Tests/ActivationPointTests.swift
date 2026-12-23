@@ -115,6 +115,20 @@ struct ActivationPointTests {
         #expect(OutlineFormatter.touch(of: try element(90, 22), in: frame) == Outline.Point(x: 90, y: 22))
     }
 
+    @Test("a point that rounds out of the element is ignored, also when the rounded frame holds it")
+    func roundedOutOfFrame() throws {
+        // The frame starts at 10.333 and the entry frame at 10, so 10.4 rounds to a
+        // point that the entry frame holds and the element does not.
+        func element(_ x: Double) throws -> AccessibilityElement {
+            let json = #"{"type":"Button","AXLabel":"A","frame":{"x":10.333,"y":0,"width":100,"height":44},"activation_point":{"x":\#(x),"y":5}}"#
+            return try JSONDecoder().decode(AccessibilityElement.self, from: Data(json.utf8))
+        }
+        let frame = Outline.Frame(x: 10, y: 0, width: 100, height: 44)
+        #expect(try element(10.4).activationInFrame != nil)
+        #expect(OutlineFormatter.touch(of: try element(10.4), in: frame) == nil)
+        #expect(OutlineFormatter.touch(of: try element(10.6), in: frame) == Outline.Point(x: 11, y: 5))
+    }
+
     @Test("(0, 0) is the placeholder of an element off the screen, also in a frame at the origin")
     func origin() throws {
         let json = #"{"type":"Button","AXLabel":"A","frame":{"x":0,"y":0,"width":100,"height":44},"activation_point":{"x":0,"y":0}}"#

@@ -238,6 +238,10 @@ public enum OutlineFormatter {
         let y = Int(point.y.rounded())
         // Rounding can move the point onto the edge, which the next element can own.
         guard x >= frame.x, x < frame.x + frame.width, y >= frame.y, y < frame.y + frame.height else { return nil }
+        // The frame of the entry is rounded too, so it can hold a point that the element does not.
+        guard let exact = element.frame,
+              Double(x) >= exact.x, Double(x) < exact.x + exact.width,
+              Double(y) >= exact.y, Double(y) < exact.y + exact.height else { return nil }
         guard abs(x - (frame.x + frame.width / 2)) > 1 || abs(y - (frame.y + frame.height / 2)) > 1 else { return nil }
         return Outline.Point(x: x, y: y)
     }
