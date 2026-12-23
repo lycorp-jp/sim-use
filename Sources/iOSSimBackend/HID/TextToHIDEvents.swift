@@ -13,7 +13,7 @@ public struct TextToHIDEvents {
         public var errorDescription: String? {
             switch self {
             case .unsupportedCharacter:
-                return "Input contains a character that the US keyboard cannot type."
+                return "Input contains a character that the US keyboard cannot type. Use `paste` for this text."
             }
         }
     }

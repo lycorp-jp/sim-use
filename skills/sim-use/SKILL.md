@@ -91,7 +91,7 @@ Every byte of command output you read costs context. Defaults that keep the loop
 
 ### Paste on iOS simulators
 
-Prefer `paste` for Unicode and IME-safe text. The default preserves the focused field's caret and selection. `--replace` selects all first. Use `--via-menu --target-id <id>` or `--target-x/--target-y` to focus a target explicitly. Both paths use the native Paste action; no hardware-keyboard or sync-setting change is needed.
+Prefer `paste` for Unicode and IME-safe text. The default preserves the focused field's caret and selection. `--replace` selects all first. Use `--via-menu --target-id <id>` or `--target-x/--target-y` to focus a target explicitly. Both paths use the native Paste action; no hardware-keyboard or sync-setting change is needed. In a web page, default paste works only in an empty field; if the field has text, use `--replace` or `--via-menu`, unless its edit menu is already open.
 
 For multiline or shell-sensitive text, use `printf '%s' "$TEXT" | sim-use paste --stdin --device <UDID>` or `paste --file <path>`. The control's native rules still apply, including single-line normalization and smart-paste spaces. `--replace` fails before Paste if Select All is unavailable and the field is not confirmed empty through accessibility. Never treat that refusal as a successful replacement. Unknown or ambiguous menu provenance is also refused; do not bypass that refusal by tapping a same-label app button. Always verify the actual field. If the command reports that Paste may have been sent, check the field before retrying; it does not automatically resend Paste.
 
