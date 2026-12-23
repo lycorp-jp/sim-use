@@ -162,11 +162,11 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
         // typed. Only the HID connection inside is cached.
         let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
         await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
-        // One send per chunk, not per key event: every send ends with the
-        // stabilization delay, which made long text slow (and far slower
-        // on a host whose short sleeps overrun).
-        for chunk in TextToHIDEvents.chunked(hidEvents) {
-            try await HIDInteractor.performHIDEvent(chunk, in: session, logger: logger)
+        // One send per character, not per key event: every send ends with
+        // the stabilization delay. A whole text in one send is faster still
+        // but leaves no time between keys.
+        for keystroke in try TextToHIDEvents.keystrokes(for: inputText) {
+            try await HIDInteractor.performHIDEvent(keystroke, in: session, logger: logger)
         }
 
         logger.info().log("Text typing completed successfully")

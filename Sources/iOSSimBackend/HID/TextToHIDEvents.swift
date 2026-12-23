@@ -90,6 +90,12 @@ public struct TextToHIDEvents {
     /// - Parameter text: The text string to convert
     /// - Returns: An array of FBSimulatorHIDEvent objects representing the key presses
     /// - Throws: TextConversionError.unsupportedCharacter if any character is not supported
+    /// One event per character: the key press, with its Shift when it
+    /// needs one, as a single composite.
+    public static func keystrokes(for text: String) throws -> [FBSimulatorHIDEvent] {
+        try text.map { .composite(try eventsForCharacter($0)) }
+    }
+
     public static func convertTextToHIDEvents(_ text: String) throws -> [FBSimulatorHIDEvent] {
         var events: [FBSimulatorHIDEvent] = []
         
