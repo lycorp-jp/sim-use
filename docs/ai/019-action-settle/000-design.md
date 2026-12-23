@@ -72,9 +72,10 @@ snapshot id of the baseline and of the result.
 
 `OutlineDiff` pairs the elements of two reads in four passes, each on what
 the earlier passes left: identical content; the same identifier and role,
-when only one element on each side has it; the same role and label, nearest
-first; the same role and frame. The last two do not pair elements whose
-identifiers differ. A pair keeps its number (see Numbers), so a pair has to
+when no other element of either read has that identifier; the same role and
+label, nearest first; the same role and frame. The last two do not pair
+elements whose identifiers differ, and the last one does not pair elements
+that share their identifier with others. A pair keeps its number (see Numbers), so a pair has to
 be the same element and not only a likely one: a button with another
 identifier at the place of an old one is another button, and rows that
 share an identifier are told apart by their text and not by their order. A pair from the

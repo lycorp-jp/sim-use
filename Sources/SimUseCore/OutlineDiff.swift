@@ -155,9 +155,11 @@ public struct OutlineDiff: Equatable, Sendable {
     ///
     /// An element is paired with its counterpart in four passes, each on
     /// what the earlier passes left: identical content; the same
-    /// identifier and role, when only one element on each side has it;
+    /// identifier and role, when no other element of either read has it;
     /// the same role and label, nearest first; the same role and frame.
-    /// The last two do not pair elements with different identifiers. A
+    /// The last two do not pair elements with different identifiers, and
+    /// the last one does not pair elements that share their identifier
+    /// with others: a row with another name is another row. A
     /// pair keeps its `@N` after an action, so a pair must be the same
     /// element and not only a likely one. What is left on the old side was removed, and
     /// on the new side was added. Pairing by identifier comes before
@@ -173,20 +175,30 @@ public struct OutlineDiff: Equatable, Sendable {
         var kept: [Int: Int] = [:]
         var keptByPlace: Set<Int> = []
 
+        // Identifiers that several elements of a read have, as the rows
+        // of a list do. Counted on the whole reads: after the first pass
+        // one such row can be alone on its side, and it is still not
+        // told apart by its identifier, or by its place.
+        func shared(_ items: [Item]) -> Set<String> {
+            var counts: [String: Int] = [:]
+            for item in items {
+                if let identifier = item.identifier { counts["\(item.role)\u{0}\(identifier)", default: 0] += 1 }
+            }
+            return Set(counts.filter { $0.value > 1 }.keys)
+        }
+        let sharedIdentifiers = shared(old).union(shared(new))
+        func hasSharedIdentifier(_ item: Item) -> Bool {
+            item.identifier.map { sharedIdentifiers.contains("\(item.role)\u{0}\($0)") } ?? false
+        }
+
         func pair(
             _ matches: (Item, Item) -> Bool, countsAsUnchanged: Bool = false, nearest: Bool = false,
-            byPlace: Bool = false, onlyUnique: Bool = false
+            byPlace: Bool = false
         ) {
             var remainingNew: [(offset: Int, element: Item)] = []
             for candidate in newLeft {
                 let indexes = oldLeft.indices.filter { matches(oldLeft[$0].element, candidate.element) }
-                // Several elements with one identifier (the rows of a
-                // list) cannot be told apart by it: their order is not
-                // their identity.
-                let ambiguous = onlyUnique && indexes.first.map { first in
-                    indexes.count > 1 || newLeft.filter { matches(oldLeft[first].element, $0.element) }.count > 1
-                } == true
-                guard !indexes.isEmpty, !ambiguous else {
+                guard !indexes.isEmpty else {
                     remainingNew.append(candidate)
                     continue
                 }
@@ -209,12 +221,12 @@ public struct OutlineDiff: Equatable, Sendable {
         }
 
         pair({ $0.sameContent(as: $1) }, countsAsUnchanged: true)
-        pair({ $0.identifier != nil && $0.identifier == $1.identifier && $0.role == $1.role }, onlyUnique: true)
+        pair({ $0.identifier != nil && $0.identifier == $1.identifier && $0.role == $1.role && !hasSharedIdentifier($0) })
         // An identifier is the identity of an element when it has one: a
         // button that has another identifier now is another button, also
         // with the same text or at the same place.
         pair({ $0.role == $1.role && $0.label == $1.label && !$0.label.isEmpty && $0.identifier == $1.identifier }, nearest: true)
-        pair({ $0.role == $1.role && $0.frame == $1.frame && $0.identifier == $1.identifier }, byPlace: true)
+        pair({ $0.role == $1.role && $0.frame == $1.frame && $0.identifier == $1.identifier && !hasSharedIdentifier($0) }, byPlace: true)
 
         let addedIndexes = Set(newLeft.map(\.offset))
         var changes: [Change] = []

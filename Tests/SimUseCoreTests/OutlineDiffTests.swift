@@ -159,6 +159,18 @@ struct OutlineDiffTests {
         #expect(diff.counts == "~2")
     }
 
+    @Test("a row that replaced another one with the same identifier is a new row, at another place and at the same one")
+    func replacedRowWithSharedIdentifier() {
+        let old = [item("Alice", alias: 1, y: 100, id: "row"), item("Bob", alias: 2, y: 200, id: "row")]
+        for y in [300, 200] {
+            let new = [item("Alice", alias: 1, y: 100, id: "row"), item("Carol", alias: 2, y: y, id: "row")]
+            let diff = OutlineDiff.between(old: old, new: new)
+            #expect(diff.counts == "+1 -1", "y=\(y)")
+            // Alice keeps her number, and Carol does not get the one of Bob.
+            #expect(diff.kept == [1: 1], "y=\(y)")
+        }
+    }
+
     @Test("quotes and line breaks in a label stay on one line")
     func escaping() {
         let diff = OutlineDiff.between(old: [], new: [item("Say \"hi\"\nnow", alias: 1)])
