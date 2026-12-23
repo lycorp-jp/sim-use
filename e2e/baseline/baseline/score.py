@@ -10,6 +10,8 @@ from .contract import ReadElement, Truth, TruthElement
 
 #: Two frames that share less than this are not the same element.
 SAME_ELEMENT = 0.5
+#: The problems that only filling a field can show.
+INPUT_PROBLEMS = frozenset({"wrong-text", "input-failed"})
 
 
 @dataclass
@@ -85,6 +87,7 @@ def element_result(item: Match) -> dict:
         "duplicates": len(item.duplicates),
         "tap": None,
         "input": None,
+        "input_skipped": False,
     }
 
 
@@ -117,6 +120,12 @@ def problems(element: dict) -> list[str]:
     return found
 
 
+def untested_codes(element: dict) -> frozenset[str]:
+    """The codes that say nothing about this element when they are absent,
+    because the runner did not test for them."""
+    return INPUT_PROBLEMS if element.get("input_skipped") else frozenset()
+
+
 def applicable(known: dict | None, element: dict) -> dict | None:
     """The entry of scenes.json, unless it is about another kind of reference
     than the one that the tool used for this element."""
@@ -125,14 +134,14 @@ def applicable(known: dict | None, element: dict) -> dict | None:
     return None
 
 
-def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], list[str]]:
+def triage(codes: list[str], known: dict | None, unknown: frozenset[str] = frozenset()) -> tuple[list[str], list[str], list[str]]:
     """Splits the problems of an element into (new, known, no longer there).
     An entry in scenes.json covers only the codes that it names. The codes of
-    a `sometimes` entry can be absent without being fixed."""
+    a `sometimes` entry and the `unknown` codes can be absent without being fixed."""
     expected = known["problems"] if known else []
     sometimes = known is not None and known.get("sometimes", False)
     return ([c for c in codes if c not in expected], [c for c in codes if c in expected],
-            [c for c in expected if c not in codes and not sometimes])
+            [c for c in expected if c not in codes and c not in unknown and not sometimes])
 
 
 def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:

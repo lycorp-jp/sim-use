@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from .score import problems
+from .score import problems, untested_codes
 
 #: A median must grow by this factor, and also pass the old p95, to count as
 #: slower. Smaller changes are in the noise of a simulator.
@@ -30,9 +30,10 @@ def compare(old: dict, new: dict) -> tuple[list[str], list[str]]:
             worse.append(f"{scene_id}/{element_id}: only in one result, so the scenes differ")
         for element_id in sorted(olds.keys() & news.keys()):
             was, now = set(problems(olds[element_id])), set(problems(news[element_id]))
-            if gone := was - now:
+            unknown = untested_codes(olds[element_id]) | untested_codes(news[element_id])
+            if gone := was - now - unknown:
                 better.append(f"{scene_id}/{element_id}: no longer {', '.join(sorted(gone))}")
-            if added := now - was:
+            if added := now - was - unknown:
                 worse.append(f"{scene_id}/{element_id}: {', '.join(sorted(added))}")
         for key in ("extras", "duplicates"):
             x, y = a["summary"][key], b["summary"][key]
