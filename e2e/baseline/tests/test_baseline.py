@@ -197,6 +197,17 @@ class CompareTests(unittest.TestCase):
         element["found"] = False
         self.assertEqual(compare(self.old, self.new), (["s/a: missing"], []))
 
+    def test_skipping_input_does_not_hide_a_missing_tap_target(self):
+        before = self.old["scenes"][0]["elements"][0]
+        before["input"] = {"field_found": False, "reported": False, "expected": "a", "value": ""}
+        after = self.new["scenes"][0]["elements"][0]
+        after["input_skipped"] = True
+        after["tap"] = {"field_found": False, "hit": False, "received": []}
+        self.assertEqual(compare(self.old, self.new), (["s/a: missing-before-tap"], []))
+        self.assertEqual(compare(self.new, self.old), ([], ["s/a: no longer missing-before-tap"]))
+        known = {"problems": ["missing-before-input", "missing-before-tap"]}
+        self.assertEqual(triage(problems(after), known, untested_codes(after)), ([], ["missing-before-tap"], []))
+
     def test_time(self):
         self.new["scenes"][0]["summary"]["ms"]["read_warm"]["median"] = 115
         self.assertEqual(compare(self.old, self.new), ([], []))
@@ -454,21 +465,13 @@ class FirstReadTests(unittest.TestCase):
 
 class WebSceneTests(unittest.TestCase):
     def test_android_serves_the_selected_page_at_the_loopback_root(self):
-        from urllib.request import urlopen
-        from baseline.android import AndroidEmulator
-        from baseline.web import PAGES, WebPage
-        device = AndroidEmulator("emulator-5554")
-        pages = {s["web"] for s in load_scenes() if s["platform"] == "android" and "web" in s}
-        self.assertEqual(pages, {"page.html", "icons.html"})
-        for page in pages:
-            with self.subTest(page=page):
-                web = WebPage(device, page)
-                def load(port):
-                    with urlopen(f"http://127.0.0.1:{port}/", timeout=3) as response:
-                        self.assertEqual(response.read(), (PAGES / page).read_bytes())
-                    raise RuntimeError("stop after request")
-                with patch.object(device, "webview", side_effect=load), self.assertRaisesRegex(RuntimeError, "stop after request"):
-                    web.open("baseline-web")
+        from baseline.web import PAGES, page_file
+        scenes = {s["id"]: s["web"] for s in load_scenes() if s["platform"] == "android" and "web" in s}
+        for scene, page in (("android-web-view", "page.html"), ("android-web-view-icons", "icons.html")):
+            with self.subTest(scene=scene):
+                self.assertEqual(page_file("/", scenes[scene]), PAGES / page)
+                self.assertEqual(page_file("/scene.js?test", scenes[scene]), PAGES / "scene.js")
+                self.assertIsNone(page_file("/../run.py", scenes[scene]))
 
 
 class AndroidWebTests(unittest.TestCase):
@@ -479,7 +482,8 @@ class AndroidWebTests(unittest.TestCase):
         self.web = WebPage(self.device, "page.html")
         self.addCleanup(self.web.close)
         patch = unittest.mock.patch("baseline.web.PageServer")
-        self.server = patch.start().return_value
+        self.page_server = patch.start()
+        self.server = self.page_server.return_value
         self.addCleanup(patch.stop)
         self.server.port = 23456
         self.server.wait_for_truth.return_value = {
@@ -494,6 +498,7 @@ class AndroidWebTests(unittest.TestCase):
     def test_app_origin_and_css_ratio_need_no_screenshot(self):
         self.device._file = lambda _: json.dumps({"run": self.device.run, "origin": [11, 63], "screen": [1080, 2400]})
         answer = self.web.open("baseline-web")
+        self.page_server.assert_called_once_with("page.html")
         self.assertEqual(answer.elements[0].frame, Frame(32, 105, 52.5, 31.5))
         self.assertEqual(answer.screen, (1080, 2400))
         self.assertEqual((answer.unit, self.web.platform), ("px", "android"))

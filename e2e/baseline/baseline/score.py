@@ -11,7 +11,7 @@ from .contract import ReadElement, Truth, TruthElement
 #: Two frames that share less than this are not the same element.
 SAME_ELEMENT = 0.5
 #: The problems that only filling a field can show.
-INPUT_PROBLEMS = frozenset({"wrong-text", "input-failed"})
+INPUT_PROBLEMS = frozenset({"wrong-text", "input-failed", "missing-before-input"})
 
 
 @dataclass

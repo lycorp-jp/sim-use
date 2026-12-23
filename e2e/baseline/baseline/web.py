@@ -23,6 +23,12 @@ PAGES = Path(__file__).resolve().parents[1] / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".svg": "image/svg+xml"}
 
 
+def page_file(request: str, page: str) -> Path | None:
+    """Android opens the root. Other requests name a file in the same directory."""
+    path = PAGES / (request.split("?")[0].lstrip("/") or page)
+    return path if path.parent == PAGES and path.is_file() else None
+
+
 class PageServer:
     """The files of the page, and what the page sent."""
 
@@ -33,8 +39,8 @@ class PageServer:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                path = PAGES / (self.path.split("?")[0].lstrip("/") or page)
-                if path.parent != PAGES or not path.is_file():
+                path = page_file(self.path, page)
+                if path is None:
                     return self.send_error(404)
                 body = path.read_bytes()
                 self.send_response(200)
