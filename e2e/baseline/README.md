@@ -38,7 +38,7 @@ Use a simulator in English: `type` presses keys, and an input method for another
 
 Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `tap` the duration of the tap command, and `tap_arrival` the time from its start until the app received the touch. `fill` is the time to focus a field and enter the text.
 
-## Android native scenes
+## Android scenes
 
 Use a dedicated Android emulator with a software keyboard. The runner stops
 and restarts the debug Playground for each scene. The build step installs
@@ -79,7 +79,7 @@ exit codes. One clean run does not establish a fix.
   scene also keeps 650 invisible views attached. Check warm read times under
   the same load. The app records only targets whose centers are in the area.
 
-Android uses screen pixels. The app writes `files/baseline/truth.json` and
+Android uses screen pixels. For native scenes the app writes `files/baseline/truth.json` and
 `events.jsonl` in its private data directory. `adb run-as` reads these files.
 The launch ID must match on every record. Android does not report `tap_arrival`:
 the emulator clock can differ from the host clock.
@@ -130,13 +130,45 @@ The runner deletes the files of the last run, starts the app on the screen and w
 
 ### Web scenes
 
-An entry with `"web": "<file>"` shows that page from `web/`, in Safari (`"screen": "safari"`) or in a web view of the Playground. The runner serves the page and the page sends its answers back, so a native part has nothing to record. The same page must work everywhere.
+An entry with `"web": "<file>"` shows that page from `web/`, in Safari (`"screen": "safari"`) or in a web view of the Playground. The runner serves the page. The page reports its own layout, taps and input values. The same page must work everywhere.
 
-The page knows only its own viewport. It draws a square of one color at its top left corner, and the runner finds that square in a screenshot to know where the page is on the screen. Elements take their attributes from `data-id`, `data-role`, `data-expect` and `data-input`.
+Elements take their attributes from `data-id`, `data-role`, `data-expect` and `data-input`. Their rectangles are relative to the viewport. On iOS the runner finds a colored square at the top left of the page in a screenshot to locate that viewport.
+
+For Android, add `--scene android-web-view` for `page.html` or
+`--scene android-web-view-icons` for `icons.html` to the command above. Use
+an English emulator in portrait with a current WebView. The debug Playground
+loads the same page through `adb reverse`. Each launch uses a fresh loopback
+server. The runner refuses to replace an existing mapping and removes its own
+when it closes the page. The WebView allows only `localhost` and `127.0.0.1`
+on that port, so the two frames still have distinct origins. The app writes
+its launch ID, screen size and WebView origin from `getLocationOnScreen` to
+`files/baseline/web.json`. The runner multiplies CSS coordinates by the page's
+`devicePixelRatio` and adds the origin in pixels. It does not use a screenshot.
 
 `data-input` (`input` in the answers) is a text to enter after the taps. Each field gets a new page, because the keyboard of the field before can move the page. The page numbers and sends each new value of the field, and the last one must be equal to the text.
 
 `page.html` has the usual kinds of elements. `icons.html` has 35 small icons with space around them, at places that fit no regular grid. Safari and `WKWebView` do not put their content in the tree that sim-use reads, so sim-use finds it by testing points. WebKit answers with an element near the point, even when the point is on the background. That makes single small elements easy to find and hides how many a search misses, so the page has many.
+
+#### Known Android WebView behavior
+
+On an Android 16 emulator with bridge 0.16.2, both text fields
+had empty labels in `ui`. The runner found them by position in the warm read.
+On each fresh page for a field, the first `ui` returned only the WebView.
+The report says `not in this reading`: no tap or text entry was attempted.
+`tap.field_found` and `input.field_found` record each fresh read separately.
+Only a missing field gives `missing-before-tap` or `missing-before-input`.
+If the tool finds a field but the command fails, `tap-failed` or `input-failed`
+still counts as a new problem.
+
+To check this separately, open a fresh page with `WebPage.open` on the
+Android emulator. Wait 0, 1 or 2 seconds before calling `ui` once. In each
+case the first read gave one node. On nine more fresh pages the first read
+also gave one node. A second `ui` immediately after the first returned 25
+nodes in 0 of 3 trials, after 200 ms in 2 of 3, and after 500 ms in 3 of 3.
+These are observations, not a wait time to use in the test. The runner does
+not retry. Once the fields were available, `type` delivered both test values.
+The adapter uses `paste` for non-ASCII text, which separately failed with
+`clipboard_write_failed` on this emulator.
 
 ### A scene that changes after the reading
 

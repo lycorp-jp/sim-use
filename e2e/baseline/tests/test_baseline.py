@@ -197,6 +197,17 @@ class CompareTests(unittest.TestCase):
         element["found"] = False
         self.assertEqual(compare(self.old, self.new), (["s/a: missing"], []))
 
+    def test_skipping_input_does_not_hide_a_missing_tap_target(self):
+        before = self.old["scenes"][0]["elements"][0]
+        before["input"] = {"field_found": False, "reported": False, "expected": "a", "value": ""}
+        after = self.new["scenes"][0]["elements"][0]
+        after["input_skipped"] = True
+        after["tap"] = {"field_found": False, "hit": False, "received": []}
+        self.assertEqual(compare(self.old, self.new), (["s/a: missing-before-tap"], []))
+        self.assertEqual(compare(self.new, self.old), ([], ["s/a: no longer missing-before-tap"]))
+        known = {"problems": ["missing-before-input", "missing-before-tap"]}
+        self.assertEqual(triage(problems(after), known, untested_codes(after)), ([], ["missing-before-tap"], []))
+
     def test_time(self):
         self.new["scenes"][0]["summary"]["ms"]["read_warm"]["median"] = 115
         self.assertEqual(compare(self.old, self.new), ([], []))
@@ -452,6 +463,77 @@ class FirstReadTests(unittest.TestCase):
         self.assertEqual(self.measure(["A"], changed=False), ["no-transition"])
 
 
+class WebSceneTests(unittest.TestCase):
+    def test_android_serves_the_selected_page_at_the_loopback_root(self):
+        from baseline.web import PAGES, page_file
+        scenes = {s["id"]: s["web"] for s in load_scenes() if s["platform"] == "android" and "web" in s}
+        for scene, page in (("android-web-view", "page.html"), ("android-web-view-icons", "icons.html")):
+            with self.subTest(scene=scene):
+                self.assertEqual(page_file("/", scenes[scene]), PAGES / page)
+                self.assertEqual(page_file("/scene.js?test", scenes[scene]), PAGES / "scene.js")
+                self.assertIsNone(page_file("/../run.py", scenes[scene]))
+
+
+class AndroidWebTests(unittest.TestCase):
+    def setUp(self):
+        from baseline.android import AndroidEmulator
+        from baseline.web import WebPage
+        self.device = AndroidEmulator("emulator-5554")
+        self.web = WebPage(self.device, "page.html")
+        self.addCleanup(self.web.close)
+        patch = unittest.mock.patch("baseline.web.PageServer")
+        self.page_server = patch.start()
+        self.server = self.page_server.return_value
+        self.addCleanup(patch.stop)
+        self.server.port = 23456
+        self.server.wait_for_truth.return_value = {
+            "ratio": 2.625, "area": [0, 0, 340, 400], "elements": [
+                {"id": "web", "name": "Web", "role": "button", "frame": [8, 16, 20, 12],
+                 "expect": "listed", "tappable": True, "tags": ["web"]}]}
+        self.calls = unittest.mock.Mock()
+        self.device.reverse = self.calls.reverse
+        self.device.shell = self.calls.shell
+        self.device.shell.return_value = "1"
+
+    def test_app_origin_and_css_ratio_need_no_screenshot(self):
+        self.device._file = lambda _: json.dumps({"run": self.device.run, "origin": [11, 63], "screen": [1080, 2400]})
+        answer = self.web.open("baseline-web")
+        self.page_server.assert_called_once_with("page.html")
+        self.assertEqual(answer.elements[0].frame, Frame(32, 105, 52.5, 31.5))
+        self.assertEqual(answer.screen, (1080, 2400))
+        self.assertEqual((answer.unit, self.web.platform), ("px", "android"))
+        self.web.close()
+        self.web.close()
+        self.assertEqual(self.device.reverse.call_args_list, [
+            unittest.mock.call("--no-rebind", "tcp:23456", "tcp:23456"), unittest.mock.call("--remove", "tcp:23456")])
+
+    def test_stop_requests_before_removing_a_live_mapping(self):
+        with self.device.webview(23456):
+            pass
+        self.assertEqual(self.calls.mock_calls[-2:], [
+            unittest.mock.call.shell("am", "force-stop", "com.linecorp.simuse.playground"),
+            unittest.mock.call.reverse("--remove", "tcp:23456")])
+
+    def test_failed_launch_cleans_up_its_own_forward(self):
+        self.device.shell.side_effect = ["1", RuntimeError("launch failed"), ""]
+        with self.assertRaisesRegex(RuntimeError, "launch failed"):
+            self.web.open("baseline-web")
+        self.device.reverse.assert_called_with("--remove", "tcp:23456")
+        self.server.close.assert_called_once()
+
+    def test_failed_binding_removes_no_forward(self):
+        self.device.reverse.side_effect = RuntimeError("bind failed")
+        with self.assertRaisesRegex(RuntimeError, "bind failed"):
+            self.web.open("baseline-web")
+        self.assertEqual(self.device.reverse.call_count, 1)
+
+    def test_reject_layout_from_previous_launch(self):
+        self.device._file = lambda _: '{"run":"old"}'
+        with self.assertRaisesRegex(RuntimeError, "layout"):
+            self.web.open("baseline-web")
+        self.device.reverse.assert_called_with("--remove", "tcp:23456")
+
+
 class WebTests(unittest.TestCase):
     def test_the_marker_places_the_page_on_the_screen(self):
         element = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": [],
@@ -502,6 +584,27 @@ class InputTests(unittest.TestCase):
 
         result = run_scene({"id": "s", "screen": "s"}, device, Tool("", {}), reads=1, cold_reads=1)
         return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_only_missing_fields_are_known_on_each_fresh_page(self):
+        scene = next(s for s in run.load_scenes() if s["id"] == "android-web-view")
+        fields = [ReadElement(id.upper(), Frame(10 + 60 * n, 10, 12, 12)) for n, id in enumerate("ab")]
+        tool = unittest.mock.Mock()
+        # Both fields on the initial read. Only B for each tap and only A for each fill.
+        tool.read.side_effect = [fields, fields[1:], fields[1:], fields[:1], fields[:1]]
+        tool.tap.return_value = tool.fill.return_value = TapResult(ok=False, message="command failed")
+        a, b = run_scene(scene, FormDevice(), tool, reads=0, cold_reads=0)["elements"]
+        self.assertEqual(tool.read.call_count, 5)
+        self.assertEqual((tool.tap.call_count, tool.fill.call_count), (1, 1))
+        for item, field, new, known in (
+            (a, "ascii-input", "input-failed", "missing-before-tap"),
+            (b, "unicode-input", "tap-failed", "missing-before-input"),
+        ):
+            entry = scene["known"][field]
+            self.assertEqual(triage(problems(item), applicable(entry, item))[:2], ([new], [known]))
+            # A result from before the fresh-read flags must not hide a command failure.
+            for action in ("tap", "input"):
+                item[action].pop("field_found", None)
+            self.assertEqual(problems(item), ["tap-failed", "input-failed"])
 
     def test_the_keyboard_moves_the_page(self):
         self.assertEqual(self.score(FormDevice()), {"a": [], "b": []})

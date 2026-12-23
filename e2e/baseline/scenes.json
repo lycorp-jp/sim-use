@@ -57,6 +57,23 @@
     "known": {}
   },
   {
+    "id": "android-web-view",
+    "platform": "android",
+    "screen": "baseline-web",
+    "web": "page.html",
+    "known": {
+      "unicode-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."},
+      "ascii-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."}
+    }
+  },
+  {
+    "id": "android-web-view-icons",
+    "platform": "android",
+    "screen": "baseline-web",
+    "web": "icons.html",
+    "known": {}
+  },
+  {
     "id": "ios-small-icons",
     "platform": "ios",
     "screen": "baseline-small-icons",

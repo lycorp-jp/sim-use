@@ -224,13 +224,17 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int, *
             found = fresh_reading(scene, device, tool) if reopen else {item.truth.id: item.read}
             transition = item.truth if scene.get("read_after_tap") == item.truth.id else None
             element["tap"] = tap_found(device, tool, found, item.truth.id, timing, transition=transition)
+            if item.truth.input is not None:
+                element["tap"]["field_found"] = found.get(item.truth.id) is not None
         for item, element in zip(matches, elements):
             if item.truth.input is None:
                 continue
             element["input_skipped"] = item.truth.input.isascii() and not typing
             if item.read is not None and not element["input_skipped"]:
                 found = fresh_reading(scene, device, tool)
-                element["input"] = fill(device, tool, found.get(item.truth.id), item.truth, timing["fill"])
+                field = found.get(item.truth.id)
+                element["input"] = fill(device, tool, field, item.truth, timing["fill"])
+                element["input"]["field_found"] = field is not None
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
     return {"id": scene["id"], "orientation": orientation, "screen": list(truth.screen),
