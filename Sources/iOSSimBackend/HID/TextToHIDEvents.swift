@@ -58,6 +58,19 @@ public struct TextToHIDEvents {
     }
     
     // MARK: - Public API
+
+    /// Key events sent in one HID send when text is typed. Shared by
+    /// `type` and the default of `batch --type-chunk-size`.
+    public static let defaultChunkSize = 200
+
+    /// Groups key events into composites of at most `size` events, in order.
+    public static func chunked(_ events: [FBSimulatorHIDEvent], size: Int = defaultChunkSize) -> [FBSimulatorHIDEvent] {
+        let size = max(1, size)
+        return stride(from: 0, to: events.count, by: size).map { start in
+            let chunk = Array(events[start..<min(start + size, events.count)])
+            return chunk.count == 1 ? chunk[0] : .composite(chunk)
+        }
+    }
     
     /// Validates that a text string can be converted to HID events
     /// - Parameter text: The text string to validate

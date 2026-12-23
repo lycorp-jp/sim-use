@@ -217,6 +217,36 @@ public struct HIDInteractor {
         }
     }
 
+    /// Key events are those of a hardware keyboard. While the simulator
+    /// shows its software keyboard (hardware keyboard not connected), iOS
+    /// still takes the letters but treats Shift as the on-screen Shift
+    /// key: `Hello World` arrives as `hello World`, `HELLO WORLD` or
+    /// `hello world`, and Shift+key combos lose the modifier. So a command
+    /// about to send modified keys calls this first: when the software
+    /// keyboard is shown, it connects the hardware keyboard, as Simulator's
+    /// I/O > Keyboard > Connect Hardware Keyboard does, and waits for the
+    /// software keyboard to leave, because keys sent while the switch is
+    /// in progress are still read the old way. The keyboard stays
+    /// connected afterwards: switching back is what leaves Shift ignored
+    /// for good. Best effort: a failure is logged and the keys are sent.
+    public static func connectHardwareKeyboardIfSoftwareKeyboardShown(in session: Session, logger: SimUseLogger) async {
+        let udid = session.simulatorUDID
+        do {
+            guard try await SoftKeyboardDetector.detect(for: udid, logger: logger).visible else { return }
+            logger.info().log("Software keyboard shown; connecting the hardware keyboard of \(udid) so modifier keys apply")
+            try session.simulator.device.setHardwareKeyboardEnabled(true, keyboardType: 0)
+            for _ in 0..<hardwareKeyboardPolls {
+                try await Task.sleep(nanoseconds: 100_000_000)
+                if try await !SoftKeyboardDetector.detect(for: udid, logger: logger).visible { return }
+            }
+            logger.error().log("The software keyboard of \(udid) is still shown after connecting the hardware keyboard. Shifted characters may be typed wrong.")
+        } catch {
+            logger.error().log("Could not connect the hardware keyboard of \(udid): \(error.localizedDescription). Shifted characters may be typed wrong while the software keyboard is shown.")
+        }
+    }
+
+    private static let hardwareKeyboardPolls = 30
+
     /// Points the connection's touch input at the display that hosts the
     /// app (an unfolded iPhone Duo's inner display, a Resize Mode session),
     /// or back at the main display. Resolved per event from the daemon's
@@ -427,6 +457,18 @@ extension FBSimulatorHIDEvent {
             return false
         case .composite(let events):
             return events.contains { $0.usesHIDTransport }
+        }
+    }
+
+    /// True for a key event, or a composite holding one.
+    var containsKeyboard: Bool {
+        switch self {
+        case .keyboard:
+            return true
+        case .composite(let events):
+            return events.contains { $0.containsKeyboard }
+        default:
+            return false
         }
     }
 
