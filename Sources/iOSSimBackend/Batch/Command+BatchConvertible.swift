@@ -92,7 +92,7 @@ extension IOSSimTapCommand: BatchConvertible {
             }
         }
 
-        if let duration = IOSSimTapCommand.hold(for: duration) {
+        if let duration, duration > 0 {
             // Match the discrete-execute path: split into down → host
             // sleep → up so UIKit recognisers see a real hold. Pre/post
             // delays bracket the whole sequence as host sleeps.
@@ -109,7 +109,11 @@ extension IOSSimTapCommand: BatchConvertible {
             return primitives
         }
 
-        let tapEvent = FBSimulatorHIDEvent.tapAt(x: resolvedPoint.x, y: resolvedPoint.y)
+        // A tap that names no duration holds like the discrete one does. The
+        // hold is inside the event, so the step stays one mergeable event.
+        let tapEvent: FBSimulatorHIDEvent = duration == nil
+            ? .tapAt(x: resolvedPoint.x, y: resolvedPoint.y, duration: IOSSimTapCommand.defaultHold)
+            : .tapAt(x: resolvedPoint.x, y: resolvedPoint.y)
         return [.hidMergeable(buildDelayedEvent(preDelay: timing.preDelay, mainEvent: tapEvent, postDelay: timing.postDelay))]
     }
 }

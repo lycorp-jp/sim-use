@@ -53,7 +53,9 @@ switches. It covers the time only, and an agent must know it.
    - `tap @N`, `#N`, `--label`, `--id` and the batch step use it. `--point` does
      not change.
 2. **Hold a tap for 30 ms by default.** A tap without `--duration` is now
-   down, 30 ms, up, also in a batch. `--duration 0` gives the combined event.
+   down, 30 ms, up. In a batch the hold is a delay inside one HID event, so
+   that the step stays one event that merges with its neighbours.
+   `--duration 0` gives the combined event.
    30 ms is three times the shortest hold that worked.
 
 ## Rejected
