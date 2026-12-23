@@ -33,6 +33,7 @@ struct BaselineScreen: View {
             BaselineSceneView(make: make)
                 .ignoresSafeArea()
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar(name == "baseline-capture" ? .hidden : .automatic, for: .navigationBar)
         } else {
             Text("Screen not found")
         }
@@ -47,6 +48,7 @@ struct BaselineScreen: View {
         case "baseline-images": { ImagesSceneController(scrolled: false) }
         case "baseline-images-scrolled": { ImagesSceneController(scrolled: true) }
         case "baseline-reorder": { ReorderSceneController() }
+        case "baseline-capture": { CaptureSceneController(scene: "capture") }
         case "baseline-keypad": { KeypadSceneController() }
         default:
             BaselineOverlay(rawValue: name.replacingOccurrences(of: "baseline-", with: "")).map { overlay in
