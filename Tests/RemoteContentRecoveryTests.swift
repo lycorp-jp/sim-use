@@ -125,6 +125,7 @@ struct RemoteContentRecoveryTests {
         _ = try await entryCount(udid: udid)
         let repeated = try await entryCount(udid: udid)
         let fresh = try await entryCount(udid: udid, environment: ["SIM_USE_NO_DAEMON": "1"])
+        #expect(fresh >= 3, "the picker is no longer on the screen")
         #expect(
             repeated == fresh,
             "a repeated daemon read found \(repeated) elements; a new process found \(fresh)")
