@@ -148,6 +148,45 @@ struct ActionSettleTests {
         #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
     }
 
+    @Test("two empty screens in a row are both watched, and the screen after them is the result")
+    func twoEmptyScreens() async {
+        let home = [entry("Maps", at: 1), entry("Photos", at: 2, y: 50), entry("News", at: 3, y: 150), entry("Settings", at: 4, y: 100), entry("Clock", role: "StaticText", at: 5, y: 800)]
+        let bar = [entry("Clock", role: "StaticText", at: 1, y: 800)]
+        let stage = Stage { time in
+            if time < 1.0 { return Array(home.suffix(2)) }
+            if time < 2.3 { return bar }
+            return bar + [entry("General", at: 2, y: 300)]
+        }
+        let result = await stage.observe(baseline: home, settings: ActionSettle.Settings(quiet: 0.3, timeout: 4))
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.added == 1 && result.observation.removed == 4)
+        #expect(result.observation.emptied == nil)
+        #expect(result.observation.aliasesUsable)
+    }
+
+    @Test("no read starts after the limit while an empty screen is watched")
+    func emptyScreenReadsStopAtTheLimit() async {
+        let home = [entry("Maps", at: 1), entry("Photos", at: 2, y: 50), entry("Settings", at: 3, y: 100), entry("Clock", role: "StaticText", at: 4, y: 800)]
+        var lastRead: TimeInterval = 0
+        let stage = Stage { time in
+            lastRead = time
+            return [entry("Clock", role: "StaticText", at: 1, y: 800)]
+        }
+        let result = await stage.observe(baseline: home, settings: quick)
+        #expect(result.observation.emptied == true)
+        #expect(lastRead < 3.0)
+    }
+
+    @Test("exactly half of the read gone is a settled change at once, more than half is watched")
+    func emptyScreenBoundary() async {
+        let before = [entry("Title", role: "Heading", at: 1), entry("Row", at: 2, y: 50), entry("Cancel", at: 3, y: 400), entry("OK", at: 4, y: 450)]
+        let half = await Stage { _ in Array(before.prefix(2)) }.observe(baseline: before, settings: quick)
+        #expect(half.observation.aliasesUsable && half.observation.emptied == nil)
+        #expect(half.observation.seconds < 1.0)
+        let more = await Stage { _ in Array(before.prefix(1)) }.observe(baseline: before, settings: quick)
+        #expect(!more.observation.aliasesUsable && more.observation.emptied == true)
+    }
+
     @Test("a few elements that went away, as a closed popup, are a settled change at once")
     func closedPopup() async {
         let before = [entry("Title", role: "Heading", at: 1), entry("Row", at: 2, y: 50), entry("Other", at: 3, y: 100), entry("OK", at: 4, y: 400)]

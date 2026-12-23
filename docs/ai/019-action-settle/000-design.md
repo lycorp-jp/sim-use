@@ -97,11 +97,15 @@ An app that starts shows a screen without content for a moment, and that
 screen can rest longer than the quiet time. Found by hand on the iOS
 Simulator: a tap on the Settings icon of the home screen reported `-14`,
 settled, with numbers, before Settings drew anything. So a screen that lost
-at least half of the last read and has no new or changed element is not
-taken as the result: it is watched until it changes or the limit is over.
-When it stays like that, the outcome is `changed` with `emptied` set, no
-numbers are given, and the text says that the screen may still be loading.
-A popup that closes removes less than half of the read and settles as before.
+more than half of the last read and has no new or changed element is not
+taken as the result: it is watched until it changes or the limit is over,
+and the screen that follows is judged the same way. No read starts after
+the limit. When it stays like that, the outcome is `changed` with `emptied`
+set, no numbers are given, and the text says that the screen may still be
+loading. A popup that closes and takes half of the read or less with it
+settles as before. One that takes more than half looks like an app that
+starts: the command then waits until the limit and gives no numbers, which
+costs time and a `ui`, not a wrong result.
 
 ### Text input
 

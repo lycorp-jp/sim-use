@@ -237,20 +237,27 @@ public enum ActionSettle {
             // The screen rests, but it lost most of the last read and shows
             // nothing new: the screen between two screens, as when an app
             // starts. Watch until the next one comes or the limit is over.
-            if settled, let baseline, Self.emptied(from: baseline, to: last) {
+            // The next one can be such a screen too, so judge it again.
+            while settled, let baseline, Self.emptied(from: baseline, to: last) {
                 let hollow = last
-                while settings.timeout - (now() - start) > 0 {
-                    try await sleep(settings.pollInterval)
+                var moved = false
+                while !moved {
+                    let left = settings.timeout - (now() - start)
+                    guard left > 0 else { break }
+                    try await sleep(min(settings.pollInterval, left))
+                    // No read after the limit.
+                    guard settings.timeout - (now() - start) > 0 else { break }
                     let later = try await read()
                     guard later.signature != hollow.signature else { continue }
-                    let left = settings.timeout - (now() - start)
-                    if left <= 0 {
+                    moved = true
+                    let rest = settings.timeout - (now() - start)
+                    if rest <= 0 {
                         (settled, last) = (false, later)
                     } else {
-                        (settled, last) = Self.state(try await WaitEngine.observe(follow(left), now: now, sleep: sleep, fetch: read))
+                        (settled, last) = Self.state(try await WaitEngine.observe(follow(rest), now: now, sleep: sleep, fetch: read))
                     }
-                    break
                 }
+                guard moved else { break }
             }
         } catch {
             // Also a read that fails after a first quiet screen: what the
@@ -300,11 +307,13 @@ public enum ActionSettle {
         return Result(observation: observation, settled: usable ? last : nil, plainLines: plainLines)
     }
 
-    /// At least half of the last read is gone, and nothing came or changed.
+    /// More than half of the last read is gone, and nothing came or
+    /// changed. A popup that takes more than half of the read with it
+    /// when it closes looks the same: it costs the time until the limit
+    /// and the numbers, never a wrong result.
     private static func emptied(from baseline: [OutlineDiff.Item], to snapshot: WaitSnapshot) -> Bool {
         let diff = OutlineDiff.between(old: baseline, new: snapshot.entries.map(OutlineDiff.Item.init))
-        return diff.addedCount == 0 && diff.changedCount == 0
-            && diff.removedCount > 0 && diff.removedCount * 2 >= baseline.count
+        return diff.addedCount == 0 && diff.changedCount == 0 && diff.removedCount * 2 > baseline.count
     }
 
     private static func state(_ outcome: WaitEngine.Outcome) -> (settled: Bool, last: WaitSnapshot) {
