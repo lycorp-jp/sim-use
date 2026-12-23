@@ -72,6 +72,8 @@ struct Paste: SimUseExecutableCommand {
 
     @OptionGroup var device: DeviceOptions
 
+    @OptionGroup var settle: SettleOptions
+
     @OptionGroup var json: JSONOutputOptions
 
     var jsonOutput: Bool { json.enabled }
@@ -86,7 +88,7 @@ struct Paste: SimUseExecutableCommand {
         try IOSSimPasteCommand.daemonArguments(from: arguments, useStdin: useStdin, inputFile: inputFile)
     }
 
-    func format(_ result: ExecutionResult) -> CommandOutput { .empty }
+    func format(_ result: ExecutionResult) -> CommandOutput { CommandOutput.empty.adding(result.settle) }
 
     func validate() throws {
         try IOSSimPasteCommand.validateOptions(
@@ -102,7 +104,7 @@ struct Paste: SimUseExecutableCommand {
     func execute() async throws -> ExecutionResult {
         switch PlatformRouter.resolve(udid: device.resolved) {
         case .android:
-            return try executeAndroid()
+            return try await executeAndroid()
         case .iOSDevice:
             throw TargetCapabilityError.physicalIOS(
                 verb: "paste",
@@ -140,11 +142,14 @@ struct Paste: SimUseExecutableCommand {
         sub.longPressDuration = longPressDuration
         sub.menuTimeout = menuTimeout
         sub.device = device
+        sub.settle = settle
         sub.json = json
         return sub
     }
 
-    private func executeAndroid() throws -> ExecutionResult {
+    private func executeAndroid() async throws -> ExecutionResult {
+        // The caller's last read, before anything is sent.
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         if viaMenu {
             throw CLIError(errorDescription: "--via-menu is iOS-only. On Android the bridge already bypasses the IME via ACTION_PASTE; pass the text directly (with --replace if you want to overwrite the field).")
         }
@@ -160,6 +165,8 @@ struct Paste: SimUseExecutableCommand {
             text: inputText,
             replace: replace
         )
-        return ExecutionResult()
+        var execution = ExecutionResult()
+        execution.settle = await watch?.observe(withholdText: true)
+        return execution
     }
 }

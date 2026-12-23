@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import SimUseCore
+
+/// What an Android action does after it was sent: watch the screen until
+/// it stops changing and compare it with the caller's last `ui`.
+public enum AndroidActionSettle {
+    /// One action being watched: the baseline is taken when it is made,
+    /// before the action is sent.
+    public struct Watch: Sendable {
+        let udid: String
+        let baseline: ActionSettle.Baseline
+
+        /// Never throws: the action has been sent. Only the last, stable
+        /// read becomes the alias table, and only when its numbers are
+        /// offered.
+        public func observe(
+            withholdText: Bool = false,
+            controller: AndroidDeviceController = AndroidDeviceController()
+        ) async -> ActionObservation {
+            let clock = ContinuousClock()
+            let start = clock.now
+            let last = LastRead()
+            let result = await ActionSettle.observe(
+                baseline: baseline.items,
+                highest: baseline.highest,
+                settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText),
+                now: { (clock.now - start).settleSeconds },
+                sleep: { try await Task.sleep(for: .seconds($0)) },
+                fetch: {
+                    let (root, outline, _) = try controller.observe(serial: udid)
+                    last.screen = outline.text
+                    last.payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: root.package)
+                    return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
+                }
+            )
+            return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)
+        }
+    }
+
+    /// Nil with `--no-wait`.
+    public static func begin(udid: String, options: SettleOptions) -> Watch? {
+        options.noWait ? nil : Watch(udid: udid, baseline: .read(udid: udid))
+    }
+
+    /// The cache form and the text of the latest read, kept beside the
+    /// snapshot the engine compares.
+    private final class LastRead: @unchecked Sendable {
+        var payload: OutlineCache.Payload?
+        var screen: String?
+    }
+}
+
+private extension Duration {
+    var settleSeconds: TimeInterval {
+        TimeInterval(components.seconds) + TimeInterval(components.attoseconds) / 1e18
+    }
+}

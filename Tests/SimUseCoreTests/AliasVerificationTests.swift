@@ -124,6 +124,22 @@ struct AliasVerificationTests {
         }
     }
 
+    /// After an action the cache has the numbers that were printed, and a
+    /// fresh read counts from 1.
+    @Test func sameNameControlsUnderOtherNumbersAreTheSameScreen() throws {
+        func open(at number: Int, x: Int, order: Int) -> Entry {
+            Entry(aliases: .init(at: number), role: "Button", label: "Open", x: x, y: 100,
+                  w: 10, h: 10, sourceIndex: order)
+        }
+        let cached = snapshot([open(at: 2, x: 20, order: 0), open(at: 3, x: 60, order: 1)])
+        let check = AliasVerification(target: cached.entries[0], cached: cached)
+        let live = snapshot([open(at: 1, x: 20, order: 0), open(at: 2, x: 60, order: 1)])
+        #expect(try check.resolve(in: live) == cached.entries[0])
+        // The two in the other order of traversal are not the same screen.
+        let swapped = snapshot([open(at: 1, x: 20, order: 1), open(at: 2, x: 60, order: 0)])
+        #expect(throws: AliasVerification.Failure.self) { try check.resolve(in: swapped) }
+    }
+
     @Test func refusesAnIdentifierThatBecomesAmbiguous() {
         let left = entry(20, id: "left")
         let check = AliasVerification(target: left, cached: snapshot([left]))

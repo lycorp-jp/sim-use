@@ -86,6 +86,8 @@ struct Tap: SimUseExecutableCommand {
 
     @OptionGroup var multiTouch: MultiTouchOptions
 
+    @OptionGroup var settle: SettleOptions
+
     @OptionGroup var device: DeviceOptions
 
     @OptionGroup var json: JSONOutputOptions
@@ -114,7 +116,7 @@ struct Tap: SimUseExecutableCommand {
     func execute() async throws -> ExecutionResult {
         switch PlatformRouter.resolve(udid: device.resolved) {
         case .android:
-            return try executeAndroid()
+            return try await executeAndroid()
         case .iOSDevice:
             return try await executeIOSDevice()
         case .iOSSim, .none:
@@ -127,7 +129,7 @@ struct Tap: SimUseExecutableCommand {
     }
 
     func format(_ result: ExecutionResult) -> CommandOutput {
-        .line(result.summaryLine)
+        .line(result.outputText)
     }
 
     /// Forward to the iOS Simulator backend through its typed executor
@@ -143,7 +145,8 @@ struct Tap: SimUseExecutableCommand {
             duration: duration,
             multiTouch: multiTouch,
             device: device,
-            json: json
+            json: json,
+            settle: settle
         )
     }
 
@@ -156,7 +159,7 @@ struct Tap: SimUseExecutableCommand {
     /// the user's intent) whereas `Int(199.9.rounded())` is 200. The
     /// iOS path keeps fractional coords natively so only the Android
     /// branch needs the explicit round.
-    private func executeAndroid() throws -> ExecutionResult {
+    private func executeAndroid() async throws -> ExecutionResult {
         let frameFilter: SelectorFrameFilter? = {
             guard !targeting.frameSpecs.isEmpty else { return nil }
             return (try? SelectorFrameFilter(specs: targeting.frameSpecs))
@@ -173,6 +176,7 @@ struct Tap: SimUseExecutableCommand {
             frame: frameFilter
         )
         let explicit = try TapCoordinateResolver.resolve(x: targeting.pointX, y: targeting.pointY, point: targeting.point)
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         let result = try AndroidTapCommand.performTap(
             udid: device.resolved,
             alias: alias,
@@ -182,7 +186,9 @@ struct Tap: SimUseExecutableCommand {
             duration: duration,
             multiTouch: multiTouch
         )
-        return ExecutionResult(x: Double(result.x), y: Double(result.y))
+        var execution = ExecutionResult(x: Double(result.x), y: Double(result.y))
+        execution.settle = await watch?.observe()
+        return execution
     }
 
     /// Physical-iOS dispatch: routes the audit-channel-compatible subset

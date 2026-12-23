@@ -39,6 +39,8 @@ struct Button: SimUseExecutableCommand {
 
     @OptionGroup var device: DeviceOptions
 
+    @OptionGroup var settle: SettleOptions
+
     @OptionGroup var json: JSONOutputOptions
 
     var jsonOutput: Bool { json.enabled }
@@ -50,7 +52,7 @@ struct Button: SimUseExecutableCommand {
     var simulatorUDIDForDaemon: String? { device.resolved }
 
     func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ \(buttonType.description) press completed successfully")
+        CommandOutput.line("✓ \(buttonType.description) press completed successfully").adding(result.settle)
     }
 
     func validate() throws {
@@ -60,7 +62,7 @@ struct Button: SimUseExecutableCommand {
     func execute() async throws -> ExecutionResult {
         switch PlatformRouter.resolve(udid: device.resolved) {
         case .android:
-            return try executeAndroid()
+            return try await executeAndroid()
         case .iOSDevice:
             throw TargetCapabilityError.physicalIOS(
                 verb: "button",
@@ -86,11 +88,14 @@ struct Button: SimUseExecutableCommand {
         sub.buttonType = buttonType
         sub.duration = duration
         sub.device = device
+        sub.settle = settle
         sub.json = json
         return sub
     }
 
-    private func executeAndroid() throws -> ExecutionResult {
+    private func executeAndroid() async throws -> ExecutionResult {
+        // The caller's last read, before anything is sent.
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         guard let keyCode = buttonType.androidKeyCode else {
             throw CLIError(errorDescription:
                 "`button \(buttonType.rawValue)` is not supported on Android. Supported on Android: \(ButtonType.supportedOnAndroidList). For iOS UDIDs use one of: \(ButtonType.supportedOnIOSList)."
@@ -103,6 +108,8 @@ struct Button: SimUseExecutableCommand {
             FileHandle.standardError.write(Data("warning: --duration is ignored on Android (global-action dispatch is instantaneous)\n".utf8))
         }
         try AndroidButtonCommand.performPress(udid: device.resolved, keyCode: keyCode)
-        return ExecutionResult()
+        var execution = ExecutionResult()
+        execution.settle = await watch?.observe()
+        return execution
     }
 }

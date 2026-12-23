@@ -18,6 +18,8 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
         /// Excluded from the encoded `data` payload via `CodingKeys`
         /// — the envelope hoists it to the top-level `advisory` key.
         public var commandAdvisory: CommandAdvisory? = nil
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
 
         public init(coordinates: SwipeCoordinates, commandAdvisory: CommandAdvisory? = nil) {
             self.coordinates = coordinates
@@ -26,6 +28,7 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
 
         private enum CodingKeys: String, CodingKey {
             case coordinates
+            case settle
         }
     }
 
@@ -53,6 +56,8 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: DeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -68,7 +73,7 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
     /// Match the top-level `Swipe` and `AndroidSwipeCommand` so direct
     /// `sim-use ios swipe` calls aren't silent on success.
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ Swipe \(result.coordinates.displaySummary) completed successfully")
+        CommandOutput.line("✓ Swipe \(result.coordinates.displaySummary) completed successfully").adding(result.settle)
     }
 
     public func validate() throws {
@@ -132,6 +137,8 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
         try await performGlobalSetup(logger: logger)
         // Resizable app session (issue #143): touch HID cannot reach the app.
         try await RoutingDisplayGuard.assertTouchInputReachesApp(udid: device.resolved, verb: "swipe", logger: logger)
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
 
         let coords = try coordinates.resolve()
         let swipeDuration = duration ?? 1.0
@@ -190,6 +197,8 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
         )
 
         logger.info().log("Swipe gesture completed successfully")
-        return ExecutionResult(coordinates: coords, commandAdvisory: advisory)
+        var result = ExecutionResult(coordinates: coords, commandAdvisory: advisory)
+        result.settle = await watch?.observe(logger: logger)
+        return result
     }
 }

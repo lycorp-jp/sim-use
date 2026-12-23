@@ -98,12 +98,25 @@ package struct AliasVerification {
     }
 
     private func sameContent(_ a: Entry, _ b: Entry) -> Bool {
-        if a == b { return true }
+        if unnumbered(a) == unnumbered(b) { return true }
         // Simulator status time changes every minute and can grow a digit.
-        return a.aliases == b.aliases && a.region == b.region && a.y == b.y && a.y < 50
+        return a.aliases.list == b.aliases.list && a.region == b.region && a.y == b.y && a.y < 50
             && a.role == "StaticText" && b.role == a.role
             && a.uniqueId == nil && b.uniqueId == nil
             && [a, b].allSatisfy { $0.label.range(of: #"^\d{1,2}:\d{2}$"#, options: .regularExpression) != nil }
+    }
+
+    /// The entry without its `@N`. After an action the cache has the
+    /// numbers that were printed, which are not the positions a fresh
+    /// read counts; the order, the row alias, the traversal index and the
+    /// content are still compared.
+    private func unnumbered(_ entry: Entry) -> Entry {
+        Entry(
+            aliases: Outline.Aliases(at: 0, list: entry.aliases.list),
+            role: entry.role, label: entry.label, x: entry.x, y: entry.y, w: entry.w, h: entry.h,
+            uniqueId: entry.uniqueId, resourceId: entry.resourceId, sourceIndex: entry.sourceIndex,
+            states: entry.states, region: entry.region, valueDigest: entry.valueDigest, touch: entry.touch
+        )
     }
 
     private func sameIDs(_ a: Entry, _ b: Entry) -> Bool {

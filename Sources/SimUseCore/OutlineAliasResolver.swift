@@ -78,8 +78,12 @@ public enum OutlineAliasResolver {
             case .unknownPrefix(let char):
                 return "Unknown alias prefix '\(char)'. Use `@N` (outline index), `#N` (dominant list), `#N@M` (scoped list), or `#<identifier>` (AXUniqueId)."
             case .atOutOfRange(let number, let snapshot):
-                let atMax = snapshot.entries.map(\.aliases.at).max() ?? 0
-                return "Snapshot has entries @1..@\(atMax); requested @\(number). Last captured at \(snapshot.capturedAt)."
+                // After an action the numbers go on from the last read, so
+                // they need not start at 1 or be without gaps.
+                let numbers = snapshot.entries.map(\.aliases.at)
+                return "No element has @\(number): the last read has @\(numbers.min() ?? 0)..@\(numbers.max() ?? 0). "
+                    + "The element is gone or the screen was replaced; use the numbers of the last output or run `sim-use ui`. "
+                    + "Last captured at \(snapshot.capturedAt)."
             case .listUnsupported:
                 return "No list clusters in last snapshot. Use @N, #<identifier>, --label, or re-run describe-ui."
             case .listScopeOutOfRange(let scope, let snapshot):

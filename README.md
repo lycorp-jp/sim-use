@@ -318,6 +318,48 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 
 `sim-use ios batch` supports the same default, `--replace`, `--file` and targeted `--via-menu` behavior. A paste step cannot use `--stdin`, which belongs to the batch input.
 
+### What an action prints
+
+`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
+
+```
+✓ Tap at (319.0, 539.0) completed successfully
+sent, changed: +1 -1 compared with your last read, settled after 0.67s
++ @32  StaticText  "3"  (229,195 31x57)
+- was @12  StaticText  "・"
+Your earlier @N still name the same elements; new elements have new numbers.
+```
+
+`+` is a new element, `-` one that is gone, `~` one that changed (`~ @32 #2  CheckBox  "Haptic Feedback"  value now "1", unchecked -> selected`). When more than 20 lines changed, the new screen is printed instead, as `ui` prints it:
+
+```
+✓ Tap at (201.0, 822.0) completed successfully
+sent, changed: +12 -13 ~4 compared with your last read, settled after 2.36s
+The screen now:
+App: Croc24  402x874
+
+[Top  y<120]
+  @1  StaticText  "11:42"  (53,22 42x20)
+  @45  StaticText  "Challenge"  (184,74 34x20)
+  @7  Button  "Settings"  #gear  (340,66 46x36)
+  …
+Your earlier @N still name the same elements; new elements have new numbers.
+```
+
+A number keeps its meaning until the next `ui`: an element that is still on the screen keeps its `@N`, a new element gets a number above all earlier ones, and the number of an element that went away is not used again. So the numbers of an action are not in reading order, and a number from before the action either names the same element or fails with `No element has @N`. When another app is in front, its screen is printed and every number is new. `#N` is different: it is the place of a row in a list, so after a row came, went or moved it counts the rows of the new screen, and the output says so. Only `ui` numbers the screen from 1 again.
+
+The first line names the outcome:
+
+| First line | Meaning |
+| --- | --- |
+| `sent, changed` | The screen came to rest and differs from your last read. |
+| `sent, no change` | The screen came to rest and equals your last read. This does not prove that the action did nothing: wait for the result you expect with `wait`. |
+| `sent, settled … no earlier read` | The screen came to rest; there was no `ui` to compare it with. |
+| `sent, not settled` | The screen was still changing after 3 s. Only the counts are printed: wait for the element you expect, then run `ui`. |
+| `sent, result unknown` | The action was sent and reading the screen failed. Read the screen before you send the action again. |
+
+The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
+
 ### Waiting
 
 `wait` reads the screen until a condition holds and sends nothing to the device. Use it instead of `sleep` when the result of an action arrives late.

@@ -38,7 +38,10 @@ struct AndroidTypeTests {
         let command = "'\(binary)' android type --stdin --clear --json --device '\(serial)'"
         let seed = "--field-猫"
         let success = try await CommandRunner.run("printf '%s' '\(seed)' | \(command)")
-        #expect(success.output.contains(#""data":{}"#))
+        // The action is observed, and the typed text does not come back.
+        #expect(success.output.contains(#""ok":true"#))
+        #expect(success.output.contains(#""textWithheld":true"#))
+        #expect(!success.output.contains(seed))
         _ = try await AndroidE2E.waitForOutline(timeout: 10) {
             $0.entry(resourceId: "text_area_field")?.states.contains("value=\"\(seed)\"") == true
         }

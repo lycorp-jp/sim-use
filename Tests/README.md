@@ -17,6 +17,7 @@ Each sim-use command has its own dedicated test file:
 - `ButtonTests.swift` - Tests for `button` command
 - `GestureTests.swift` - Tests for `gesture` command
 - `OrientationTests.swift` - AX→HID orientation self-calibration (tap-by-id after rotation)
+- `ShareSheetTests.swift` - system share sheet: a tap reaches a control that another process draws
 - `PermissionAlertTests.swift` - system permission alert dismissal (describe-ui sees the SpringBoard layer, `tap` allows/denies)
 - `BatchTests.swift` - E2E coverage for `batch` command variants
 - `ResizeModeTests.swift` - Xcode 27 Resize Mode (resizable app session): `ui` advisory, touch refusal, `type` passthrough, screenshot redirection (skips itself where `devicectl` cannot host a session; unit counterpart: `ResizableAppSessionTests.swift`)

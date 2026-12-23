@@ -33,6 +33,8 @@ public struct AndroidLongPressCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: AndroidDeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -48,6 +50,8 @@ public struct AndroidLongPressCommand: SimUseExecutableCommand {
     public struct ExecutionResult: Codable {
         public let x: Double
         public let y: Double
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
     }
 
     /// Same shared group validators as `Tap` / `IOSSimTapCommand` —
@@ -66,14 +70,17 @@ public struct AndroidLongPressCommand: SimUseExecutableCommand {
     public init() {}
 
     public func execute() async throws -> ExecutionResult {
-        try Self.performLongPress(
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
+        var result = try Self.performLongPress(
             serial: device.resolved, alias: alias, targeting: targeting,
             duration: duration, multiTouch: multiTouch
         )
+        result.settle = await watch?.observe()
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ Long-press at (\(result.x), \(result.y)) completed successfully")
+        CommandOutput.line("✓ Long-press at (\(result.x), \(result.y)) completed successfully").adding(result.settle)
     }
 
     /// Preserve the existing Android path: timing flags are validated by

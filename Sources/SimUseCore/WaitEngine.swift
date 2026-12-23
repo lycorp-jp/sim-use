@@ -270,12 +270,35 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
 /// and takes the clock and the sleep as parameters, so tests run it on
 /// a fake clock.
 public enum WaitEngine {
+    /// How a wait ended, with the last read. A caller that wants to show
+    /// the screen after a wait, met or not, uses this form.
+    public enum Outcome: Sendable {
+        case met(WaitResult, last: WaitSnapshot)
+        /// The condition did not hold at the deadline. `last` is the read
+        /// the error describes.
+        case notMet(WaitError, last: WaitSnapshot)
+    }
+
     public static func run(
         _ request: WaitRequest,
         now: () -> TimeInterval,
         sleep: (TimeInterval) async throws -> Void,
         fetch: () async throws -> WaitSnapshot
     ) async throws -> WaitResult {
+        switch try await observe(request, now: now, sleep: sleep, fetch: fetch) {
+        case .met(let result, _): return result
+        case .notMet(let error, _): throw error
+        }
+    }
+
+    /// Like `run`, but a condition that is not met is a value, not an
+    /// error. Invalid requests and failed reads still throw.
+    public static func observe(
+        _ request: WaitRequest,
+        now: () -> TimeInterval,
+        sleep: (TimeInterval) async throws -> Void,
+        fetch: () async throws -> WaitSnapshot
+    ) async throws -> Outcome {
         let selector = request.selector.flatMap { $0.isEmpty ? nil : $0 }
         guard selector != nil || request.stable else { throw WaitError.nothingToWaitFor }
         guard request.timeout.isFinite, request.timeout > 0 else { throw WaitError.invalidDuration(flag: "--timeout") }
@@ -322,11 +345,11 @@ public enum WaitEngine {
                         changes: request.stable ? changes : nil
                     )
                 }
-                guard request.stable else { return result() }
+                guard request.stable else { return .met(result(), last: snapshot) }
 
                 let signature = snapshot.signature
                 if let watched = quietSignature, watched == signature {
-                    if readAt - quietSince >= request.quiet { return result() }
+                    if readAt - quietSince >= request.quiet { return .met(result(), last: snapshot) }
                 } else {
                     if quietSignature != nil { changes += 1 }
                     quietSignature = signature
@@ -351,16 +374,16 @@ public enum WaitEngine {
             }
             if now() >= deadline {
                 if !selectorHolds, let selector {
-                    throw WaitError.timedOut(
+                    return .notMet(WaitError.timedOut(
                         selector: selector.summary, absent: request.absent, timeout: request.timeout,
                         reads: reads, appLabel: snapshot.appLabel, entryCount: snapshot.entries.count,
                         matchCount: matches.count
-                    )
+                    ), last: snapshot)
                 }
-                throw WaitError.notStable(
+                return .notMet(WaitError.notStable(
                     timeout: request.timeout, quiet: request.quiet, reads: reads, changes: changes,
                     appLabel: snapshot.appLabel, entryCount: snapshot.entries.count
-                )
+                ), last: snapshot)
             }
         }
     }

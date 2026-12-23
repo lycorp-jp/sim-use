@@ -56,6 +56,8 @@ struct Type: SimUseExecutableCommand {
 
     @OptionGroup var device: DeviceOptions
 
+    @OptionGroup var settle: SettleOptions
+
     @OptionGroup var json: JSONOutputOptions
 
     var jsonOutput: Bool { json.enabled }
@@ -70,7 +72,7 @@ struct Type: SimUseExecutableCommand {
         try IOSSimTypeCommand.daemonArguments(from: arguments, useStdin: useStdin, inputFile: inputFile)
     }
 
-    func format(_ result: ExecutionResult) -> CommandOutput { .empty }
+    func format(_ result: ExecutionResult) -> CommandOutput { CommandOutput.empty.adding(result.settle) }
 
     func validate() throws {
         try IOSSimTypeCommand.validateOptions(text: text, useStdin: useStdin, inputFile: inputFile)
@@ -79,7 +81,7 @@ struct Type: SimUseExecutableCommand {
     func execute() async throws -> ExecutionResult {
         switch PlatformRouter.resolve(udid: device.resolved) {
         case .android:
-            return try executeAndroid()
+            return try await executeAndroid()
         case .iOSDevice:
             throw TargetCapabilityError.physicalIOS(
                 verb: "type",
@@ -106,11 +108,14 @@ struct Type: SimUseExecutableCommand {
         sub.useStdin = useStdin
         sub.inputFile = inputFile
         sub.device = device
+        sub.settle = settle
         sub.json = json
         return sub
     }
 
-    private func executeAndroid() throws -> ExecutionResult {
+    private func executeAndroid() async throws -> ExecutionResult {
+        // The caller's last read, before anything is sent.
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         let inputText: String
         switch (text, useStdin, inputFile) {
         case (let positional?, false, nil):
@@ -125,6 +130,8 @@ struct Type: SimUseExecutableCommand {
             throw ValidationError("Invalid input configuration.")
         }
         try AndroidTypeCommand.performType(udid: device.resolved, text: inputText, clear: false)
-        return ExecutionResult()
+        var execution = ExecutionResult()
+        execution.settle = await watch?.observe(withholdText: true)
+        return execution
     }
 }

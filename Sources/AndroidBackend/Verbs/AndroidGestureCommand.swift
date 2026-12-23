@@ -18,6 +18,8 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: AndroidDeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @Argument(help: "The gesture preset to perform.")
     public var preset: GesturePreset
 
@@ -54,6 +56,8 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
     public init() {}
 
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -86,6 +90,7 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
     }
 
     public func execute() async throws -> ExecutionResult {
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         try Self.performGesture(
             udid: device.resolved,
             preset: preset,
@@ -100,11 +105,13 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
             preDelay: nil,
             postDelay: nil
         )
-        return ExecutionResult()
+        var result = ExecutionResult()
+        result.settle = await watch?.observe()
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        CommandOutput(stderr: "gesture \(preset.rawValue)\n")
+        CommandOutput(stderr: "gesture \(preset.rawValue)\n").adding(result.settle)
     }
 
     /// Reusable Android gesture entry point. Top-level cross-platform

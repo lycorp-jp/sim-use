@@ -26,6 +26,11 @@ public enum OutlineCache {
         public let snapshotId: String?
         public let appPackage: String?
         public let processID: Int?
+        /// The highest `@N` given since the last `ui`, when an action
+        /// wrote this table. A number is not given twice before the next
+        /// `ui`, also when the element that had it is gone. Nil in a
+        /// table that `ui` wrote: there it is the highest of the entries.
+        public let highestNumber: Int?
 
         public init(
             version: Int,
@@ -36,7 +41,8 @@ public enum OutlineCache {
             orientation: String? = nil,
             snapshotId: String? = nil,
             appPackage: String? = nil,
-            processID: Int? = nil
+            processID: Int? = nil,
+            highestNumber: Int? = nil
         ) {
             self.version = version
             self.udid = udid
@@ -47,6 +53,7 @@ public enum OutlineCache {
             self.snapshotId = snapshotId
             self.appPackage = appPackage
             self.processID = processID
+            self.highestNumber = highestNumber
         }
 
         public struct Size: Codable, Equatable, Sendable {
@@ -67,6 +74,11 @@ public enum OutlineCache {
             public let sourceIndex: Int?
             public let states: [String]?
             public let region: Outline.Region?
+            /// A fingerprint of the entry's value, for comparing a later
+            /// read with this one. The value itself is not stored: it can
+            /// be the content of a text field. Nil when the entry has no
+            /// value and in caches written before the field existed.
+            public let valueDigest: String?
             public let x: Int
             public let y: Int
             /// Full frame width / height preserved for future swipe
@@ -93,6 +105,7 @@ public enum OutlineCache {
                 sourceIndex: Int? = nil,
                 states: [String]? = nil,
                 region: Outline.Region? = nil,
+                valueDigest: String? = nil,
                 touch: Outline.Point? = nil
             ) {
                 self.aliases = aliases
@@ -107,6 +120,7 @@ public enum OutlineCache {
                 self.sourceIndex = sourceIndex
                 self.states = states
                 self.region = region
+                self.valueDigest = valueDigest
                 self.touch = touch
             }
         }
@@ -159,8 +173,9 @@ public enum OutlineCache {
                 uniqueId: entry.uniqueId,
                 resourceId: entry.resourceId,
                 sourceIndex: outline.sourceIndices.indices.contains(index) ? outline.sourceIndices[index] : nil,
-                states: entry.states.isEmpty ? nil : entry.states,
+                states: Self.cachedStates(entry.states),
                 region: entry.region,
+                valueDigest: entry.value.map(OutlineDiff.digest),
                 touch: entry.touch
             )
         }
@@ -175,6 +190,13 @@ public enum OutlineCache {
             appPackage: appPackage,
             processID: processID
         )
+    }
+
+    /// The state tags without the iOS `value="…"` tag: the value is kept
+    /// as a fingerprint only.
+    static func cachedStates(_ states: [String]) -> [String]? {
+        let kept = states.filter { !$0.hasPrefix("value=") }
+        return kept.isEmpty ? nil : kept
     }
 
     public static func writePayload(_ payload: Payload, udid: String, home: URL = homeDirectory) throws {

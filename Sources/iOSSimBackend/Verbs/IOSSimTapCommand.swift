@@ -35,6 +35,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
     @OptionGroup public var multiTouch: MultiTouchOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var device: DeviceOptions
 
     @OptionGroup public var json: JSONOutputOptions
@@ -80,6 +82,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         /// envelope hoists it to the top-level `advisory` key. See
         /// `CommandAdvisoryProviding` for the contract.
         public var commandAdvisory: CommandAdvisory? = nil
+        /// What the screen did after the tap was sent. Nil with
+        /// `--no-wait` and on physical iOS.
+        public var settle: ActionObservation? = nil
 
         public init(x: Double, y: Double, commandAdvisory: CommandAdvisory? = nil) {
             self.x = x
@@ -117,6 +122,12 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             return "Sent \(action ?? "Activate") to '\(label ?? "")' [\(role ?? "")]\(id)"
         }
 
+        /// The success line, followed by what changed on the screen
+        /// when the tap waited for it.
+        public var outputText: String {
+            settle.map { summaryLine + "\n" + $0.text } ?? summaryLine
+        }
+
         private enum CodingKeys: String, CodingKey {
             case x
             case y
@@ -125,6 +136,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             case label
             case identifier
             case kind
+            case settle
         }
     }
 
@@ -149,7 +161,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             duration: duration,
             multiTouch: multiTouch,
             device: device,
-            json: json
+            json: json,
+            settle: settle
         )
     }
 
@@ -167,9 +180,12 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         duration: Double?,
         multiTouch: MultiTouchOptions,
         device: DeviceOptions,
-        json: JSONOutputOptions
+        json: JSONOutputOptions,
+        settle: SettleOptions
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
         let jsonOutput = json.enabled
         let frameFilter = Self.frameFilter(from: targeting)
         try await performEssentialSetup(logger: logger)
@@ -395,7 +411,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         }
 
         logger.info().log("Tap completed successfully")
-        return ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
+        var result = ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
+        result.settle = await watch?.observe(logger: logger)
+        return result
     }
 
     /// The hold of a tap that names none. A finger is never down for no time:
@@ -439,7 +457,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line(result.summaryLine)
+        .line(result.outputText)
     }
 
     /// The `@N` cache was written by a `describe-ui` run whose screen
