@@ -52,6 +52,7 @@ docs/ai/NNN-<slug>/
 | 013 | [type-stdin](013-type-stdin/000-plan.md) | 2026-11-18 | Exact UTF-8 stdin and private type diagnostics. |
 | 015 | [android-type-focus-wait](015-android-type-focus-wait/000-investigation.md) | 2026-12-22 | Android `type` right after a tap: the bridge reports no focus and a refused write apart, and the CLI waits for the field. |
 | 016 | [ui-baseline](016-ui-baseline/000-plan.md) | 2026-12-23 | Scored scenes for reading and tapping the screen, with answers from the app itself, and a comparison of two builds or tools. |
+| 017 | [alias-verification](017-alias-verification/000-plan.md) | 2026-12-23 | Verify numbered tap and long-press targets against the live UI. |
 | 018 | [wait-verb](018-wait-verb/000-design.md) | 2026-12-23 | `wait`: read the screen until an element appears or goes away, or until the screen stops changing; one matcher and one loop for both platforms, no bridge change. |
 
 ## History
