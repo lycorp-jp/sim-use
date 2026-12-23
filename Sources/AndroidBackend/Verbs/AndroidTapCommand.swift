@@ -59,6 +59,8 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
     )
     public var duration: Double?
 
+    @OptionGroup public var settle: SettleOptions
+
     @Flag(name: .customLong("json"), help: "Emit the unified `{ok, data: {x, y}}` envelope used by the cross-platform `tap --json`.")
     public var jsonOutput: Bool = false
 
@@ -76,19 +78,23 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
         public let x: Double
         public let y: Double
         public let description: String
+        /// What the screen did after the tap was sent. Nil with `--no-wait`.
+        public var settle: ActionObservation?
 
-        private enum CodingKeys: String, CodingKey { case x, y }
+        private enum CodingKeys: String, CodingKey { case x, y, settle }
 
-        public init(x: Double, y: Double, description: String) {
+        public init(x: Double, y: Double, description: String, settle: ActionObservation? = nil) {
             self.x = x
             self.y = y
             self.description = description
+            self.settle = settle
         }
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.x = try container.decode(Double.self, forKey: .x)
             self.y = try container.decode(Double.self, forKey: .y)
+            self.settle = try container.decodeIfPresent(ActionObservation.self, forKey: .settle)
             self.description = ""
         }
     }
@@ -114,6 +120,8 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
         let explicit = try TapCoordinateResolver.resolve(
             x: x.map(Double.init), y: y.map(Double.init), point: point
         )
+        // The caller's last read, before anything is sent.
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         let result = try Self.performTap(
             udid: device.resolved,
             alias: alias,
@@ -125,7 +133,8 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
         return ExecutionResult(
             x: Double(result.x),
             y: Double(result.y),
-            description: result.description
+            description: result.description,
+            settle: await watch?.observe()
         )
     }
 
@@ -138,7 +147,7 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
         let xi = Int(result.x.rounded())
         let yi = Int(result.y.rounded())
         return CommandOutput(
-            stdout: "✓ Tap at (\(xi), \(yi)) completed successfully\n",
+            stdout: "✓ Tap at (\(xi), \(yi)) completed successfully\n" + (result.settle.map { $0.text + "\n" } ?? ""),
             stderr: "tap at (\(xi), \(yi)) [\(result.description)]\n"
         )
     }

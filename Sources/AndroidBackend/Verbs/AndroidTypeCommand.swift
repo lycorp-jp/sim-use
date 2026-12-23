@@ -18,6 +18,8 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: AndroidDeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @Argument(help: "Text to send.")
     public var text: String?
 
@@ -33,6 +35,8 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
     public init() {}
 
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -67,8 +71,12 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
     }
 
     public func execute() async throws -> ExecutionResult {
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         try Self.performType(udid: device.resolved, text: resolvedText(), clear: clear)
-        return ExecutionResult()
+        var result = ExecutionResult()
+        // The changed lines would carry the typed text back.
+        result.settle = await watch?.observe(withholdText: true)
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
@@ -78,7 +86,7 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
         // == grapheme cluster, but the colloquial meaning often
         // diverges — e.g. an emoji ZWJ sequence is 1 grapheme but
         // several scalars).
-        CommandOutput(stderr: "type ok (graphemes=\(text?.count ?? 0), clear=\(clear))\n")
+        CommandOutput(stderr: "type ok (graphemes=\(text?.count ?? 0), clear=\(clear))\n").adding(result.settle)
     }
 
     /// Reusable Android type entry point. Top-level cross-platform

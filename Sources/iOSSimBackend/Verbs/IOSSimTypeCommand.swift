@@ -11,6 +11,8 @@ import SimUseCore
 /// platform via `PlatformRouter` and forwards iOS UDIDs through here.
 public struct IOSSimTypeCommand: SimUseExecutableCommand {
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -54,6 +56,8 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: DeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -86,7 +90,7 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
         return arguments
     }
 
-    public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
+    public func format(_ result: ExecutionResult) -> CommandOutput { CommandOutput.empty.adding(result.settle) }
 
     public func validate() throws {
         try Self.validateOptions(text: text, useStdin: useStdin, inputFile: inputFile)
@@ -148,6 +152,8 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
         try await setup(logger: logger)
         try await performGlobalSetup(logger: logger)
 
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
         logger.info().log("Performing HID event sequence for text typing")
 
         // One session for the whole string: the per-UDID overload runs
@@ -164,7 +170,10 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
         }
 
         logger.info().log("Text typing completed successfully")
-        return ExecutionResult()
+        var result = ExecutionResult()
+        // The changed lines would carry the typed text back.
+        result.settle = await watch?.observe(withholdText: true, logger: logger)
+        return result
     }
 
     /// Shared file reader. Public so the top-level forwarder shares

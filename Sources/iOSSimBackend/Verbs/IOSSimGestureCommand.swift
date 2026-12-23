@@ -16,12 +16,14 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
         /// envelope hoists it to the top-level `advisory` key. See
         /// `CommandAdvisoryProviding` for the contract.
         public var commandAdvisory: CommandAdvisory? = nil
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
 
         public init(commandAdvisory: CommandAdvisory? = nil) {
             self.commandAdvisory = commandAdvisory
         }
 
-        private enum CodingKeys: CodingKey {}
+        private enum CodingKeys: String, CodingKey { case settle }
     }
 
     public static let configuration = CommandConfiguration(
@@ -93,6 +95,8 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: DeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -105,7 +109,7 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
 
     public var simulatorUDIDForDaemon: String? { device.resolved }
 
-    public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
+    public func format(_ result: ExecutionResult) -> CommandOutput { CommandOutput.empty.adding(result.settle) }
 
     public func validate() throws {
         try Self.validateOptions(
@@ -166,6 +170,8 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
         try await performGlobalSetup(logger: logger)
         // Resizable app session (issue #143): touch HID cannot reach the app.
         try await RoutingDisplayGuard.assertTouchInputReachesApp(udid: device.resolved, verb: "gesture", logger: logger)
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
 
         // `recommendedDuration` auto-extends rotate sweeps beyond 90°
         // to keep angular velocity near 180°/sec (recogniser sweet
@@ -193,7 +199,9 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
                 try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
             }
             logger.info().log("Gesture completed successfully")
-            return ExecutionResult(commandAdvisory: calibration?.advisory)
+            var result = ExecutionResult(commandAdvisory: calibration?.advisory)
+            result.settle = await watch?.observe(logger: logger)
+            return result
         }
 
         // Directional presets name a visual direction, so their math
@@ -212,7 +220,9 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
         )
 
         logger.info().log("Gesture completed successfully")
-        return ExecutionResult(commandAdvisory: calibration.advisory)
+        var result = ExecutionResult(commandAdvisory: calibration.advisory)
+        result.settle = await watch?.observe(logger: logger)
+        return result
     }
 
     /// The current orientation for a directional preset, degrading to

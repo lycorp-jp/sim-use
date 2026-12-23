@@ -29,12 +29,14 @@ public struct IOSSimMultiTouchCommand: SimUseExecutableCommand {
         /// Excluded from the encoded `data` payload via `CodingKeys`
         /// — the envelope hoists it to the top-level `advisory` key.
         public var commandAdvisory: CommandAdvisory? = nil
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
 
         public init(commandAdvisory: CommandAdvisory? = nil) {
             self.commandAdvisory = commandAdvisory
         }
 
-        private enum CodingKeys: CodingKey {}
+        private enum CodingKeys: String, CodingKey { case settle }
     }
 
     public static let configuration = CommandConfiguration(
@@ -110,6 +112,8 @@ public struct IOSSimMultiTouchCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: DeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -163,7 +167,7 @@ public struct IOSSimMultiTouchCommand: SimUseExecutableCommand {
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ multi-touch (\(x1),\(y1))/(\(x2),\(y2)) → (\(x1End),\(y1End))/(\(x2End),\(y2End)) completed")
+        CommandOutput.line("✓ multi-touch (\(x1),\(y1))/(\(x2),\(y2)) → (\(x1End),\(y1End))/(\(x2End),\(y2End)) completed").adding(result.settle)
     }
 
     public func execute() async throws -> ExecutionResult {
@@ -172,6 +176,8 @@ public struct IOSSimMultiTouchCommand: SimUseExecutableCommand {
         try await performGlobalSetup(logger: logger)
         // Resizable app session (issue #143): touch HID cannot reach the app.
         try await RoutingDisplayGuard.assertTouchInputReachesApp(udid: device.resolved, verb: "multi-touch", logger: logger)
+        // The caller's last read, before anything is sent.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
 
         // The trajectory is interpolated in the space the user gave and
         // every sample crosses into HID space on its own.
@@ -216,7 +222,9 @@ public struct IOSSimMultiTouchCommand: SimUseExecutableCommand {
             try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
         }
 
-        return ExecutionResult(commandAdvisory: calibration?.advisory)
+        var result = ExecutionResult(commandAdvisory: calibration?.advisory)
+        result.settle = await watch?.observe(logger: logger)
+        return result
     }
 }
 

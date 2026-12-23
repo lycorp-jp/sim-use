@@ -54,6 +54,7 @@ docs/ai/NNN-<slug>/
 | 016 | [ui-baseline](016-ui-baseline/000-plan.md) | 2026-12-23 | Scored scenes for reading and tapping the screen, with answers from the app itself, and a comparison of two builds or tools. |
 | 017 | [alias-verification](017-alias-verification/000-plan.md) | 2026-12-23 | Verify numbered tap and long-press targets against the live UI. |
 | 018 | [wait-verb](018-wait-verb/000-design.md) | 2026-12-23 | `wait`: read the screen until an element appears or goes away, or until the screen stops changing; one matcher and one loop for both platforms, no bridge change. |
+| 019 | [action-settle](019-action-settle/000-design.md) | 2026-12-23 | Actions wait until the screen stops changing and print what differs from the last `ui`; five outcomes tell sent, seen and unknown apart; `--no-wait` for the old behaviour. |
 
 ## History
 

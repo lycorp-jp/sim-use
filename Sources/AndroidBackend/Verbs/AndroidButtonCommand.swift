@@ -30,6 +30,8 @@ public struct AndroidButtonCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: AndroidDeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @Argument(help: "home | back | recents")
     public var button: Button
 
@@ -39,6 +41,8 @@ public struct AndroidButtonCommand: SimUseExecutableCommand {
     public init() {}
 
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -49,15 +53,18 @@ public struct AndroidButtonCommand: SimUseExecutableCommand {
     }
 
     public func execute() async throws -> ExecutionResult {
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         try Self.performPress(udid: device.resolved, keyCode: button.keyCode)
-        return ExecutionResult()
+        var result = ExecutionResult()
+        result.settle = await watch?.observe()
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
         CommandOutput(
             stdout: "✓ \(button.rawValue.capitalized) button press completed successfully\n",
             stderr: "button \(button.rawValue) (keyCode=\(button.keyCode))\n"
-        )
+        ).adding(result.settle)
     }
 
     /// Reusable Android key-press entry point. Top-level cross-platform

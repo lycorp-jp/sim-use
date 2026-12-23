@@ -18,13 +18,15 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
         /// encoded `data` payload via `CodingKeys` per the
         /// `CommandAdvisoryProviding` contract.
         public var commandAdvisory: CommandAdvisory? = nil
+        /// What the screen did after the last step. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
 
         public init(stepsExecuted: Int, commandAdvisory: CommandAdvisory? = nil) {
             self.stepsExecuted = stepsExecuted
             self.commandAdvisory = commandAdvisory
         }
 
-        private enum CodingKeys: String, CodingKey { case stepsExecuted }
+        private enum CodingKeys: String, CodingKey { case stepsExecuted, settle }
     }
 
     public static let configuration = CommandConfiguration(
@@ -57,6 +59,8 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
     )
 
     @OptionGroup public var device: DeviceOptions
+
+    @OptionGroup public var settle: SettleOptions
 
     @Option(name: .customLong("step"), help: "Step to execute. Repeat for multiple steps.")
     public var steps: [String] = []
@@ -212,6 +216,10 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
             try await RoutingDisplayGuard.assertTouchInputReachesApp(udid: device.resolved, verb: "batch", logger: logger)
         }
 
+        // The caller's last read, before anything is sent. The screen is
+        // watched once, after the last step.
+        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
+
         let context = await MainActor.run {
             BatchContext(
                 simulatorUDID: device.resolved,
@@ -271,14 +279,20 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
         }
 
         let advisories = await MainActor.run { context.commandAdvisories }
-        return ExecutionResult(
+        var result = ExecutionResult(
             stepsExecuted: stepLines.count,
             commandAdvisory: CommandAdvisory.merged(advisories)
         )
+        // The changed lines would carry text a step entered back.
+        result.settle = await watch?.observe(
+            withholdText: Self.containsTextStep(stepLines),
+            logger: logger
+        )
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ Batch completed successfully (\(result.stepsExecuted) steps)")
+        CommandOutput.line("✓ Batch completed successfully (\(result.stepsExecuted) steps)").adding(result.settle)
     }
 
     /// The step kinds that dispatch touch HID. A line that fails to
@@ -288,6 +302,14 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
     static func stepKind(of line: String) -> BatchStepKind? {
         guard let first = (try? ShellTokenizer.tokenize(line))?.first else { return nil }
         return BatchStepKind(rawValue: first)
+    }
+
+    /// The step kinds that can enter text: a key types a character and
+    /// a combination can paste.
+    static let textStepKinds: Set<BatchStepKind> = [.type, .paste, .key, .keySequence, .keyCombo]
+
+    static func containsTextStep(_ stepLines: [String]) -> Bool {
+        stepLines.contains { stepKind(of: $0).map(textStepKinds.contains) ?? false }
     }
 
     static func containsTouchStep(_ stepLines: [String]) -> Bool {

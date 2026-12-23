@@ -19,6 +19,8 @@ public struct AndroidPasteCommand: SimUseExecutableCommand {
 
     @OptionGroup public var device: AndroidDeviceOptions
 
+    @OptionGroup public var settle: SettleOptions
+
     @Argument(help: "Text to paste.")
     public var text: String
 
@@ -31,6 +33,8 @@ public struct AndroidPasteCommand: SimUseExecutableCommand {
     public init() {}
 
     public struct ExecutionResult: Codable {
+        /// What the screen did after the action. Nil with `--no-wait`.
+        public var settle: ActionObservation? = nil
         public init() {}
     }
 
@@ -47,12 +51,16 @@ public struct AndroidPasteCommand: SimUseExecutableCommand {
     }
 
     public func execute() async throws -> ExecutionResult {
+        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         try Self.performPaste(udid: device.resolved, text: text, replace: replace)
-        return ExecutionResult()
+        var result = ExecutionResult()
+        // The changed lines would carry the pasted text back.
+        result.settle = await watch?.observe(withholdText: true)
+        return result
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        .line("✓ Paste (\(text.utf8.count) bytes) completed successfully")
+        CommandOutput.line("✓ Paste (\(text.utf8.count) bytes) completed successfully").adding(result.settle)
     }
 
     /// Reusable Android paste entry point. Top-level cross-platform
