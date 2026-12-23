@@ -58,11 +58,14 @@ def match(truth: Truth, reading: list[ReadElement]) -> tuple[list[Match], list[R
 
 
 def covered(truth: Truth, element: TruthElement, read: ReadElement) -> bool:
-    """True when `element` is hidden and a listed one in the same place
-    explains the reading as well. A place alone does not show that a tool saw
-    the layer behind; the name of that layer does."""
+    """True when `element` is hidden and something in front of it explains the
+    reading as well: a listed element, or a part of the system such as a key of
+    the keyboard. A place alone does not show that a tool saw the layer behind;
+    the name of that layer does."""
     if element.expect != "absent":
         return False
+    if read.name and read.name != element.name:
+        return True
     front = [e for e in truth.elements if e.expect == "listed" and e.overlap(read.frame) >= SAME_ELEMENT]
     return bool(front) and (read.name != element.name or any(e.name == read.name for e in front))
 

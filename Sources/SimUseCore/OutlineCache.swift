@@ -23,6 +23,9 @@ public enum OutlineCache {
         /// written before the field existed). Diagnostic — coordinates
         /// in `entries` are always UI space regardless.
         public let orientation: String?
+        public let snapshotId: String?
+        public let appPackage: String?
+        public let processID: Int?
 
         public init(
             version: Int,
@@ -30,7 +33,10 @@ public enum OutlineCache {
             capturedAt: String,
             screen: Size,
             entries: [Entry],
-            orientation: String? = nil
+            orientation: String? = nil,
+            snapshotId: String? = nil,
+            appPackage: String? = nil,
+            processID: Int? = nil
         ) {
             self.version = version
             self.udid = udid
@@ -38,6 +44,9 @@ public enum OutlineCache {
             self.screen = screen
             self.entries = entries
             self.orientation = orientation
+            self.snapshotId = snapshotId
+            self.appPackage = appPackage
+            self.processID = processID
         }
 
         public struct Size: Codable, Equatable, Sendable {
@@ -53,9 +62,11 @@ public enum OutlineCache {
             public let aliases: Outline.Aliases
             public let role: String
             public let label: String
-            /// Center-x of the element's frame. Pre-computed so tap can
-            /// stay strictly stateless and treat `@N` as a literal
-            /// coordinate lookup.
+            public let uniqueId: String?
+            public let resourceId: String?
+            public let sourceIndex: Int?
+            public let states: [String]?
+            public let region: Outline.Region?
             public let x: Int
             public let y: Int
             /// Full frame width / height preserved for future swipe
@@ -70,7 +81,12 @@ public enum OutlineCache {
                 x: Int,
                 y: Int,
                 w: Int,
-                h: Int
+                h: Int,
+                uniqueId: String? = nil,
+                resourceId: String? = nil,
+                sourceIndex: Int? = nil,
+                states: [String]? = nil,
+                region: Outline.Region? = nil
             ) {
                 self.aliases = aliases
                 self.role = role
@@ -79,6 +95,11 @@ public enum OutlineCache {
                 self.y = y
                 self.w = w
                 self.h = h
+                self.uniqueId = uniqueId
+                self.resourceId = resourceId
+                self.sourceIndex = sourceIndex
+                self.states = states
+                self.region = region
             }
         }
     }
@@ -112,9 +133,11 @@ public enum OutlineCache {
         outline: Outline,
         udid: String,
         capturedAt: Date = Date(),
-        orientation: String? = nil
+        orientation: String? = nil,
+        appPackage: String? = nil,
+        processID: Int? = nil
     ) -> Payload {
-        let entries = outline.entries.map { entry -> Payload.Entry in
+        let entries = outline.entries.enumerated().map { index, entry -> Payload.Entry in
             let cx = entry.frame.x + entry.frame.width / 2
             let cy = entry.frame.y + entry.frame.height / 2
             return Payload.Entry(
@@ -124,7 +147,12 @@ public enum OutlineCache {
                 x: cx,
                 y: cy,
                 w: entry.frame.width,
-                h: entry.frame.height
+                h: entry.frame.height,
+                uniqueId: entry.uniqueId,
+                resourceId: entry.resourceId,
+                sourceIndex: outline.sourceIndices.indices.contains(index) ? outline.sourceIndices[index] : nil,
+                states: entry.states.isEmpty ? nil : entry.states,
+                region: entry.region
             )
         }
         return Payload(
@@ -133,7 +161,10 @@ public enum OutlineCache {
             capturedAt: isoFormatter.string(from: capturedAt),
             screen: Payload.Size(width: outline.screen.width, height: outline.screen.height),
             entries: entries,
-            orientation: orientation
+            orientation: orientation,
+            snapshotId: UUID().uuidString,
+            appPackage: appPackage,
+            processID: processID
         )
     }
 

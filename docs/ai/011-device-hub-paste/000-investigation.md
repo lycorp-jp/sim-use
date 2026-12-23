@@ -271,3 +271,4 @@ sharing enabled or assume the Mac clipboard is preserved.
 - Updated 2026-10-20: Require positive native menu evidence before dismissal — see [004-menu-presence-proof.md](004-menu-presence-proof.md).
 - Updated 2026-10-20: Prevent whole-batch replay after a later transient failure — see [005-batch-retry-policy.md](005-batch-retry-policy.md).
 - Updated 2026-10-20: Require modal menu provenance after ordinary Copy/Paste toolbars reopened R172-05 — see [006-modal-menu-provenance.md](006-modal-menu-provenance.md).
+- Updated 2026-12-23: Support fields of web pages, which ignore the Application key — see [007-web-fields.md](007-web-fields.md).

@@ -62,10 +62,21 @@ Multiple selector styles for different needs:
 
 | Selector | Example | Best for |
 |---|---|---|
-| `@N` alias | `tap @9` | Speed — cached from last `ui` |
+| `@N` alias | `tap @9` | Number from the latest `ui`, checked again before pressing |
 | `#<id>` | `tap #settingsButton` | Stability — survives layout changes |
 | `--label` | `tap --label "General"` | Scripted flows with `--wait-timeout` |
 | `-x -y` / `--point` | `tap --point 100,200` | Last resort — no AX data |
+
+On iOS Simulator and Android, `tap` and `long-press` recheck `@N`, `#N` and
+`#N@M` against the current screen. They follow an identifiable control when
+it moves. If verification fails, run `sim-use ui` again and choose from
+the new outline. Do not retry at the old coordinates. Indistinguishable
+controls that trade places without changing the accessibility tree can
+still be mistaken for one another.
+
+A successful full `ui --json` cache write supplies `data.snapshotId`.
+Each read gets a new ID. Numbers always use the latest full read on that
+device, even if another client made it. Internal checks leave it intact.
 
 Selectors and explicit coordinates work in any orientation — on iOS,
 sim-use self-calibrates the current rotation on each command, so `-x/-y` /
@@ -294,7 +305,7 @@ printf '%s' "$CONTENT" | sim-use paste --stdin --device $UDID
 sim-use paste --file body.txt --device $UDID
 ```
 
-Focus the field first for default paste. To choose a field explicitly, use `--via-menu`: it long-presses an id or coordinates before invoking the edit menu. Both forms support `--replace`; neither changes keyboard or clipboard-sync preferences.
+Focus the field first for default paste. To choose a field explicitly, use `--via-menu`: it long-presses an id or coordinates before invoking the edit menu. Both forms support `--replace`; neither changes keyboard or clipboard-sync preferences. In a web page, the edit menu opens only with a touch, which moves the caret. So default paste works in an empty web field, and a web field with text needs `--replace` or `--via-menu`, unless its edit menu is already open.
 
 ```bash
 sim-use paste 'ABC 日本語' --via-menu --target-id chatTextField --device $UDID

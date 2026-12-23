@@ -69,6 +69,96 @@
     "known": {}
   },
   {
+    "id": "ios-sheet",
+    "platform": "ios",
+    "screen": "baseline-sheet",
+    "known": {
+      "sheet-row-13": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-14": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-16": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]}
+    }
+  },
+  {
+    "id": "ios-sheet-scrolled",
+    "platform": "ios",
+    "screen": "baseline-sheet-scrolled",
+    "known": {
+      "sheet-row-11": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPhone-Duo"]},
+      "sheet-row-12": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad", "iPhone-Duo"]},
+      "sheet-row-13": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-14": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-16": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPhone-Duo"], "sometimes": true}
+    }
+  },
+  {
+    "id": "ios-sheet-keyboard",
+    "platform": "ios",
+    "screen": "baseline-sheet-keyboard",
+    "software_keyboard": true,
+    "known": {}
+  },
+  {
+    "id": "ios-popover",
+    "platform": "ios",
+    "screen": "baseline-popover",
+    "known": {}
+  },
+  {
+    "id": "ios-menu",
+    "platform": "ios",
+    "screen": "baseline-menu",
+    "reopen": true,
+    "known": {}
+  },
+  {
+    "id": "ios-alert",
+    "platform": "ios",
+    "screen": "baseline-alert",
+    "reopen": true,
+    "known": {}
+  },
+  {
+    "id": "ios-dialog",
+    "platform": "ios",
+    "screen": "baseline-dialog",
+    "known": {}
+  },
+  {
+    "id": "ios-plain-dialog",
+    "platform": "ios",
+    "screen": "baseline-plain-dialog",
+    "known": {}
+  },
+  {
+    "id": "ios-keypad",
+    "platform": "ios",
+    "screen": "baseline-keypad",
+    "known": {}
+  },
+  {
+    "id": "ios-keypad-landscape",
+    "platform": "ios",
+    "screen": "baseline-keypad",
+    "orientation": "landscape-right",
+    "devices": ["iPad"],
+    "known": {
+      "key-1": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-2": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-3": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-4": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-5": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-6": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-7": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-8": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-9": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-00": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-0": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-Done": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"}
+    }
+  },
+  {
     "id": "ios-reorder",
     "platform": "ios",
     "screen": "baseline-reorder",
@@ -97,9 +187,7 @@
     "platform": "ios",
     "screen": "baseline-web",
     "web": "page.html",
-    "known": {
-      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
-    }
+    "known": {}
   },
   {
     "id": "ios-safari",
@@ -107,8 +195,7 @@
     "screen": "safari",
     "web": "page.html",
     "known": {
-      "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"},
-      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
+      "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"}
     }
   },
   {

@@ -142,7 +142,7 @@ public struct TapTargetingOptions: ParsableArguments {
             if let alias, case .some(let parsed) = OutlineAliasResolver.parse(alias) {
                 switch parsed {
                 case .at, .list:
-                    throw ValidationError("--frame cannot be combined with the @N / #N / #N@M alias forms (they resolve to cached coordinates without consulting the AX tree). Use --label / --label-contains / --label-regex / --id / #<id> with --frame instead.")
+                    throw ValidationError("--frame cannot be combined with the @N / #N / #N@M alias forms. Use --label / --label-contains / --label-regex / --id / #<id> with --frame instead.")
                 case .id:
                     break
                 }

@@ -115,11 +115,21 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        recordMisses(in: view)
+        buildScene()
+    }
+
+    /// False while something that belongs to the scene, such as a sheet or a
+    /// keyboard, is not on the screen yet. The answers wait for it.
+    var isSettled: Bool { true }
+
+    /// Records the touches on `view` that no control received. A sheet and a
+    /// keyboard are outside the view of the scene and need their own call.
+    func recordMisses(in view: UIView) {
         let miss = UITapGestureRecognizer(target: self, action: #selector(backgroundTapped))
         miss.cancelsTouchesInView = false
         miss.delegate = self
         view.addGestureRecognizer(miss)
-        buildScene()
     }
 
     /// Subclasses add their views here and register the ones to score.
@@ -183,19 +193,28 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     func publish() {
-        guard let screen = view.window?.windowScene?.screen else { return }
+        guard isSettled, let screen = view.window?.windowScene?.screen else { return }
         let space = screen.coordinateSpace
         let area = view.convert(view.bounds.inset(by: view.safeAreaInsets), to: space)
         recorder.publish(
             screen: screen.bounds.size,
             area: area,
             elements: registrations.map { item in
+                // The window of a keyboard has a screen object of its own, and
+                // UIKit does not convert between two of them.
+                let space = item.view.window?.screen.coordinateSpace ?? space
                 let frame = item.view.convert(item.rect(), to: space)
                 let isOffscreen = !area.contains(CGPoint(x: frame.midX, y: frame.midY))
+                let shown = item.view.shownPart(of: item.rect())
+                let isCut = !isOffscreen && shown != item.rect()
+                let isCenterShown = shown.contains(CGPoint(x: item.rect().midX, y: item.rect().midY))
                 return BaselineRecorder.Element(
                     id: item.id, name: item.name, role: item.role, frame: frame.values,
-                    visible: item.visible.map { $0.convert($0.bounds, to: space).values },
-                    expect: item.expect, tappable: item.tappable, tags: item.tags + (isOffscreen ? ["offscreen"] : []))
+                    visible: item.visible.map { $0.convert($0.bounds, to: space).values }
+                        ?? (isCut && !shown.isEmpty ? item.view.convert(shown, to: space).values : nil),
+                    expect: !isCut || isCenterShown ? item.expect : shown.isEmpty ? .absent : .optional,
+                    tappable: item.tappable,
+                    tags: item.tags + (isOffscreen ? ["offscreen"] : []) + (isCut ? ["cut"] : []))
             })
     }
 
@@ -262,6 +281,19 @@ class BaselineScrollSceneController: BaselineSceneController {
             scrollView.contentOffset.y = max(end, -scrollView.adjustedContentInset.top)
         }
         super.viewDidAppear(animated)
+    }
+}
+
+private extension UIView {
+    /// The part of `rect` that the views around this one do not cut off, as a
+    /// sheet that is smaller than the screen does with the rest of its list.
+    /// The part of a scroll view that is behind a bar is cut off too.
+    func shownPart(of rect: CGRect) -> CGRect {
+        sequence(first: self, next: \.superview).dropFirst().filter(\.clipsToBounds).reduce(rect) { part, parent in
+            let inset = (parent as? UIScrollView)?.adjustedContentInset ?? .zero
+            let shown = part.intersection(convert(parent.bounds.inset(by: inset), from: parent))
+            return shown.isNull ? .zero : shown
+        }
     }
 }
 

@@ -199,6 +199,7 @@ struct DescribeUI: SimUseExecutableCommand {
             screen: result.screen,
             appLabel: result.appLabel,
             appPackage: result.appPackage,
+            snapshotId: result.snapshotId,
             crashDialog: result.crashDialog
         )
     }

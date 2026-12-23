@@ -20,6 +20,21 @@ private func render(_ json: String) throws -> Outline {
 
 @Suite("OutlineFormatter Smoke")
 struct OutlineFormatterSmokeTests {
+    @Test("The cache keeps traversal order even though the outline sorts by position")
+    func sourceOrder() throws {
+        let outline = try render(#"""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":200,"height":400},"children":[
+          {"type":"Button","AXLabel":"Save","frame":{"x":90,"y":40,"width":40,"height":30}},
+          {"type":"Button","AXLabel":"Save","frame":{"x":10,"y":40,"width":40,"height":30}}
+        ]}]
+        """#)
+        let cache = OutlineCache.makePayload(outline: outline, udid: "test")
+        #expect(cache.entries.map(\.x) == [30, 110])
+        #expect(cache.entries.map(\.sourceIndex) == [1, 0])
+        #expect(cache.snapshotId != nil)
+        #expect(cache.snapshotId != OutlineCache.makePayload(outline: outline, udid: "test").snapshotId)
+    }
+
     @Test("empty tree renders only a placeholder header")
     func emptyTree() {
         let outline = OutlineFormatter.render(tree: [])

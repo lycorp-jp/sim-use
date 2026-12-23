@@ -26,9 +26,9 @@ struct Tap: SimUseExecutableCommand {
         navigation, scroll, modal open / close).
 
         Targeting forms, in rough order of preference:
-          1. Positional alias (`@N`, `#N`, `#N@M`) — fastest, no live
-             AX round-trip. Reads the cached outline from the last
-             `describe-ui`.
+          1. Positional alias (`@N`, `#N`, `#N@M`) — verifies the last
+             outline entry against the live UI. If the target is
+             ambiguous, re-run `ui` and choose a fresh alias.
           2. `#<id>` positional alias — resolves the literal
              AXUniqueId / Android resource-id short-name against a
              fresh AX tree. Use when the UI may have shifted since

@@ -102,6 +102,12 @@ class IOSSimulator:
         raise RuntimeError(f"the Playground wrote no {'new ' if before else ''}answers for {screen}; "
                            "is this build of it installed?")
 
+    def allow_software_keyboard(self) -> None:
+        """iOS hides the software keyboard after a tool typed with hardware
+        key events, and keeps that also after a restart of the device."""
+        self._simctl("spawn", self.udid, "defaults", "write", "com.apple.keyboard.preferences",
+                     "AutomaticMinimizationEnabled", "-bool", "false")
+
     def launch(self, screen: str | None = None, environment: dict[str, str] | None = None) -> None:
         arguments = ("--launch-arg", f"screen={screen}") if screen else ()
         self._simctl("launch", "--terminate-running-process", self.udid, IOS_BUNDLE_ID, *arguments,
