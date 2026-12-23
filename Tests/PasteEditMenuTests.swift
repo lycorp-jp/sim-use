@@ -245,6 +245,120 @@ struct PasteEditMenuTests {
         #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: []) == nil)
     }
 
+    /// The tree after a long press in a web field: iPhone 17 Pro, iOS 26.5.
+    private func callout(traits: String = "\"MenuItem\",\"TextOperationsAvailable\"") throws -> [AccessibilityElement] {
+        try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Group","children":[
+            {"type":"StaticText","AXLabel":"Paste","traits":[\(traits)],"frame":{"x":65,"y":386,"width":70,"height":44}},
+            {"type":"StaticText","AXLabel":"Select All","traits":[\(traits)],"frame":{"x":211,"y":386,"width":96,"height":44}}
+          ]},
+          {"type":"TextField","AXLabel":"Message","AXValue":"","traits":["WebContent","TextEntry","IsEditing"],"frame":{"x":31,"y":439,"width":162,"height":32}}
+        ]}]
+        """.utf8))
+    }
+
+    /// iOS 27 puts the items directly in the application.
+    private func ungroupedCallout(secondRow: Bool = false, traits: String = "\"MenuItem\"") throws -> [AccessibilityElement] {
+        try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","AXLabel":"Safari","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"StaticText","AXLabel":"粘贴","traits":[\(traits)],"frame":{"x":20.000000000000004,"y":266,"width":62,"height":44}},
+          {"type":"StaticText","AXLabel":"选择","traits":[\(traits)],"frame":{"x":82,"y":266,"width":62,"height":44}},
+          {"type":"StaticText","AXLabel":"全选","traits":[\(traits)],"frame":{"x":144,"y":\(secondRow ? 400 : 266),"width":62,"height":44}},
+          {"type":"Group","AXLabel":"工具栏","AXUniqueId":"Toolbar","frame":{"x":0,"y":816,"width":402,"height":48}}
+        ]}]
+        """.utf8))
+    }
+
+    @Test("Callout items without a group are a menu only for a web field")
+    func ungroupedCalloutIsMenu() throws {
+        let roots = try ungroupedCallout()
+        #expect(!PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.isPresented(in: roots, web: true))
+        #expect(PasteEditMenu.baseline(in: roots, web: true).isEmpty)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).map(\.label) == ["粘贴", "选择", "全选"])
+        #expect(PasteEditMenu.pointsBesideCallout(in: roots).contains { CGRect(x: 8, y: 219, width: 370, height: 38).contains($0) })
+        #expect(try !PasteEditMenu.isPresented(in: ungroupedCallout(traits: "\"MenuItem\",\"WebContent\""), web: true))
+        #expect(try !PasteEditMenu.isPresented(in: ungroupedCallout(traits: "\"StaticText\""), web: true))
+    }
+
+    @Test("Callout items in two rows are never combined")
+    func ungroupedCalloutsAreAmbiguous() throws {
+        let roots = try ungroupedCallout(secondRow: true)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).isEmpty)
+        #expect(throws: (any Error).self) { try PasteEditMenu.validatePresentation(in: roots, web: true) }
+    }
+
+    @Test("The callout of a long press is a menu only for a web field")
+    func calloutIsMenu() throws {
+        let roots = try callout()
+        try PasteEditMenu.validatePresentation(in: roots)
+        #expect(!PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+        #expect(PasteEditMenu.isPresented(in: roots, web: true))
+        #expect(PasteEditMenu.baseline(in: roots, web: true).isEmpty)
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: [], web: true)?.frame.minX == 65)
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.selectAllLabels, in: roots, excluding: [], web: true)?.frame.minX == 211)
+    }
+
+    @Test("Web content and app text that look like a callout are not a native menu",
+          arguments: ["\"MenuItem\",\"WebContent\"", "\"StaticText\""])
+    func lookalikeCalloutIsNotMenu(traits: String) throws {
+        let roots = try callout(traits: traits)
+        #expect(!PasteEditMenu.isPresented(in: roots, web: true))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).isEmpty)
+    }
+
+    @Test("The points beside a callout find the field that the callout hides from the tree")
+    func pointsBesideCallout() throws {
+        let roots = try callout()
+        let field = try #require(PasteEditMenu.focusedWebField(in: roots))
+        let points = PasteEditMenu.pointsBesideCallout(in: roots)
+        #expect(points.contains { field.contains($0) })
+        #expect(points.allSatisfy { !CGRect(x: 65, y: 386, width: 242, height: 44).contains($0) })
+        #expect(try PasteEditMenu.pointsBesideCallout(in: callout(traits: "\"StaticText\"")).isEmpty)
+    }
+
+    @Test("A press outside the focused web field never leads to a touch on that field")
+    func pressOutsideFocusedField() throws {
+        let fieldA = try #require(PasteEditMenu.focusedWebField(in: callout()))
+        #expect(throws: (any Error).self) {
+            try PasteEditMenu.touchPoint(in: fieldA, pressed: CGPoint(x: fieldA.midX, y: fieldA.maxY + 40))
+        }
+        let inside = CGPoint(x: fieldA.minX + 5, y: fieldA.midY)
+        #expect(try PasteEditMenu.touchPoint(in: fieldA, pressed: inside) == inside)
+        #expect(try PasteEditMenu.touchPoint(in: fieldA, pressed: nil) == CGPoint(x: fieldA.midX, y: fieldA.midY))
+    }
+
+    @Test("Actions of two callouts are never combined")
+    func ambiguousCallouts() throws {
+        func group(_ label: String, y: Int) -> String {
+            """
+            {"type":"Group","children":[{"type":"StaticText","AXLabel":"\(label)","traits":["MenuItem"],"frame":{"x":65,"y":\(y),"width":96,"height":44}}]}
+            """
+        }
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[\(group("Select All", y: 200)),\(group("Paste", y: 386))]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: [], web: true).isEmpty)
+        #expect(PasteEditMenu.pointsBesideCallout(in: roots).isEmpty)
+        #expect(throws: (any Error).self) { try PasteEditMenu.validatePresentation(in: roots, web: true) }
+    }
+
+    @Test("Only one focused field of a web page is a web field")
+    func focusedWebField() throws {
+        let web = try callout()
+        #expect(PasteEditMenu.focusedWebField(in: web) == CGRect(x: 31, y: 439, width: 162, height: 32))
+        #expect(PasteEditMenu.hasEditingTarget(in: web))
+        #expect(PasteEditMenu.focusedWebField(in: web + web) == nil)
+        let native = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"TextField","traits":["TextEntry","IsEditing"],"frame":{"x":31,"y":439,"width":162,"height":32}},
+         {"type":"TextField","traits":["TextEntry","WebContent"],"frame":{"x":31,"y":500,"width":162,"height":32}}]
+        """.utf8))
+        #expect(PasteEditMenu.focusedWebField(in: native) == nil)
+        #expect(PasteEditMenu.hasEditingTarget(in: native))
+    }
+
     @Test("A modal dismissal point must not hit a menu action")
     func dismissalAvoidsMenuActions() throws {
         let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""

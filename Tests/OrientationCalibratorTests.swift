@@ -131,6 +131,57 @@ struct OrientationCalibratorTests {
         #expect(result.advisory == nil)
     }
 
+    @Test("the nearest element to a blank point does not prove a rotation")
+    func nearestElementHit() async {
+        // Safari on iOS 27 with an open edit menu: a point between the
+        // buttons of the toolbar returns a button beside it, and a blank
+        // point of the page returns a field whose frame also covers the menu
+        // item that was probed.
+        let native = NativePortraitSize(width: 402, height: 874)
+        let toolbar = CGRect(x: 0, y: 816, width: 402, height: 48)
+        let paste = CGRect(x: 20, y: 266, width: 62, height: 44)
+        let button = CGRect(x: 75, y: 821, width: 40, height: 38)
+        let notes = CGRect(x: 8, y: 276, width: 370, height: 88)
+        let result = await OrientationCalibrator.calibrate(
+            native: native,
+            uiScreenSize: (402, 874),
+            discriminators: [toolbar, paste],
+            probe: { point in
+                let hit = toolbar.contains(point) ? button : paste.contains(point) ? paste : notes
+                return ["frame": ["x": hit.minX, "y": hit.minY, "width": hit.width, "height": hit.height] as [String: Any]]
+            },
+            logger: quietLogger
+        )
+        #expect(result.orientation == .portrait)
+        #expect(result.advisory == nil)
+    }
+
+    @Test("a nearest element inside the probed one does not disprove a rotation", arguments: [2, 3])
+    func nearestElementInConfirmation(maxProbes: Int) async {
+        // The confirmation probe can land on a blank point too. It returns a
+        // child of the probed element that does not cover the expected center.
+        let native = NativePortraitSize(width: 402, height: 874)
+        let child = CGRect(x: 400, y: 180, width: 25, height: 40)
+        let parent = CGRect(x: 320, y: 160, width: 120, height: 80)
+        var probes = 0
+        let result = await OrientationCalibrator.calibrate(
+            native: native,
+            uiScreenSize: (874, 402),
+            discriminators: [CGRect(x: 10, y: 10, width: 40, height: 40), CGRect(x: 330, y: 170, width: 100, height: 60)],
+            probe: { point in
+                probes += 1
+                let ui = DisplayOrientation.landscapeLeft.framebufferToUI(point, native: native)
+                let hit = parent.contains(ui) && !child.contains(ui) ? parent : child
+                return ["frame": ["x": hit.minX, "y": hit.minY, "width": hit.width, "height": hit.height] as [String: Any]]
+            },
+            maxProbes: maxProbes,
+            logger: quietLogger
+        )
+        #expect(result.orientation == .landscapeLeft)
+        #expect(result.advisory == nil)
+        #expect(probes == maxProbes)
+    }
+
     @Test("centered discriminators are skipped without probing")
     func centeredSkipped() async {
         let centered = CGRect(x: 377, y: 565, width: 80, height: 80) // center of 834×1210
@@ -145,7 +196,9 @@ struct OrientationCalibratorTests {
             discriminators: [centered, offCenter]
         )
         #expect(result.orientation == .portraitUpsideDown)
-        #expect(probes == 1) // the centered rect never reached the probe
+        // The centered rect never reached the probe. The hit is not the probed
+        // element, so one more probe rules out portrait.
+        #expect(probes == 2)
     }
 
     @Test("full-screen wrapper hits are uninformative, not fatal")

@@ -88,10 +88,8 @@ struct ContentView: View {
             BatchLoginFlowView()
 
         // Baseline scenes (e2e/baseline)
-        case "baseline-small-icons":
-            BaselineSceneView { SmallIconsSceneController() }
-                .ignoresSafeArea()
-                .navigationBarTitleDisplayMode(.inline)
+        case let name where name.hasPrefix("baseline-"):
+            BaselineScreen(name: name)
 
         default:
             Text("Screen not found")
@@ -131,9 +129,7 @@ struct MainMenuView: View {
             ("batch-test", "Batch Test", "State changes + delayed element appearance"),
             ("batch-login-flow", "Batch Login Flow", "Multi-step login + loading + post-login action")
         ]),
-        ("Baseline", [
-            ("baseline-small-icons", "Small Icons", "Icon sizes and containers that hide their children")
-        ])
+        ("Baseline", BaselineScreen.menu)
     ]
     
     var body: some View {

@@ -4,7 +4,8 @@ import SimUseCore
 
 /// Match only native menu subtrees, not app controls with the same label.
 /// Modal menus require verified provenance and an app-control baseline.
-/// Work record: docs/ai/011-device-hub-paste/006-modal-menu-provenance.md.
+/// Work records: docs/ai/011-device-hub-paste/006-modal-menu-provenance.md
+/// and 007-web-fields.md.
 enum PasteEditMenu {
     struct Item: Equatable {
         let label: String
@@ -38,6 +39,7 @@ enum PasteEditMenu {
         case absent
         case typed
         case modal(ModalMenu)
+        case callout([AccessibilityElement])
         case ambiguous
     }
 
@@ -125,9 +127,7 @@ enum PasteEditMenu {
     }
 
     static func emptyEditingTargetConfirmed(in roots: [AccessibilityElement]) -> Bool {
-        let editing = roots.flatMap { $0.flattened() }.filter {
-            $0.traits?.contains("IsEditing") == true && $0.traits?.contains("TextEntry") == true
-        }
+        let editing = editingTargets(in: roots)
         guard editing.count == 1, let target = editing.first,
               target.enabled != false, target.type != "SecureTextField",
               target.traits?.contains("SecureTextField") != true else { return false }
@@ -172,7 +172,7 @@ enum PasteEditMenu {
         }
     }
 
-    static func actionItems(in roots: [AccessibilityElement], excluding baseline: [Item]) -> [Item] {
+    static func actionItems(in roots: [AccessibilityElement], excluding baseline: [Item], web: Bool = false) -> [Item] {
         // Older trees expose Menu/MenuItem. Anonymous UIKit modal buttons need
         // verified dismissal provenance as well as the pre-invocation baseline.
         func menuRoots(in elements: [AccessibilityElement]) -> [AccessibilityElement] {
@@ -185,25 +185,36 @@ enum PasteEditMenu {
         let candidates: [Item]
         if !menus.isEmpty {
             candidates = items(in: menus)
-        } else if case .modal(let menu) = presentation(in: roots) {
-            candidates = items(in: menu.groups)
         } else {
-            candidates = []
+            switch presentation(in: roots, web: web) {
+            case .modal(let menu): candidates = items(in: menu.groups)
+            case .callout(let actions): candidates = items(in: actions)
+            case .absent, .typed, .ambiguous: candidates = []
+            }
         }
         return candidates.filter { !$0.isPreexisting(in: baseline) }
     }
 
-    static func item(labels: Set<String>, in roots: [AccessibilityElement], excluding baseline: [Item]) -> Item? {
-        actionItems(in: roots, excluding: baseline).first { labels.contains($0.label) }
+    static func item(labels: Set<String>, in roots: [AccessibilityElement], excluding baseline: [Item], web: Bool = false) -> Item? {
+        actionItems(in: roots, excluding: baseline, web: web).first { labels.contains($0.label) }
     }
 
-    static func isPresented(in roots: [AccessibilityElement]) -> Bool {
-        if case .absent = presentation(in: roots) { return false }
+    /// `web` also accepts the callout of a web field. Native fields can show
+    /// the same callout, but there the Application key opens the edit menu.
+    static func isPresented(in roots: [AccessibilityElement], web: Bool = false) -> Bool {
+        if case .absent = presentation(in: roots, web: web) { return false }
         return true
     }
 
-    static func validatePresentation(in roots: [AccessibilityElement]) throws {
-        if case .ambiguous = presentation(in: roots) {
+    /// The controls that were there before the menu, without the actions of a
+    /// menu that is already open.
+    static func baseline(in roots: [AccessibilityElement], web: Bool = false) -> [Item] {
+        let actions = isPresented(in: roots, web: web) ? actionItems(in: roots, excluding: [], web: web) : []
+        return items(in: roots).filter { !actions.contains($0) }
+    }
+
+    static func validatePresentation(in roots: [AccessibilityElement], web: Bool = false) throws {
+        if case .ambiguous = presentation(in: roots, web: web) {
             throw CLIError(errorDescription: "Cannot identify a unique native edit menu. No paste action was sent. Close the menu, focus the field and open its native edit menu before retrying.")
         }
     }
@@ -229,6 +240,71 @@ enum PasteEditMenu {
         return Item(label: "Dismiss edit menu", frame: CGRect(x: point.x - 0.5, y: point.y - 0.5, width: 1, height: 1))
     }
 
+    /// The items of each non-modal bar that a long press opens, for example in
+    /// a web field. UIKit gives each item the MenuItem trait. Web content can
+    /// ask for the same role, but its elements also have the WebContent trait.
+    private static func callouts(in elements: [AccessibilityElement]) -> [[AccessibilityElement]] {
+        func isAction(_ element: AccessibilityElement) -> Bool {
+            element.traits?.contains("MenuItem") == true && element.traits?.contains("WebContent") != true
+        }
+        let bars = elements.flatMap { element -> [[AccessibilityElement]] in
+            let children = element.children ?? []
+            switch element.type {
+            case "Group":
+                guard element.normalizedUniqueId?.isEmpty != false, element.normalizedLabel?.isEmpty != false,
+                      children.allSatisfy(isAction) else { return [] }
+                return [children]
+            case "Application", "Window":
+                // iOS 27 has no group around the items. The items of one bar
+                // are in one row, so another row is another bar.
+                return Array(Dictionary(grouping: children.filter { isAction($0) && $0.frame != nil }) {
+                    $0.frame?.y.rounded()
+                }.values)
+            default:
+                return []
+            }
+        }
+        return bars.filter { items(in: $0).contains { editingLabels.contains($0.label) } }
+    }
+
+    /// Points just below and above an open callout, where its field is.
+    static func pointsBesideCallout(in roots: [AccessibilityElement]) -> [CGPoint] {
+        guard case .callout(let actions) = presentation(in: roots, web: true) else { return [] }
+        let bar = items(in: actions).reduce(CGRect.null) { $0.union($1.frame) }
+        return [bar.maxY + 22, bar.minY - 22].flatMap { y in
+            [0.5, 0.15, 0.85].map { CGPoint(x: bar.minX + bar.width * $0, y: y) }
+        }
+    }
+
+    /// The focused field of a web page. It ignores the Application key, so
+    /// only a touch can open its edit menu.
+    static func focusedWebField(in roots: [AccessibilityElement]) -> CGRect? {
+        let fields = editingTargets(in: roots).filter { $0.traits?.contains("WebContent") == true }
+        guard fields.count == 1, let frame = fields.first?.frame, frame.width > 0, frame.height > 0 else { return nil }
+        return CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+    }
+
+    /// Where to touch the focused web field. When a press on an explicit
+    /// target leaves the focus in a field somewhere else, that field can be
+    /// the wrong one, so it must not get another touch.
+    static func touchPoint(in field: CGRect, pressed: CGPoint?) throws -> CGPoint {
+        guard let pressed else { return CGPoint(x: field.midX, y: field.midY) }
+        guard field.contains(pressed) else {
+            throw CLIError(errorDescription: "After the press, the focused web field is not at the target point. The press missed the field, or the keyboard moved the page. No paste action was sent. Run `ui` again and retry with the current position.")
+        }
+        return pressed
+    }
+
+    static func hasEditingTarget(in roots: [AccessibilityElement]) -> Bool {
+        !editingTargets(in: roots).isEmpty
+    }
+
+    private static func editingTargets(in roots: [AccessibilityElement]) -> [AccessibilityElement] {
+        roots.flatMap { $0.flattened() }.filter {
+            $0.traits?.contains("IsEditing") == true && $0.traits?.contains("TextEntry") == true
+        }
+    }
+
     private static func modalActionGroups(in roots: [AccessibilityElement]) -> [AccessibilityElement] {
         // These are candidates only. The sibling dismissal control and modal
         // context below establish provenance, not the editing labels alone.
@@ -246,7 +322,7 @@ enum PasteEditMenu {
         }
     }
 
-    private static func presentation(in roots: [AccessibilityElement]) -> Presentation {
+    private static func presentation(in roots: [AccessibilityElement], web: Bool = false) -> Presentation {
         let flat = roots.flatMap { $0.flattened() }
         if flat.contains(where: { $0.type == "Menu" || $0.type == "MenuItem" }) { return .typed }
         var candidates: [ModalMenu] = []
@@ -275,7 +351,11 @@ enum PasteEditMenu {
                 exposesEditor: exposesEditor
             ))
         }
-        guard !candidates.isEmpty else { return .absent }
+        guard !candidates.isEmpty else {
+            let callouts = web ? callouts(in: flat) : []
+            // Two callouts can belong to different fields.
+            return callouts.isEmpty ? .absent : callouts.count == 1 ? .callout(callouts[0]) : .ambiguous
+        }
         guard candidates.count == 1, let menu = candidates.first,
               menu.verifiedBackdrop, !menu.exposesEditor, menu.groups.count == 1,
               modalActionGroups(in: roots).isEmpty else { return .ambiguous }

@@ -81,6 +81,7 @@ def element_result(item: Match) -> dict:
         "frame_error": round(item.truth.error(read.frame), 2) if read else None,
         "duplicates": len(item.duplicates),
         "tap": None,
+        "input": None,
     }
 
 
@@ -97,6 +98,8 @@ def problems(element: dict) -> list[str]:
         found.append("misplaced")
     if not element["named"]:
         found.append("misnamed")
+    if element.get("untested"):
+        found.append("untested")
     if (tap := element["tap"]) and not tap["hit"]:
         # A touch on the background has no id, so no element received it.
         if any(tap["received"]):
@@ -104,20 +107,33 @@ def problems(element: dict) -> list[str]:
         else:
             # The tool must not report an action that did not happen.
             found.append("false-tap" if tap["reported"] else "tap-failed")
+    if (entry := element.get("input")) and entry["value"] != entry["expected"]:
+        found.append("wrong-text" if entry["reported"] else "input-failed")
     return found
+
+
+def applicable(known: dict | None, element: dict) -> dict | None:
+    """The entry of scenes.json, unless it is about another kind of reference
+    than the one that the tool used for this element."""
+    if known is None or "ref" not in known or known["ref"] == (element["tap"] or {}).get("ref"):
+        return known
+    return None
 
 
 def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], list[str]]:
     """Splits the problems of an element into (new, known, no longer there).
-    An entry in scenes.json covers only the codes that it names."""
+    An entry in scenes.json covers only the codes that it names. The codes of
+    a `sometimes` entry can be absent without being fixed."""
     expected = known["problems"] if known else []
+    sometimes = known is not None and known.get("sometimes", False)
     return ([c for c in codes if c not in expected], [c for c in codes if c in expected],
-            [c for c in expected if c not in codes])
+            [c for c in expected if c not in codes and not sometimes])
 
 
 def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:
     listed = [e for e in elements if e["expect"] == "listed"]
     tapped = [e for e in listed if e["tappable"]]
+    optional = [e for e in elements if e["expect"] == "optional"]
     errors = [e["frame_error"] for e in listed if e["found"]]
     return {
         "expected": len(listed),
@@ -127,11 +143,15 @@ def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[fl
         "extras": len(extras),
         "duplicates": sum(e["duplicates"] for e in elements),
         "unwanted": sum(e["found"] for e in elements if e["expect"] == "absent"),
+        "optional": len(optional),
+        "optional_found": sum(e["found"] for e in optional),
         "frame_error_max": max(errors, default=None),
         "tappable": len(tapped),
         "tap_hits": sum(bool(e["tap"] and e["tap"]["hit"]) for e in tapped),
         "false_taps": sum("false-tap" in problems(e) for e in tapped),
         "wrong_targets": sum("wrong-target" in problems(e) for e in tapped),
+        "inputs": sum(e["input"] is not None for e in listed),
+        "input_hits": sum(bool(e["input"]) and e["input"]["value"] == e["input"]["expected"] for e in listed),
         "ms": {name: spread(values) for name, values in timing.items() if values},
     }
 

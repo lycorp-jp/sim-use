@@ -57,3 +57,6 @@ The work has these parts. The first one fixes the contract, and the others are i
 - For each scene: a run with sim-use, a check of the answers against a screenshot, and one deliberate error (a wrong frame or a tap that is not sent) that the score must show.
 
 ## Amendments
+
+- 2026-12-23: The web scene is one page that the runner serves, for Safari and `WKWebView`. It reports its own layout and touches. A colored square in a screenshot gives its place on the screen, because Safari does not report that. The page also checks text input.
+- 2026-12-23: A scene can change between the reading and the taps (`before_taps`). `ios-reorder` moves two pairs of buttons, with and without a touch of the tool. `@N` taps the wrong button there and reports success. That is by design (a cached coordinate), and the scene now shows what a safer reference would gain and cost.

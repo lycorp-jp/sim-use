@@ -5,17 +5,29 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
-from baseline.contract import Frame, ReadElement, Truth, TruthElement  # noqa: E402
-from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
+from baseline.rotate import RotationError, rotate  # noqa: E402
+from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
+from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.web import place  # noqa: E402
+import run  # noqa: E402
+from run import run_scene  # noqa: E402
+
+#: No touch of these tests arrives late.
+run.TAP_ARRIVAL, run.VALUE_SETTLES = 0.02, 0
 
 AREA = Frame(0, 0, 400, 800)
 
@@ -107,12 +119,24 @@ class ProblemTests(unittest.TestCase):
         element["tap"] = {"reported": True, "hit": False, "received": [None, "b"]}
         self.assertEqual(problems(element), ["wrong-target"])
 
+    def test_input(self):
+        element = self.result()
+        for reported, value, code in ((True, "é", []), (True, "e", ["wrong-text"]), (False, "", ["input-failed"])):
+            element["input"] = {"reported": reported, "value": value, "expected": "é"}
+            self.assertEqual(problems(element), code)
+
     def test_a_known_problem_covers_only_its_codes(self):
         known = {"problems": ["missing"], "why": "#1"}
         self.assertEqual(triage(["missing"], known), ([], ["missing"], []))
         self.assertEqual(triage([], known), ([], [], ["missing"]))
         self.assertEqual(triage(["wrong-target"], known), (["wrong-target"], [], ["missing"]))
         self.assertEqual(triage(["missing"], None), (["missing"], [], []))
+
+    def test_a_problem_that_occurs_sometimes_is_not_fixed_when_it_is_absent(self):
+        known = {"problems": ["false-tap"], "why": "limit", "sometimes": True}
+        self.assertEqual(triage([], known), ([], [], []))
+        self.assertEqual(triage(["false-tap"], known), ([], ["false-tap"], []))
+        self.assertEqual(triage(["missing"], known), (["missing"], [], []))
 
     def test_expectations(self):
         self.assertEqual(problems(self.result(expect="absent")), ["unwanted"])
@@ -125,7 +149,7 @@ class CompareTests(unittest.TestCase):
         elements = [element_result(found)]
         summary = summarize(elements, [], {"read_warm": [100, 101, 110]})
         self.old = {"host": "h", "device": "d", "scenes": [{
-            "id": "s", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
+            "id": "s", "orientation": "portrait", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
         self.new = copy.deepcopy(self.old)
 
     def test_equal_results(self):
@@ -155,6 +179,169 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(len(compare(self.old, {**self.old, "scenes": []})[0]), 1)
 
 
+class ReorderingDevice:
+    """Two buttons that trade places on a trigger or on a tap on the third."""
+
+    def turn(self, _: str) -> None:
+        pass
+
+    def open(self, _: str) -> Truth:
+        self.order, self.log = ["a", "b", "swap"], []
+        return truth(*(icon(id, 10 + 20 * n, tappable=True) for n, id in enumerate(self.order)))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+    def answers(self) -> bytes:
+        return "".join(self.order).encode()
+
+    def trigger(self) -> None:
+        self.order[:2] = reversed(self.order[:2])
+
+    def wait_for_change(self, before: bytes) -> None:
+        assert self.answers() != before
+
+    def touch(self, id: str) -> None:
+        self.log.append({"id": id, "time": 0})
+        if id == "swap":
+            self.trigger()
+
+
+class ReorderTests(unittest.TestCase):
+    def score(self, how: str, aim=None, hidden: str = "") -> dict[str, list[str]]:
+        """`aim` returns the button that a tap reaches, or None for a refusal.
+        By default it is the one at the place of the reading."""
+        device = ReorderingDevice()
+
+        class Tool(Adapter):
+            def read(self):
+                self.taps = 0
+                return [ReadElement(id.upper(), Frame(10 + 20 * n, 10, 12, 12), id=id)
+                        for n, id in enumerate(device.order) if id != hidden]
+
+            def tap(self, element):
+                self.taps += 1
+                place = device.order[int((element.frame.x - 10) / 20)]
+                if (id := aim(self, element.id, place) if aim else place) is not None:
+                    device.touch(id)
+                return TapResult(ok=id is not None)
+
+        scene = {"id": "s", "screen": "s", "before_taps": how}
+        result = run_scene(scene, device, Tool("", {}), reads=1, cold_reads=1)
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_a_reference_to_the_old_place_taps_the_other_button(self):
+        self.assertEqual(self.score("tap:swap"), {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
+        self.assertEqual(self.score("trigger"), {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
+
+    def test_a_tool_that_finds_the_button_again_is_right(self):
+        for how in ("trigger", "tap:swap"):
+            self.assertEqual(self.score(how, lambda _, id, place: id), {"a": [], "b": [], "swap": []})
+
+    def test_a_tool_that_drops_its_references_after_a_tap(self):
+        def aim(tool, _, place):
+            return place if tool.taps == 1 else None
+        # It cannot know about the change from outside, so each old place shows.
+        self.assertEqual(self.score("trigger", aim), {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
+        self.assertEqual(self.score("tap:swap", aim), {"a": ["tap-failed"], "b": ["tap-failed"], "swap": []})
+
+    def test_a_change_that_did_not_happen_leaves_the_others_untested(self):
+        untested = {"a": ["untested"], "b": ["untested"]}
+        self.assertEqual(self.score("tap:swap", hidden="swap"), {**untested, "swap": ["missing"]})
+        self.assertEqual(self.score("tap:swap", lambda *_: None), {**untested, "swap": ["tap-failed"]})
+        self.assertEqual(self.score("tap:swap", lambda *_: "a"), {**untested, "swap": ["wrong-target"]})
+
+    def test_a_known_problem_of_one_kind_of_reference(self):
+        entry = {"problems": ["wrong-target"], "ref": "alias", "why": "-"}
+        self.assertEqual(applicable(entry, {"tap": {"ref": "alias"}}), entry)
+        self.assertIsNone(applicable(entry, {"tap": {"ref": "id"}}))
+        self.assertIsNone(applicable(entry, {"tap": None}))
+        self.assertIsNone(applicable(None, {"tap": None}))
+
+
+class WebTests(unittest.TestCase):
+    def test_the_marker_places_the_page_on_the_screen(self):
+        element = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": [],
+                   "input": None, "frame": [10, 20, 30, 40]}
+        page = {"marker": 24, "ratio": 3, "area": [0, 0, 300, 400], "elements": [element]}
+        in_points = place(page, (0, 186, 72), (1206, 2622), "pt")
+        self.assertEqual((in_points.screen, in_points.elements[0].frame), ((402, 874), Frame(10, 82, 30, 40)))
+        in_pixels = place(page, (0, 186, 72), (1206, 2622), "px")
+        self.assertEqual((in_pixels.screen, in_pixels.elements[0].frame), ((1206, 2622), Frame(30, 246, 90, 120)))
+        with self.assertRaisesRegex(RuntimeError, "zoom"):
+            place({**page, "ratio": 2}, (0, 186, 72), (1206, 2622), "pt")
+
+
+class FormDevice:
+    """Two fields without identifiers. The keyboard moves the page."""
+
+    def __init__(self, events=None):
+        self.events_of_fill = events or (lambda id, text: [{"id": id, "value": text, "seq": 1, "time": 0}])
+
+    def turn(self, _: str) -> None:
+        pass
+
+    def open(self, _: str) -> Truth:
+        self.shift, self.log = 0, []
+        return truth(*(icon(id, 10 + 60 * n, tappable=True, input="é") for n, id in enumerate("ab")))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+
+class InputTests(unittest.TestCase):
+    def score(self, device: FormDevice) -> dict[str, list[str]]:
+        class Tool(Adapter):
+            def read(self):
+                return [ReadElement(id.upper(), Frame(10 + 60 * n, 10 + device.shift, 12, 12)) for n, id in enumerate("ab")]
+
+            def tap(self, element):
+                hit = element.frame.y == 10 + device.shift
+                device.log.append({"id": element.name.lower(), "time": 0} if hit else {"time": 0})
+                device.shift = 60
+                return TapResult(ok=True)
+
+            def fill(self, element, text):
+                result = self.tap(element)
+                device.log += device.events_of_fill(element.name.lower(), text)
+                return result
+
+        result = run_scene({"id": "s", "screen": "s"}, device, Tool("", {}), reads=1, cold_reads=1)
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_the_keyboard_moves_the_page(self):
+        self.assertEqual(self.score(FormDevice()), {"a": [], "b": []})
+
+    def test_the_last_value_counts_not_the_last_event(self):
+        def events(*values):
+            return FormDevice(lambda id, _: [{"id": id, "value": v, "seq": seq, "time": 0} for seq, v in values])
+        self.assertEqual(self.score(events((2, "é"), (1, "e"))), {"a": [], "b": []})
+        self.assertEqual(self.score(events((2, "éx"), (1, "é"))), {"a": ["wrong-text"], "b": ["wrong-text"]})
+        self.assertEqual(self.score(events()), {"a": ["wrong-text"], "b": ["wrong-text"]})
+
+    def test_the_expected_value_has_to_stay(self):
+        # (seconds after the fill, value); the arrival budget is 0.2 s.
+        for changes, code in (([(0, "é"), (0.1, "éx")], ["wrong-text"]),
+                              ([(0.15, "é"), (0.3, "éx")], ["wrong-text"]),
+                              ([(0.15, "é")], [])):
+            device = FormDevice(lambda *_: [])
+
+            def events(id, _):
+                filled = time.monotonic()
+                device.events = lambda: device.log + [
+                    {"id": id, "value": value, "seq": seq, "time": 0}
+                    for seq, (delay, value) in enumerate(changes) if time.monotonic() - filled >= delay]
+                return []
+            device.events_of_fill = events
+            with unittest.mock.patch.multiple(run, TAP_ARRIVAL=0.2, VALUE_SETTLES=0.25):
+                self.assertEqual(self.score(device), {"a": code, "b": code})
+
+    def test_a_result_from_before_the_inputs_can_be_compared(self):
+        element = element_result(match(truth(icon()), [ReadElement("A", Frame(10, 10, 12, 12))])[0][0])
+        del element["input"]
+        self.assertEqual(problems(element), [])
+
+
 class FileTests(unittest.TestCase):
     def test_truth_drops_elements_that_are_off_the_screen(self):
         item = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": []}
@@ -170,6 +357,76 @@ class FileTests(unittest.TestCase):
         self.assertEqual(len({scene["id"] for scene in scenes}), len(scenes))
         for known in (entry for scene in scenes for entry in scene["known"].values()):
             self.assertTrue(known["problems"] and known["why"])
+
+
+class SceneTests(unittest.TestCase):
+    PHONE = {"type": "iPhone-17", "runtime": "iOS-27-2"}
+    PAD = {"type": "iPad-mini-A17-Pro", "runtime": "iOS-26-5"}
+
+    def test_a_scene_can_be_for_some_devices_only(self):
+        self.assertTrue(runs_on({}, self.PHONE))
+        self.assertFalse(runs_on({"devices": ["iPad"]}, self.PHONE))
+        self.assertTrue(runs_on({"devices": ["iPhone-Duo", "iPad"]}, self.PAD))
+
+    def test_a_known_problem_can_be_for_one_runtime_only(self):
+        scene = {"known": {"a": {"problems": ["missing"], "why": "x"},
+                           "b": {"problems": ["missing"], "why": "y", "runtime": "iOS-26"}}}
+        self.assertEqual(list(known_on(scene, self.PHONE)), ["a"])
+        self.assertEqual(list(known_on(scene, self.PAD)), ["a", "b"])
+
+    def test_the_ids_in_scenes_json_are_unique(self):
+        ids = [scene["id"] for scene in load_scenes()]
+        self.assertEqual(len(set(ids)), len(ids))
+
+
+class RotateTests(unittest.TestCase):
+    """`rotate` believes the app, not the command."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.container = Path(directory.name)
+        (self.container / "Documents/baseline").mkdir(parents=True)
+        self.replace("ANIMATION", 0)
+        self.replace("_container", return_value=self.container)
+
+    def replace(self, name: str, *new, **mock):
+        patcher = patch(f"baseline.rotate.{name}", *new, **mock)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def app_reports(self, orientation: str) -> None:
+        (self.container / "Documents/baseline/interface.json").write_text(json.dumps({"orientation": orientation}))
+
+    def run_command(self, exit_code: int = 0, then: str | None = None):
+        def command(*_, **__):
+            if then:
+                self.app_reports(then)
+            return subprocess.CompletedProcess([], exit_code, "", "no such device")
+        return self.replace("subprocess.run", side_effect=command)
+
+    def test_it_returns_when_the_app_has_turned(self):
+        self.app_reports("portrait")
+        command = self.run_command(then="landscape-left")
+        rotate("U", "landscape-left", bundle_id="b", timeout=0)
+        self.assertEqual(command.call_count, 1)
+
+    def test_a_success_without_a_turn_is_an_error(self):
+        self.app_reports("portrait")
+        self.run_command()
+        with self.assertRaisesRegex(RotationError, "the app is in portrait"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_a_failed_command_is_an_error(self):
+        self.run_command(exit_code=1)
+        with self.assertRaisesRegex(RotationError, "no such device"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_the_right_orientation_needs_no_command(self):
+        self.app_reports("landscape-left")
+        command = self.run_command()
+        rotate("U", "landscape-left", bundle_id="b")
+        self.assertEqual(command.call_count, 0)
 
 
 if __name__ == "__main__":
