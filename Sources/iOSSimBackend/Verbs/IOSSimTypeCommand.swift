@@ -135,7 +135,7 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
             throw CLIError(errorDescription: "Invalid input configuration.")
         }
 
-        let hidEvents = try TextToHIDEvents.convertTextToHIDEvents(inputText)
+        let keystrokes = try TextToHIDEvents.keystrokes(for: inputText)
 
         // Empty input yields zero HID events. Return before the framework
         // preflight below so `type ""` stays a strict no-op — it must not
@@ -144,7 +144,7 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
         // (an agent's `type "$VAR"` with an empty variable relies on
         // this). The preflight's `xcode-select` subprocess also made this
         // path flake on loaded CI runners for no benefit.
-        guard !hidEvents.isEmpty else {
+        guard !keystrokes.isEmpty else {
             logger.info().log("No HID events to perform (empty input); skipping session.")
             return ExecutionResult()
         }
@@ -163,9 +163,11 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
         let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
         await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
         // One send per character, not per key event: every send ends with
-        // the stabilization delay. A whole text in one send is faster still
-        // but leaves no time between keys.
-        for keystroke in try TextToHIDEvents.keystrokes(for: inputText) {
+        // the stabilization delay, so per key event is several times
+        // slower. The whole text in one send is faster still, but the
+        // keys then arrive within tens of milliseconds and an input
+        // method (pinyin) drops what it has not finished composing.
+        for keystroke in keystrokes {
             try await HIDInteractor.performHIDEvent(keystroke, in: session, logger: logger)
         }
 

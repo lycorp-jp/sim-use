@@ -78,7 +78,7 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
     public var typeSubmissionMode: TypeSubmissionMode = .chunked
 
     @Option(name: .customLong("type-chunk-size"), help: "Maximum HID events per chunk when type-submission is chunked.")
-    public var typeChunkSize: Int = TextToHIDEvents.defaultChunkSize
+    public var typeChunkSize: Int = 200
 
     @Flag(name: .customLong("continue-on-error"), help: "Continue executing later steps even if one step fails.")
     public var continueOnError: Bool = false

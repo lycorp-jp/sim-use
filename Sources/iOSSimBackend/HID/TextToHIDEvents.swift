@@ -58,19 +58,6 @@ public struct TextToHIDEvents {
     }
     
     // MARK: - Public API
-
-    /// Key events sent in one HID send when text is typed. Shared by
-    /// `type` and the default of `batch --type-chunk-size`.
-    public static let defaultChunkSize = 200
-
-    /// Groups key events into composites of at most `size` events, in order.
-    public static func chunked(_ events: [FBSimulatorHIDEvent], size: Int = defaultChunkSize) -> [FBSimulatorHIDEvent] {
-        let size = max(1, size)
-        return stride(from: 0, to: events.count, by: size).map { start in
-            let chunk = Array(events[start..<min(start + size, events.count)])
-            return chunk.count == 1 ? chunk[0] : .composite(chunk)
-        }
-    }
     
     /// Validates that a text string can be converted to HID events
     /// - Parameter text: The text string to validate
@@ -90,12 +77,6 @@ public struct TextToHIDEvents {
     /// - Parameter text: The text string to convert
     /// - Returns: An array of FBSimulatorHIDEvent objects representing the key presses
     /// - Throws: TextConversionError.unsupportedCharacter if any character is not supported
-    /// One event per character: the key press, with its Shift when it
-    /// needs one, as a single composite.
-    public static func keystrokes(for text: String) throws -> [FBSimulatorHIDEvent] {
-        try text.map { .composite(try eventsForCharacter($0)) }
-    }
-
     public static func convertTextToHIDEvents(_ text: String) throws -> [FBSimulatorHIDEvent] {
         var events: [FBSimulatorHIDEvent] = []
         
@@ -105,5 +86,13 @@ public struct TextToHIDEvents {
         }
         
         return events
+    }
+
+    /// One event per character: its key press, with Shift when it needs
+    /// one, as a single composite. `type` sends these one at a time, so
+    /// a character's own events go together and the next character
+    /// follows after the per-send delay.
+    public static func keystrokes(for text: String) throws -> [FBSimulatorHIDEvent] {
+        try text.map { .composite(try eventsForCharacter($0)) }
     }
 } 
