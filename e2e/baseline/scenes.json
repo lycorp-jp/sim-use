@@ -48,9 +48,7 @@
     "platform": "ios",
     "screen": "baseline-web",
     "web": true,
-    "known": {
-      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
-    }
+    "known": {}
   },
   {
     "id": "ios-safari",
@@ -58,8 +56,7 @@
     "screen": "safari",
     "web": true,
     "known": {
-      "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"},
-      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
+      "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"}
     }
   }
 ]
