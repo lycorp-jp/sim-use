@@ -33,7 +33,7 @@ final class PasteboardLock: Sendable {
             guard clock.now < deadline else {
                 throw CLIError(errorDescription: "Timed out waiting for another sim-use paste operation.")
             }
-            try await Task.sleep(for: .milliseconds(20))
+            try await HostWait.poll(for: .milliseconds(20))
         }
         try Task.checkCancellation()
         return lease

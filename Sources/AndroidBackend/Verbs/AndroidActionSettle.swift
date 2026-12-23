@@ -26,7 +26,7 @@ public enum AndroidActionSettle {
                 highest: baseline.highest,
                 settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText),
                 now: { (clock.now - start).settleSeconds },
-                sleep: { try await Task.sleep(for: .seconds($0)) },
+                sleep: { try await HostWait.poll(for: .seconds($0)) },
                 fetch: {
                     let (root, outline, _) = try controller.observe(serial: udid)
                     last.screen = outline.text

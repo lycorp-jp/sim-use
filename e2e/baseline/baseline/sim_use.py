@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 
 from .contract import Adapter, Frame, ReadElement, TapResult
+from .score import add_counts
 
 
 class SimUse(Adapter):
@@ -17,9 +19,31 @@ class SimUse(Adapter):
         self.binary = options.get("bin", "sim-use")
         #: "id" taps `#<id>`, which reads the screen again, where there is one.
         self.refs = options.get("refs", "alias")
+        #: "no" adds `--no-wait` to each action.
+        self.wait = options.get("wait", "yes") != "no"
+        self._counts: list[dict] = []
 
     def _run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([self.binary, *arguments], capture_output=True, text=True, timeout=120)
+        return subprocess.run([self.binary, *arguments], capture_output=True, text=True, timeout=120,
+                              env={**os.environ, "SIM_USE_STATS": "1"})
+
+    def _act(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        done = self._run(*arguments, "--device", self.device, "--json", *([] if self.wait else ["--no-wait"]))
+        self._count(done.stdout)
+        return done
+
+    def _count(self, output: str) -> None:
+        """An error and an older sim-use have no counts."""
+        try:
+            stats = json.loads(output).get("stats")
+        except (json.JSONDecodeError, AttributeError):
+            return
+        if stats:
+            self._counts.append(stats)
+
+    def take_counts(self) -> dict | None:
+        taken, self._counts = self._counts, []
+        return add_counts(taken) if taken else None
 
     def version(self) -> str:
         return self._run("--version").stdout.strip()
@@ -33,6 +57,7 @@ class SimUse(Adapter):
             raise RuntimeError(f"sim-use ui: exit {done.returncode}: {(done.stderr or done.stdout).strip()}")
         try:
             entries = json.loads(done.stdout)["data"]["entries"]
+            self._count(done.stdout)
             if not isinstance(entries, list):
                 raise TypeError("expected a list of entries")
             return [
@@ -50,14 +75,14 @@ class SimUse(Adapter):
 
     def tap(self, element: ReadElement) -> TapResult:
         by_id = self.refs == "id" and element.id
-        done = self._run("tap", f"#{element.id}" if by_id else str(element.handle), "--device", self.device)
+        done = self._act("tap", f"#{element.id}" if by_id else str(element.handle))
         return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip(), ref="id" if by_id else "alias")
 
     def fill(self, element: ReadElement, text: str) -> TapResult:
         if not (tap := self.tap(element)).ok:
             return tap
         # `type` presses the keys of a US keyboard; the skill says to paste the rest.
-        done = self._run("type" if text.isascii() else "paste", text, "--device", self.device)
+        done = self._act("type" if text.isascii() else "paste", text)
         return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip())
 
     def close(self) -> None:

@@ -523,6 +523,16 @@ public final class BridgeClient: @unchecked Sendable {
     ) throws -> RawResponse {
         let endpoint = try verifiedEndpoint().session
         let urlRequest = try makeURLRequest(from: request, endpoint: endpoint)
+        OperationStats.count { counts in
+            if request.method == "POST" {
+                counts.inputEvents += 1
+                counts.inputSends += 1
+            } else if request.path.hasPrefix("/a11y_tree") {
+                counts.treeReads += 1
+            } else {
+                counts.otherReads += 1
+            }
+        }
         let data: Data
         let response: URLResponse
         do {

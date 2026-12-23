@@ -215,6 +215,19 @@ public enum ActionSettle {
         sleep: (TimeInterval) async throws -> Void,
         fetch: () async throws -> WaitSnapshot
     ) async -> Result {
+        await OperationStats.settle(end: { $0.observation.settleEnd }) {
+            await watch(baseline: baseline, highest: highest, settings: settings, now: now, sleep: sleep, fetch: fetch)
+        }
+    }
+
+    private static func watch(
+        baseline: [OutlineDiff.Item]?,
+        highest: Int?,
+        settings: Settings,
+        now: () -> TimeInterval,
+        sleep: (TimeInterval) async throws -> Void,
+        fetch: () async throws -> WaitSnapshot
+    ) async -> Result {
         let start = now()
         let request = WaitRequest(
             selector: nil, absent: false, stable: true,
@@ -509,5 +522,15 @@ extension OutlineCache.Payload {
             orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID,
             highestNumber: max(highest, numbers.values.max() ?? 0)
         )
+    }
+}
+
+private extension ActionObservation {
+    var settleEnd: OperationStats.SettleEnd {
+        switch outcome {
+        case .changed, .noChange, .noBaseline: return .settled
+        case .notSettled: return .limit
+        case .unknown: return .failed
+        }
     }
 }

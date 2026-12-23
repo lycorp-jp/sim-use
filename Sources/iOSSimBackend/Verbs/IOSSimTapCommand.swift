@@ -213,7 +213,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         func delayIfRequested() async throws {
             if let preDelay = timing.preDelay, preDelay > 0 {
                 logger.info().log("Pre-delay: \(preDelay)s")
-                try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
+                try await HostWait.pause(for: .seconds(preDelay))
             }
         }
         var delayedBeforeVerification = false
@@ -404,7 +404,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 for: device.resolved,
                 logger: logger
             )
-            try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(duration))
             logger.info().log("Touch up")
             try await HIDInteractor.performHIDEvent(
                 FBSimulatorHIDEvent.touch(direction: .up, x: dispatchPoint.x, y: dispatchPoint.y),
@@ -421,7 +421,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
         if let postDelay = timing.postDelay, postDelay > 0 {
             logger.info().log("Post-delay: \(postDelay)s")
-            try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(postDelay))
         }
 
         logger.info().log("Tap completed successfully")

@@ -102,7 +102,8 @@ extension SimUseExecutableCommand {
                 try emitJSONSuccess(
                     resolved.result,
                     processAdvisory: resolved.processAdvisory,
-                    advisory: resolved.advisory
+                    advisory: resolved.advisory,
+                    stats: resolved.stats
                 )
             } catch {
                 emitJSONError(error)
@@ -163,10 +164,11 @@ extension SimUseExecutableCommand {
     /// Failures inside the daemon path are *not* retried in-process:
     /// they are surfaced verbatim so the user sees the same error the
     /// daemon would have produced.
-    private func resolveExecutionResult() async throws -> (
+    func resolveExecutionResult(countOperations: Bool = OperationStats.isRequested()) async throws -> (
         result: ExecutionResult,
         processAdvisory: ProcessAdvisory?,
-        advisory: CommandAdvisory?
+        advisory: CommandAdvisory?,
+        stats: OperationStats.Report?
     ) {
         // Physical iOS devices run in-process for now: the per-UDID
         // daemon cannot hold their DTX session across requests yet
@@ -177,8 +179,9 @@ extension SimUseExecutableCommand {
               !PlatformRouter.looksLikePhysicalIOSDevice(udid) else {
             // In-process (standalone) path has no persistent tracker, so
             // it carries no cross-command process advisory.
-            let result = try await execute()
-            return (result, nil, (result as? CommandAdvisoryProviding)?.commandAdvisory)
+            let stats = countOperations ? OperationStats() : nil
+            let result = try await OperationStats.$current.withValue(stats) { try await execute() }
+            return (result, nil, (result as? CommandAdvisoryProviding)?.commandAdvisory, stats?.report)
         }
 
         let perf = ProcessInfo.processInfo.environment["SIM_USE_CLIENT_PERF"] == "1"
@@ -212,11 +215,13 @@ extension SimUseExecutableCommand {
         let result: ExecutionResult
         let processAdvisory: ProcessAdvisory?
         let advisory: CommandAdvisory?
+        let stats: OperationStats.Report?
         do {
             let payload = try JSONDecoder().decode(DaemonClientSuccessPayload<ExecutionResult>.self, from: responseData)
             result = payload.data
             processAdvisory = payload.processAdvisory
             advisory = payload.advisory
+            stats = payload.stats
         } catch {
             throw DaemonClientError.malformedResponse(underlying: error)
         }
@@ -231,7 +236,7 @@ extension SimUseExecutableCommand {
             ))
         }
 
-        return (result, processAdvisory, advisory)
+        return (result, processAdvisory, advisory, stats)
     }
 
     /// Is this command eligible for daemon dispatch *right now*?
@@ -274,12 +279,14 @@ extension SimUseExecutableCommand {
     private func emitJSONSuccess(
         _ result: ExecutionResult,
         processAdvisory: ProcessAdvisory?,
-        advisory: CommandAdvisory?
+        advisory: CommandAdvisory?,
+        stats: OperationStats.Report?
     ) throws {
         try JSONEnvelopeWriter.writeSuccess(
             result,
             processAdvisory: processAdvisory,
-            advisory: advisory
+            advisory: advisory,
+            stats: stats
         )
     }
 
@@ -300,6 +307,8 @@ public struct DaemonClientSuccessPayload<T: Decodable>: Decodable {
     public let processAdvisory: ProcessAdvisory?
     /// Per-command advisory carried under the `advisory` key.
     public let advisory: CommandAdvisory?
+    /// The operation counts, when this client asked for them.
+    public let stats: OperationStats.Report?
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -313,7 +322,8 @@ public struct DaemonClientSuccessPayload<T: Decodable>: Decodable {
         // decode it tolerantly instead of surfacing malformedResponse
         // for a command that succeeded.
         self.advisory = (try? container.decodeIfPresent(CommandAdvisory.self, forKey: .advisory)) ?? nil
+        self.stats = (try? container.decodeIfPresent(OperationStats.Report.self, forKey: .stats)) ?? nil
     }
 
-    private enum CodingKeys: String, CodingKey { case data, process, advisory }
+    private enum CodingKeys: String, CodingKey { case data, process, advisory, stats }
 }

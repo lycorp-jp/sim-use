@@ -209,7 +209,7 @@ public enum DaemonClient {
         paths: DaemonPaths,
         transientRetryDelay: TimeInterval
     ) async throws -> Data {
-        let request = DaemonRequest(cmd: command, args: args, connectionIdentity: connectionIdentity)
+        let request = DaemonRequest(cmd: command, args: args, connectionIdentity: connectionIdentity, stats: OperationStats.isRequested())
         do {
             let response = try sendRequest(request, to: paths.socketURL.path)
             trace("sendRequest OK \(response.count) bytes, classifying")

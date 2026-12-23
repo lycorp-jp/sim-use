@@ -110,7 +110,7 @@ public struct AccessibilityPoller {
             var lastError = error
             while clock.now < deadline {
                 logger.info().log("Element not resolved (\(lastError.isNotFound ? "not found" : "ambiguous")), retrying in \(pollInterval)s…")
-                try await Task.sleep(for: .seconds(pollInterval))
+                try await HostWait.poll(for: .seconds(pollInterval))
 
                 let (freshRoots, freshCalibration) = try await fetchRoots(true)
                 do {

@@ -55,7 +55,7 @@ public struct IOSSimWaitCommand: SimUseExecutableCommand {
         var result = try await WaitEngine.run(
             wait.request(defaultQuiet: Self.defaultQuiet),
             now: { (clock.now - start).seconds },
-            sleep: { try await Task.sleep(for: .seconds($0)) },
+            sleep: { try await HostWait.poll(for: .seconds($0)) },
             fetch: {
                 // The same read as `ui`. The alias cache is not written:
                 // `wait` must not renumber the caller's `@N`.

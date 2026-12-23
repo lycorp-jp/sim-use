@@ -44,6 +44,7 @@ extension FBSimulator {
         remoteSamplingRegion: CGRect? = nil,
         displayId: UInt32 = 0
     ) async throws -> AnyObject {
+        OperationStats.count { $0.treeReads += 1 }
         let element: FBAccessibilityElement
         do {
             element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
@@ -65,6 +66,7 @@ extension FBSimulator {
     /// instead of a tree fetch. Follows the frontmost app like
     /// `legacyAccessibilityElements`.
     func frontmostApplicationFrame() async throws -> CGRect {
+        OperationStats.count { $0.otherReads += 1 }
         let element = try await accessibilityElementForFrontmostApplication(displayId: 0)
         defer { element.close() }
         return try element.frame()
@@ -75,6 +77,7 @@ extension FBSimulator {
     /// returned. `point` is in the unrotated points of display `displayId`
     /// (0 is the main display).
     func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0) async throws -> AnyObject {
+        OperationStats.count { $0.pointReads += 1 }
         let element = try await accessibilityElement(at: point, displayId: displayId)
         defer { element.close() }
         let response = try element.serialize(with: FBAccessibilityRequestOptions(nestedFormat: nestedFormat))

@@ -379,7 +379,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
                 // touch removes that selection.
                 let complete = !replace || field.isEmpty || items.contains { PasteEditMenu.selectAllLabels.contains($0.label) }
                 if complete, items.contains(where: { PasteEditMenu.pasteLabels.contains($0.label) }) { return }
-                try await Task.sleep(for: .milliseconds(120))
+                try await HostWait.poll(for: .milliseconds(120))
             } while clock.now < deadline
         }
         throw MenuTimeout()
@@ -450,7 +450,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
                 if let absentSince, absentSince.duration(to: clock.now) >= .milliseconds(300) { return }
                 if absentSince == nil { absentSince = clock.now }
             }
-            try await Task.sleep(for: .milliseconds(120))
+            try await HostWait.poll(for: .milliseconds(120))
         }
         throw CLIError(errorDescription: "Paste was sent, but the edit menu did not close. Verify the field before retrying; do not paste again without checking.")
     }
@@ -467,7 +467,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         let up = FBSimulatorHIDEvent.touch(direction: .up, x: point.x, y: point.y)
         try await performHIDEvent(down, session: session, logger: logger)
         do {
-            try await Task.sleep(nanoseconds: durationNs)
+            try await HostWait.pause(for: .nanoseconds(durationNs))
         } catch {
             try? await performHIDEvent(up, session: session, logger: logger)
             throw error
@@ -487,7 +487,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
             let labels = PasteEditMenu.pasteLabels.union(PasteEditMenu.selectAllLabels)
             let items = PasteEditMenu.actionItems(in: roots, excluding: baseline, web: web).filter { labels.contains($0.label) }
             if readiness.observe(items, at: clock.now, selectAllMustDisappear: selectAllMustDisappear) { return roots }
-            try await Task.sleep(for: .milliseconds(120))
+            try await HostWait.poll(for: .milliseconds(120))
         }
         throw MenuTimeout()
     }

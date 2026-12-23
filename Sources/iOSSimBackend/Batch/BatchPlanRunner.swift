@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 import FBSimulatorControl
+import SimUseCore
 
 @MainActor
 public struct BatchPlanRunner {
@@ -32,7 +33,7 @@ public struct BatchPlanRunner {
             case .hostSleep(let seconds):
                 try await flushPending()
                 guard seconds > 0 else { continue }
-                try await Task.sleep(for: .seconds(seconds))
+                try await HostWait.pause(for: .seconds(seconds))
             case .hostAction(let action):
                 try await flushPending()
                 logger.info().log("Running host action: \(action.label)")

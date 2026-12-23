@@ -23,7 +23,7 @@ public enum IOSSimActionSettle {
                 highest: baseline.highest,
                 settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, withholdText: withholdText),
                 now: { (clock.now - start).settleSeconds },
-                sleep: { try await Task.sleep(for: .seconds($0)) },
+                sleep: { try await HostWait.poll(for: .seconds($0)) },
                 fetch: {
                     let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(for: udid, logger: logger)
                     let (outline, appPackage, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid)

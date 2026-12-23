@@ -27,12 +27,17 @@ public struct DaemonRequest: Codable {
     /// the request only when it equals its own startup identity.
     /// Omitted from the wire when nil.
     public let connectionIdentity: String?
+    /// The client wants the operation counts (`SIM_USE_STATS=1`). It is part
+    /// of the request because a running daemon has the environment of the
+    /// client that started it. Omitted from the wire when false.
+    public let stats: Bool
 
-    public init(id: String? = nil, cmd: String, args: [String] = [], connectionIdentity: String? = nil) {
+    public init(id: String? = nil, cmd: String, args: [String] = [], connectionIdentity: String? = nil, stats: Bool = false) {
         self.id = id
         self.cmd = cmd
         self.args = args
         self.connectionIdentity = connectionIdentity
+        self.stats = stats
     }
 
     public init(from decoder: Decoder) throws {
@@ -41,6 +46,7 @@ public struct DaemonRequest: Codable {
         self.cmd = try container.decode(String.self, forKey: .cmd)
         self.args = try container.decodeIfPresent([String].self, forKey: .args) ?? []
         self.connectionIdentity = try container.decodeIfPresent(String.self, forKey: .connectionIdentity)
+        self.stats = try container.decodeIfPresent(Bool.self, forKey: .stats) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -49,9 +55,10 @@ public struct DaemonRequest: Codable {
         try container.encode(cmd, forKey: .cmd)
         try container.encode(args, forKey: .args)
         if let connectionIdentity { try container.encode(connectionIdentity, forKey: .connectionIdentity) }
+        if stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, cmd, args, connectionIdentity }
+    private enum CodingKeys: String, CodingKey { case id, cmd, args, connectionIdentity, stats }
 }
 
 public struct DaemonSuccessResponse<Data: Encodable>: Encodable {
@@ -65,18 +72,22 @@ public struct DaemonSuccessResponse<Data: Encodable>: Encodable {
     /// Per-command advisory hoisted out of the result (see
     /// `CommandAdvisoryProviding`). Encodes under the `advisory` key.
     public let advisory: CommandAdvisory?
+    /// The operation counts, when the request asked for them.
+    public let stats: OperationStats.Report?
 
     public init(
         id: String? = nil,
         data: Data,
         processAdvisory: ProcessAdvisory? = nil,
-        advisory: CommandAdvisory? = nil
+        advisory: CommandAdvisory? = nil,
+        stats: OperationStats.Report? = nil
     ) {
         self.id = id
         self.ok = true
         self.data = data
         self.processAdvisory = processAdvisory
         self.advisory = advisory
+        self.stats = stats
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -86,9 +97,10 @@ public struct DaemonSuccessResponse<Data: Encodable>: Encodable {
         try container.encode(data, forKey: .data)
         if let advisory { try container.encode(advisory, forKey: .advisory) }
         if let processAdvisory, !processAdvisory.isEmpty { try container.encode(processAdvisory, forKey: .process) }
+        if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, ok, data, advisory, process }
+    private enum CodingKeys: String, CodingKey { case id, ok, data, advisory, process, stats }
 }
 
 public struct DaemonErrorResponse: Encodable {

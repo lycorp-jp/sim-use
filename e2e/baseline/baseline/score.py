@@ -149,7 +149,8 @@ def triage(codes: list[str], known: dict | None, unknown: frozenset[str] = froze
             [c for c in expected if c not in codes and c not in unknown and not sometimes])
 
 
-def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:
+def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]],
+              counts: dict[str, list[dict]] | None = None) -> dict:
     listed = [e for e in elements if e["expect"] == "listed"]
     tapped = [e for e in listed if e["tappable"]]
     optional = [e for e in elements if e["expect"] == "optional"]
@@ -172,7 +173,37 @@ def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[fl
         "inputs": sum(e["input"] is not None for e in listed),
         "input_hits": sum(bool(e["input"]) and e["input"]["value"] == e["input"]["expected"] for e in listed),
         "ms": {name: spread(values) for name, values in timing.items() if values},
+        "counts": {name: average_counts(values) for name, values in (counts or {}).items() if values},
     }
+
+
+def add_counts(reports: list[dict]) -> dict:
+    """One report for several commands, for example the tap and the typing of
+    one input."""
+    total: dict = {}
+    for report in reports:
+        for part in ("action", "settle"):
+            if part in report:
+                sums = total.setdefault(part, {})
+                for name, value in report[part].items():
+                    sums[name] = sums.get(name, 0) + value
+        if end := report.get("settleEnd"):
+            ends = total.setdefault("settle_ends", {})
+            ends[end] = ends.get(end, 0) + 1
+    return total
+
+
+def average_counts(reports: list[dict]) -> dict:
+    """The operations of one command, as the mean of all its samples: the mean
+    also shows a change in only one of them."""
+    total = add_counts(reports)
+    ends: dict[str, int] = {}
+    for report in reports:
+        for end, times in report.get("settle_ends", {}).items():
+            ends[end] = ends.get(end, 0) + times
+    result = {part: {name: round(value / len(reports), 2) for name, value in total[part].items()}
+              for part in ("action", "settle") if part in total}
+    return {**result, "settle_ends": ends, "samples": len(reports)}
 
 
 def spread(values: list[float]) -> dict[str, float]:
