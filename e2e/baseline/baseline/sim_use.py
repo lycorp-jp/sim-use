@@ -31,16 +31,22 @@ class SimUse(Adapter):
         done = self._run("ui", "--device", self.device, "--json", "--no-raw")
         if done.returncode != 0:
             raise RuntimeError(f"sim-use ui: exit {done.returncode}: {(done.stderr or done.stdout).strip()}")
-        return [
-            ReadElement(
-                name=entry["label"],
-                frame=Frame(**{key: entry["frame"][key] for key in ("x", "y", "width", "height")}),
-                id=entry.get("uniqueId") or entry.get("resource_id") or "",
-                role=entry["role"],
-                handle=f"@{entry['aliases']['at']}",
-            )
-            for entry in json.loads(done.stdout)["data"]["entries"]
-        ]
+        try:
+            entries = json.loads(done.stdout)["data"]["entries"]
+            if not isinstance(entries, list):
+                raise TypeError("expected a list of entries")
+            return [
+                ReadElement(
+                    name=entry["label"],
+                    frame=Frame(**{key: entry["frame"][key] for key in ("x", "y", "width", "height")}),
+                    id=entry.get("uniqueId") or entry.get("resource_id") or "",
+                    role=entry["role"],
+                    handle=f"@{entry['aliases']['at']}",
+                )
+                for entry in entries
+            ]
+        except (json.JSONDecodeError, KeyError, TypeError) as error:
+            raise RuntimeError(f"sim-use ui: invalid response: {error}") from error
 
     def tap(self, element: ReadElement) -> TapResult:
         by_id = self.refs == "id" and element.id

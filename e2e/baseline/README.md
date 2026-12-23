@@ -28,10 +28,61 @@ Use a simulator in English: `type` presses keys, and an input method for another
 | `untested` | The tap that had to change the scene first did not arrive, so there was nothing to test. |
 | `wrong-target` | A different element received the tap. A touch on the background is a `false-tap` or `tap-failed`. |
 | `tap-failed` | The tool reported an error and no element received the tap. |
+| `stale-read` | The app changed, but the first read still contains the previous control. |
+| `empty-after-tap` | The first read returned no elements, but one later read found the new content in the right place. |
+| `missing-after-tap` | The app changed, but the first read lacks the new content at its expected place. |
+| `read-failed` | The first read after a tap failed or timed out. The report retains the tap result. |
+| `no-transition` | The expected control received the tap, but the app did not publish a new screen. |
 | `wrong-text` | The tool reported that it entered the text, but the field has another value. |
 | `input-failed` | The tool reported an error, and the field does not have the text. |
 
 Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `tap` the duration of the tap command, and `tap_arrival` the time from its start until the app received the touch. `fill` is the time to focus a field and enter the text.
+
+## Android native scenes
+
+Use a dedicated Android emulator with a software keyboard. The runner stops
+and restarts the debug Playground for each scene. The build step installs
+it and enables the keyboard even if the emulator has a hardware keyboard.
+
+```bash
+export ANDROID_SERIAL=emulator-5554
+./scripts/build-bridge.sh
+./scripts/test-runner-android.sh --build-only
+.build/debug/sim-use daemon stop --device "$ANDROID_SERIAL"
+python3 e2e/baseline/run.py run --platform android --device "$ANDROID_SERIAL" \
+  --bin .build/debug/sim-use --output android.json
+```
+
+Use `--scene android-transition` to run only the immediate read. This scene
+replaces one control with different content at the same position. The runner
+calls `read` once as soon as `tap` returns, **before** it checks the event log
+or waits for new answers. In the result, `tap.message` is the tool's response,
+`tap.first_read` is that next snapshot, and `first_read` in `timing_ms` is
+the time the read took. A tap on the wrong target is not a stale read.
+
+The runner reads once more only if the first read is empty and the app
+confirms the change. It saves `tap.recovery_read` separately. If this read fails
+(`tap.recovery_error`) or still lacks the correct content, `missing-after-tap`
+remains a new problem. Both `stale-read` and `empty-after-tap` are intermittent.
+Repeat across fresh launches and count `tap.read_problem` values, not only
+exit codes. One clean run does not establish a fix.
+
+- `android-icons`: 8, 12, 16, 24, 32 and 44 dp image buttons. Each row has
+  a unique label, two equal labels and an unlabeled button. Run this scene
+  again after rotating the emulator to check landscape. Restore the previous
+  rotation setting afterwards.
+- `android-dialog`, `android-sheet`, `android-dropdown`, `android-keyboard`:
+  check the foreground and a control under the window. A covered control is
+  not a tap target. The keyboard scene requires a docked IME.
+- `android-static`, `android-animated`, `android-hidden`: compare the same
+  250 rows without and with an indeterminate progress indicator. The last
+  scene also keeps 650 invisible views attached. Check warm read times under
+  the same load. The app records only targets whose centers are in the area.
+
+Android uses screen pixels. The app writes `files/baseline/truth.json` and
+`events.jsonl` in its private data directory. `adb run-as` reads these files.
+The launch ID must match on every record. Android does not report `tap_arrival`:
+the emulator clock can differ from the host clock.
 
 ## Scenes
 

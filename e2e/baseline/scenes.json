@@ -1,5 +1,62 @@
 [
   {
+    "id": "android-transition",
+    "platform": "android",
+    "screen": "baseline-transition",
+    "read_after_tap": "open",
+    "known": {
+      "open": {"problems": ["stale-read", "empty-after-tap"], "sometimes": true, "why": "the first read after a tap can show the old button or briefly return no elements"}
+    }
+  },
+  {
+    "id": "android-icons",
+    "platform": "android",
+    "screen": "baseline-icons",
+    "known": {}
+  },
+  {
+    "id": "android-dialog",
+    "platform": "android",
+    "screen": "baseline-dialog",
+    "known": {}
+  },
+  {
+    "id": "android-sheet",
+    "platform": "android",
+    "screen": "baseline-sheet",
+    "known": {}
+  },
+  {
+    "id": "android-dropdown",
+    "platform": "android",
+    "screen": "baseline-dropdown",
+    "known": {}
+  },
+  {
+    "id": "android-keyboard",
+    "platform": "android",
+    "screen": "baseline-keyboard",
+    "known": {}
+  },
+  {
+    "id": "android-static",
+    "platform": "android",
+    "screen": "baseline-static",
+    "known": {}
+  },
+  {
+    "id": "android-animated",
+    "platform": "android",
+    "screen": "baseline-animated",
+    "known": {}
+  },
+  {
+    "id": "android-hidden",
+    "platform": "android",
+    "screen": "baseline-hidden",
+    "known": {}
+  },
+  {
     "id": "ios-small-icons",
     "platform": "ios",
     "screen": "baseline-small-icons",

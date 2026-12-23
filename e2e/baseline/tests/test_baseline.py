@@ -286,6 +286,162 @@ class ReorderTests(unittest.TestCase):
         self.assertIsNone(applicable(None, {"tap": None}))
 
 
+class AndroidTests(unittest.TestCase):
+    def test_android_preserves_manual_rotation_and_reports_the_screen_shape(self):
+        from baseline.android import AndroidEmulator
+        device = AndroidEmulator("emulator-5554")
+        tool = unittest.mock.Mock()
+        tool.read.return_value = []
+        scene = {"id": "s", "screen": "s", "platform": "android"}
+        for screen, expected in (((800, 400), "landscape"), ((400, 800), "portrait")):
+            device.open = unittest.mock.Mock(return_value=Truth("s", "px", screen, AREA, ()))
+            result = run.run_scene(scene, device, tool, reads=0, cold_reads=0)
+            self.assertEqual(result["orientation"], expected)
+
+    def test_an_old_launch_or_the_wrong_units_cannot_supply_answers(self):
+        from baseline.android import AndroidEmulator
+        device = AndroidEmulator("emulator-5554")
+        data = {"schema": 1, "scene": "baseline-test", "unit": "px", "screen": [100, 200],
+                "area": [0, 0, 100, 200], "elements": []}
+        with unittest.mock.patch.object(device, "shell", return_value="1"), unittest.mock.patch.object(device, "answers") as answers:
+            answers.return_value = json.dumps(dict(data, run="old")).encode()
+            with self.assertRaisesRegex(RuntimeError, "answers"):
+                device.open("baseline-test", timeout=.05)
+            answers.side_effect = lambda: json.dumps(dict(data, run=device.run, unit="pt")).encode()
+            with self.assertRaisesRegex(ValueError, "px"):
+                device.open("baseline-test", timeout=1)
+
+    def test_an_empty_scene_cannot_pass(self):
+        from baseline.android import AndroidEmulator
+        device = AndroidEmulator("emulator-5554")
+        device.screen, device.run = "baseline-icons", "now"
+        data = {"schema": 1, "run": "now", "scene": device.screen, "unit": "px", "screen": [100, 200],
+                "area": [0, 0, 100, 200], "elements": []}
+        with unittest.mock.patch.object(device, "answers", return_value=json.dumps(data).encode()):
+            with self.assertRaisesRegex(ValueError, "no visible"):
+                device.wait_for_change(b"", timeout=1)
+
+    def test_emulator_only_and_complete_events(self):
+        from baseline.android import AndroidEmulator
+        with self.assertRaises(ValueError):
+            AndroidEmulator("physical")
+        device = AndroidEmulator("emulator-5554")
+        device.run = "new"
+        with unittest.mock.patch.object(device, "shell", return_value='{"run":"old","id":"b"}\n{"run":"new","id":"a"}\n{"id":'):
+            self.assertEqual([e["id"] for e in device.events()], ["a"])
+
+
+class FirstReadTests(unittest.TestCase):
+    def measure(self, names, received="a", changed=True, old="A", invalid=None, recovery=()):
+        calls = []
+
+        class Device:
+            platform = "android"
+
+            def open(self, screen):
+                return truth(icon("a", tappable=True))
+
+            def events(self):
+                calls.append("events")
+                return [{"id": received, "time": 0}] if "tap" in calls else []
+
+            def answers(self):
+                calls.append("answers")
+                return b"before"
+
+            def wait_for_change(self, before):
+                calls.append("wait")
+                return truth(icon("b")) if changed else None
+
+        class Tool(Adapter):
+            def read(self):
+                calls.append("read")
+                if "tap" not in calls:
+                    return [ReadElement(old, icon().frame, id="shared")]
+                if "wait" in calls:
+                    if recovery is None:
+                        raise RuntimeError("recovery failed")
+                    return [ReadElement(name, icon(x=x).frame) for name, x in recovery]
+                if invalid is not None:
+                    adapter = run.SimUse("", {})
+                    with unittest.mock.patch.object(adapter, "_run", return_value=unittest.mock.Mock(returncode=0, stdout=invalid)):
+                        return adapter.read()
+                if names is None:
+                    raise RuntimeError("read failed")
+                return [ReadElement(n, icon(x=x).frame, id="shared") for n, x in zip(names, [10, 10, 100])]
+
+            def tap(self, element):
+                calls.append("tap")
+                return TapResult(True, "Sent")
+
+        scene = {"id": "s", "screen": "s", "platform": "android", "read_after_tap": "a"}
+        result = run.run_scene(scene, Device(), Tool("", {}), reads=0, cold_reads=0)
+        self.assertEqual(calls[calls.index("tap"):][:2], ["tap", "read"])
+        verify = names == [] and received == "a" and changed
+        self.assertEqual(calls.count("read"), 3 if verify else 2)
+        self.assertNotIn("tap_arrival", result["summary"]["ms"])
+        element = result["elements"][0]
+        self.assertEqual(element["tap"]["message"], "Sent")
+        if invalid is not None:
+            self.assertIn("sim-use ui", element["tap"]["read_error"])
+        elif names is None:
+            self.assertEqual(element["tap"]["read_error"], "read failed")
+        else:
+            self.assertEqual([e["name"] for e in element["tap"]["first_read"]], names)
+        if verify:
+            self.assertEqual(calls[-2:], ["wait", "read"])
+            if recovery is None:
+                self.assertEqual(element["tap"]["recovery_error"], "recovery failed")
+            else:
+                self.assertEqual([e["name"] for e in element["tap"]["recovery_read"]], [n for n, _ in recovery])
+        return problems(element)
+
+    def test_only_an_empty_read_that_recovers_is_known(self):
+        known = next(s for s in run.load_scenes() if s["id"] == "android-transition")["known"]["open"]
+        codes = self.measure([], recovery=[("B", 10)])
+        self.assertEqual(codes, ["empty-after-tap"])
+        self.assertEqual(triage(codes, known), ([], codes, []))
+        for recovery in ([], [("A", 10)], [("A", 10), ("B", 10)], [("B", 100)], None):
+            with self.subTest(recovery=recovery):
+                codes = self.measure([], recovery=recovery)
+                self.assertEqual(codes, ["missing-after-tap"])
+                self.assertEqual(triage(codes, known), (codes, [], []))
+        self.assertEqual(self.measure(["unrelated"]), ["missing-after-tap"])
+        self.assertEqual(self.measure([], received="other"), ["wrong-target"])
+        self.assertEqual(self.measure([], changed=False), ["no-transition"])
+
+    def test_first_read_is_not_replaced_by_a_retry(self):
+        self.assertEqual(self.measure(["B"]), [])
+        self.assertEqual(self.measure(["A"]), ["stale-read"])
+        self.assertEqual(self.measure(["A", "B"]), ["stale-read"])
+        self.assertEqual(self.measure([]), ["missing-after-tap"])
+
+    def test_only_the_old_answer_at_its_old_location_is_stale(self):
+        self.assertEqual(self.measure(["B", ""], old=""), ["misnamed"])
+        self.assertEqual(self.measure(["B", "A"], old=""), ["misnamed", "stale-read"])
+        self.assertEqual(self.measure(["B", "", "A"]), [])
+
+    def test_malformed_first_read_retains_the_receipt(self):
+        for invalid in ("", "{}", '{"data":{"entries":[{}]}}', '{"data":{"entries":null}}',
+                        '{"data":{"entries":{}}}'):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.measure(None, invalid=invalid), ["read-failed"])
+
+    def test_an_intermittent_stale_read_is_not_fixed_in_one_run(self):
+        known = next(s for s in run.load_scenes() if s["id"] == "android-transition")["known"]["open"]
+        self.assertEqual(triage([], known), ([], [], []))
+        self.assertEqual(triage(["stale-read"], known), ([], ["stale-read"], []))
+        for failure in ("read-failed", "wrong-target"):
+            self.assertEqual(triage([failure], known), ([failure], [], []))
+
+    def test_read_error_does_not_lose_the_tap_result(self):
+        self.assertEqual(self.measure(None), ["read-failed"])
+
+    def test_check_arrival_before_blame(self):
+        self.assertEqual(self.measure(["A"], received="other"), ["wrong-target"])
+        self.assertEqual(self.measure(["A"], changed=False), ["no-transition"])
+
+
 class WebTests(unittest.TestCase):
     def test_the_marker_places_the_page_on_the_screen(self):
         element = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": [],

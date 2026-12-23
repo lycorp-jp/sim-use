@@ -92,6 +92,12 @@ class MainActivity : Activity() {
             container.addView(CaptureGrid(this, intent.getIntExtra("run", 0)))
             return
         }
+        val launch = intent?.getStringExtra("launch")
+        if (requested != null && requested.startsWith("baseline-") && launch != null) {
+            currentScreen = requested
+            BaselineScene(this, requested, launch).show(container)
+            return
+        }
         showScreen(normalize(requested))
     }
 

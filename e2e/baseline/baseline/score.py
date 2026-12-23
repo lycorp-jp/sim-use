@@ -110,6 +110,8 @@ def problems(element: dict) -> list[str]:
         else:
             # The tool must not report an action that did not happen.
             found.append("false-tap" if tap["reported"] else "tap-failed")
+    if tap and tap.get("read_problem"):
+        found.append(tap["read_problem"])
     if (entry := element.get("input")) and entry["value"] != entry["expected"]:
         found.append("wrong-text" if entry["reported"] else "input-failed")
     return found
