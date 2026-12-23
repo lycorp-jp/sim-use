@@ -227,6 +227,196 @@ struct PasteEditMenuTests {
         #expect(dismissalCount == 0)
     }
 
+    /// The modal edit menu on a Mac with macOS 27.2 (iPhone 17 Pro, iOS 27.2):
+    /// no group around the actions, and the keys of the keyboard below the screen.
+    private func ungroupedModal(backdrop: String = "Dismiss context menu", extra: String = "") throws -> [AccessibilityElement] {
+        try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","AXLabel":"SimUsePlayground","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","traits":["Button","Scrollable"],"frame":{"x":144,"y":270.33,"width":234,"height":77}},
+          {"type":"Button","AXLabel":"AutoFill","traits":["Button","Scrollable"],"frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"q","traits":["PlaysSound","KeyboardKey","Scrollable"],"frame":{"x":4.67,"y":898,"width":39.33,"height":54}},
+          {"type":"Button","AXLabel":"return","AXUniqueId":"Return","traits":["Scrollable","PlaysSound","Button","KeyboardKey"],"frame":{"x":300.67,"y":1060,"width":99,"height":54}}\(extra),
+          {"type":"Button","AXLabel":"\(backdrop)","traits":["Button","Scrollable"],"frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+    }
+
+    @Test("A modal menu without a group around its actions is a menu")
+    func ungroupedModalMenu() throws {
+        let roots = try ungroupedModal()
+        try PasteEditMenu.validatePresentation(in: roots)
+        #expect(PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.label) == ["Paste", "AutoFill"])
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: [])?.frame.minX == 144)
+        let dismissal = try #require(PasteEditMenu.dismissalTarget(in: roots))
+        #expect(!CGRect(x: 136, y: 270, width: 250, height: 131).contains(CGPoint(x: dismissal.frame.midX, y: dismissal.frame.midY)))
+    }
+
+    @Test("A modal menu with a group stays a menu next to the keys of the keyboard")
+    func groupedModalMenuWithKeys() throws {
+        // macOS 27.0.1, iPhone 17 Pro, iOS 27.2. The group is as high as the screen.
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","AXLabel":"SimUsePlayground","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Group","traits":["Scrollable","TextOperationsAvailable"],"frame":{"x":136,"y":270.33,"width":250,"height":874},"children":[
+            {"type":"Button","AXLabel":"Paste","traits":["Button","Scrollable","TextOperationsAvailable"],"frame":{"x":144,"y":270.33,"width":234,"height":77}},
+            {"type":"Button","AXLabel":"AutoFill","traits":["Button","Scrollable","TextOperationsAvailable"],"frame":{"x":136,"y":358.33,"width":250,"height":42}}
+          ]},
+          {"type":"Button","AXLabel":"q","traits":["PlaysSound","Scrollable","KeyboardKey"],"frame":{"x":4.67,"y":898,"width":39.33,"height":54}},
+          {"type":"Button","AXLabel":"return","AXUniqueId":"Return","traits":["PlaysSound","Scrollable","Button","KeyboardKey"],"frame":{"x":300.67,"y":1060,"width":99,"height":54}},
+          {"type":"Button","AXLabel":"Dismiss context menu","traits":["Button","Scrollable","TextOperationsAvailable"],"frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        try PasteEditMenu.validatePresentation(in: roots)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.label) == ["Paste", "AutoFill"])
+    }
+
+    @Test("Actions without a group need the native backdrop")
+    func ungroupedModalNeedsNativeBackdrop() throws {
+        let roots = try ungroupedModal(backdrop: "Preview")
+        #expect(!PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+    }
+
+    @Test("A control of the app next to actions without a group is not an action")
+    func ungroupedModalExcludesAppControls() throws {
+        let identified = """
+        ,{"type":"Button","AXLabel":"Paste","AXUniqueId":"app-paste-button","frame":{"x":20,"y":60,"width":70,"height":40}}
+        """
+        let roots = try ungroupedModal(extra: identified)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.frame.minX) == [144, 136])
+        // A control of the app without an identifier is in the baseline that was read before the menu.
+        let unidentified = """
+        ,{"type":"Button","AXLabel":"Paste","frame":{"x":20,"y":60,"width":70,"height":40}}
+        """
+        let withApp = try ungroupedModal(extra: unidentified)
+        let baseline = [PasteEditMenu.Item(label: "Paste", frame: CGRect(x: 20, y: 60, width: 70, height: 40))]
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: withApp, excluding: baseline)?.frame.minX == 144)
+    }
+
+    @Test("A menu without a group can have a row of buttons above its list")
+    func ungroupedModalWithRow() throws {
+        // The menu of a field with text: macOS 27.2, iPhone 17 Pro, iOS 27.2.
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","frame":{"x":144,"y":270.33,"width":78,"height":77}},
+          {"type":"Button","AXLabel":"Select","frame":{"x":222,"y":270.33,"width":78,"height":77}},
+          {"type":"Button","AXLabel":"Select All","frame":{"x":300,"y":270.33,"width":78,"height":77}},
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.label) == ["Paste", "Select", "Select All", "AutoFill"])
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.selectAllLabels, in: roots, excluding: [])?.frame.minX == 300)
+    }
+
+    @Test("A row with an identifier leaves a gap in a menu without a group")
+    func ungroupedModalWithIdentifiedRow() throws {
+        // The menu of a selection: macOS 27.2, iPhone 17 Pro, iOS 27.2.
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Cut","frame":{"x":144,"y":270.33,"width":78,"height":77}},
+          {"type":"Button","AXLabel":"Copy","frame":{"x":222,"y":270.33,"width":78,"height":77}},
+          {"type":"Button","AXLabel":"Paste","frame":{"x":300,"y":270.33,"width":78,"height":77}},
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Look Up","frame":{"x":136,"y":421.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Translate","frame":{"x":136,"y":463.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Search Web","AXUniqueId":"dd-search-web","frame":{"x":136,"y":505.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Share…","frame":{"x":136,"y":568.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: [])?.frame.minX == 300)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).count == 7)
+    }
+
+    @Test("Only a row with an identifier explains a gap in a menu without a group", arguments: [true, false])
+    func ungroupedModalGapNeedsRow(withRow: Bool) throws {
+        let row = withRow ? """
+        {"type":"Button","AXLabel":"Search Web","AXUniqueId":"dd-search-web","frame":{"x":136,"y":295.33,"width":250,"height":42}},
+        """ : ""
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","frame":{"x":136,"y":253.33,"width":250,"height":42}},
+          \(row)
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.label) == (withRow ? ["Paste", "AutoFill"] : []))
+    }
+
+    @Test("A row that does not close the gap ends the search", arguments: [1.0, 0.0])
+    func ungroupedModalGapSearchEnds(height: Double) throws {
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","frame":{"x":136,"y":253.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Search Web","AXUniqueId":"dd-search-web","frame":{"x":136,"y":294.33,"width":250,"height":\(height)}},
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+    }
+
+    @Test("A small button above a menu without a group is not its row", arguments: [63.0, 88.33, 20.0])
+    func ungroupedModalRefusesNarrowRow(gap: Double) throws {
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","frame":{"x":180,"y":\(358.33 - gap - 40),"width":70,"height":40}},
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+    }
+
+    @Test("A button of the app that appears with a menu without a group stops the paste", arguments: [true, false, nil])
+    func ungroupedModalRefusesStrayButton(strayFirst: Bool?) throws {
+        // nil: the menu has no Paste of its own, and the stray button is the only one.
+        let stray = """
+        {"type":"Button","AXLabel":"Paste","frame":{"x":20,"y":60,"width":70,"height":40}}
+        """
+        let native = """
+        {"type":"Button","AXLabel":"Paste","frame":{"x":144,"y":270.33,"width":234,"height":77}}
+        """
+        let actions = strayFirst == nil ? [stray] : strayFirst == true ? [stray, native] : [native, stray]
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          \(actions.joined(separator: ",")),
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: []) == nil)
+    }
+
+    @Test("A label inside a button of a menu without a group is not an action")
+    func ungroupedModalIgnoresDescendants() throws {
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Other","frame":{"x":144,"y":270,"width":234,"height":77},"children":[
+            {"type":"Button","AXLabel":"Paste","AXUniqueId":"app-paste-button","frame":{"x":150,"y":280,"width":70,"height":40}}
+          ]},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+        #expect(PasteEditMenu.dismissalTarget(in: roots) == nil)
+    }
+
+    @Test("Buttons without an editing action next to the native backdrop are not a menu")
+    func ungroupedModalNeedsEditingAction() throws {
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+        #expect(PasteEditMenu.dismissalTarget(in: roots) == nil)
+    }
+
     @Test("Localized native dismissal controls preserve Copy-only menus", arguments: [
         "Dismiss context menu", "Fechar menu contextual", "Закрыть контекстное меню",
         "コンテクストメニューを閉じる", "关闭关联菜单", "關閉特色選單",

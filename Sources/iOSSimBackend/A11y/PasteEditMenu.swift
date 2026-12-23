@@ -31,6 +31,10 @@ enum PasteEditMenu {
     private struct ModalMenu {
         let frame: CGRect
         let groups: [AccessibilityElement]
+        /// The actions when the tree has no group around them.
+        let ungrouped: [AccessibilityElement]
+        /// Buttons with an identifier next to them: never actions, but they can be rows of the menu.
+        let identifiedRows: [CGRect]
         let verifiedBackdrop: Bool
         let exposesEditor: Bool
     }
@@ -163,13 +167,56 @@ enum PasteEditMenu {
     }
 
     static func items(in roots: [AccessibilityElement]) -> [Item] {
-        roots.flatMap { $0.flattened() }.compactMap { element in
-            guard element.enabled != false,
-                  let type = element.type, ["Button", "MenuItem", "StaticText"].contains(type),
-                  let label = element.normalizedLabel, let frame = element.frame,
-                  frame.width > 0, frame.height > 0 else { return nil }
-            return Item(label: label, frame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), identifier: element.normalizedUniqueId)
+        roots.flatMap { $0.flattened() }.compactMap(item(of:))
+    }
+
+    private static func item(of element: AccessibilityElement) -> Item? {
+        guard element.enabled != false,
+              let type = element.type, ["Button", "MenuItem", "StaticText"].contains(type),
+              let label = element.normalizedLabel, let frame = element.frame,
+              frame.width > 0, frame.height > 0 else { return nil }
+        return Item(label: label, frame: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), identifier: element.normalizedUniqueId)
+    }
+
+    /// The actions of a menu without a group, after the baseline. The tree
+    /// does not say which buttons belong to the menu, so they must have the
+    /// shape of one menu: rows of buttons side by side, one row below the
+    /// other, and Paste and Select All there one time at most. Without that,
+    /// no button is an action.
+    private static func ungroupedActionItems(_ menu: ModalMenu, excluding baseline: [Item]) -> [Item] {
+        let items = menu.ungrouped.compactMap(item(of:)).filter { !$0.isPreexisting(in: baseline) }
+        guard items.filter({ pasteLabels.contains($0.label) }).count <= 1,
+              items.filter({ selectAllLabels.contains($0.label) }).count <= 1 else { return [] }
+        var rows: [CGRect] = []
+        for (_, row) in Dictionary(grouping: items.map(\.frame), by: { $0.minY.rounded() }).sorted(by: { $0.key < $1.key }) {
+            let tiles = row.sorted { $0.minX < $1.minX }
+            // The buttons of one row touch each other.
+            for (left, right) in zip(tiles, tiles.dropFirst()) {
+                let gap = right.minX - left.maxX
+                guard gap >= -1, gap <= 8 else { return [] }
+            }
+            rows.append(tiles.reduce(CGRect.null) { $0.union($1) })
         }
+        guard let widest = rows.map(\.width).max() else { return [] }
+        let shared = rows.reduce((min: -CGFloat.infinity, max: CGFloat.infinity)) { (max($0.min, $1.minX), min($0.max, $1.maxX)) }
+        guard shared.max - shared.min >= widest / 2 else { return [] }
+        func follows(_ lower: CGRect, _ upper: CGRect) -> Bool {
+            let gap = lower.minY - upper.maxY
+            return gap >= -1 && gap <= 32
+        }
+        // A row with an identifier, as "Search Web" has, is not an action, but
+        // it is a row of the menu: only such a row explains a larger gap.
+        let fillers = menu.identifiedRows.filter { min($0.maxX, shared.max) - max($0.minX, shared.min) >= widest / 2 }
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            var last = upper
+            while !follows(lower, last) {
+                // Each step must go down, or a row that does not close the gap is chosen again and again.
+                guard let next = fillers.filter({ follows($0, last) && $0.maxY > last.maxY && $0.maxY <= lower.minY + 1 })
+                    .max(by: { $0.maxY < $1.maxY }) else { return [] }
+                last = next
+            }
+        }
+        return items
     }
 
     static func actionItems(in roots: [AccessibilityElement], excluding baseline: [Item], web: Bool = false) -> [Item] {
@@ -187,7 +234,9 @@ enum PasteEditMenu {
             candidates = items(in: menus)
         } else {
             switch presentation(in: roots, web: web) {
-            case .modal(let menu): candidates = items(in: menu.groups)
+            case .modal(let menu):
+                if menu.groups.isEmpty { return ungroupedActionItems(menu, excluding: baseline) }
+                candidates = items(in: menu.groups)
             case .callout(let actions): candidates = items(in: actions)
             case .absent, .typed, .ambiguous: candidates = []
             }
@@ -322,6 +371,29 @@ enum PasteEditMenu {
         }
     }
 
+    /// The actions of a modal menu that has no group around them: on a Mac
+    /// with macOS 27.2 the buttons of the menu are children of the
+    /// application, next to the backdrop and the keys of the keyboard. Only a
+    /// verified native backdrop makes them a menu, and the baseline still
+    /// removes a control of the app with the same label.
+    private static func ungroupedModalActions(
+        in children: [AccessibilityElement], screen: AccessibilityElement.Frame, identified: Bool = false
+    ) -> [AccessibilityElement] {
+        let bounds = CGRect(x: screen.x, y: screen.y, width: screen.width, height: screen.height)
+        let actions = children.filter { element in
+            // A button with children is not an action: a child could bring a label that these checks never see.
+            guard ["Button", "MenuItem"].contains(element.type ?? ""), element.enabled != false,
+                  element.children?.isEmpty != false,
+                  (element.normalizedUniqueId?.isEmpty == false) == identified,
+                  element.traits?.contains("KeyboardKey") != true,
+                  let frame = element.frame, frame.width > 0, frame.height > 0 else { return false }
+            let rect = CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+            return rect != bounds && bounds.contains(rect)
+        }
+        if identified { return actions }
+        return actions.compactMap(item(of:)).contains { editingLabels.contains($0.label) } ? actions : []
+    }
+
     private static func presentation(in roots: [AccessibilityElement], web: Bool = false) -> Presentation {
         let flat = roots.flatMap { $0.flattened() }
         if flat.contains(where: { $0.type == "Menu" || $0.type == "MenuItem" }) { return .typed }
@@ -347,7 +419,12 @@ enum PasteEditMenu {
             if exposesEditor && nativeBackdrops.isEmpty { continue }
             candidates.append(ModalMenu(
                 frame: CGRect(x: screen.x, y: screen.y, width: screen.width, height: screen.height),
-                groups: groups, verifiedBackdrop: backdrops.count == 1 && nativeBackdrops.count == 1,
+                groups: groups,
+                ungrouped: groups.isEmpty ? ungroupedModalActions(in: children, screen: screen) : [],
+                identifiedRows: groups.isEmpty ? ungroupedModalActions(in: children, screen: screen, identified: true).compactMap {
+                    $0.frame.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+                } : [],
+                verifiedBackdrop: backdrops.count == 1 && nativeBackdrops.count == 1,
                 exposesEditor: exposesEditor
             ))
         }
@@ -357,7 +434,8 @@ enum PasteEditMenu {
             return callouts.isEmpty ? .absent : callouts.count == 1 ? .callout(callouts[0]) : .ambiguous
         }
         guard candidates.count == 1, let menu = candidates.first,
-              menu.verifiedBackdrop, !menu.exposesEditor, menu.groups.count == 1,
+              menu.verifiedBackdrop, !menu.exposesEditor,
+              menu.groups.count == 1 || (menu.groups.isEmpty && !menu.ungrouped.isEmpty),
               modalActionGroups(in: roots).isEmpty else { return .ambiguous }
         return .modal(menu)
     }
