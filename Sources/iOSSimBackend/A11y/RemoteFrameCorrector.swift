@@ -91,13 +91,14 @@ final class RemoteFrameCorrector {
         tree: AnyObject,
         display: CGRect?,
         probe: @escaping PointProbe
-    ) async -> [String: Any] {
-        guard let display, let pid = pid(of: hit) else { return hit }
+    ) async -> (hit: [String: Any], advisory: CommandAdvisory?) {
+        guard let display, let pid = pid(of: hit) else { return (hit, nil) }
         let corrector = RemoteFrameCorrector(tree: tree, display: display, probe: probe)
         corrector.record(hit, at: point)
         await corrector.findScenes()
-        if let scene = corrector.scenes[pid] { return moved(hit, by: scene.offset) }
-        return corrector.withoutUnknownFrames(hit)
+        if let scene = corrector.scenes[pid] { return (moved(hit, by: scene.offset), nil) }
+        guard corrector.unplaced.contains(pid) else { return (hit, nil) }
+        return (corrector.withoutUnknownFrames(hit), unknownPlaceAdvisory)
     }
 
     // MARK: - Samples
@@ -131,23 +132,59 @@ final class RemoteFrameCorrector {
         // A small element shows a small error, so it is the best one to check.
         let wrong = (samples[pid] ?? []).filter { !Self.contains($0.frame, $0.point) }
         guard let start = wrong.min(by: { Self.area($0.frame) < Self.area($1.frame) }) else { return .correct }
-        // An element can accept touches outside its frame. Two opposite corners
-        // show a wrong place in each direction, also for a large element.
-        let inner = start.frame.insetBy(dx: min(Self.tolerance, start.frame.width / 4), dy: min(Self.tolerance, start.frame.height / 4))
-        if await finds(start, at: CGPoint(x: inner.minX, y: inner.minY)),
-           await finds(start, at: CGPoint(x: inner.maxX, y: inner.maxY)) { return .correct }
-        // A root element contains most points, also in its own space, so only
-        // the other elements show whether the process reports wrong frames.
-        let largest = (samples[pid] ?? []).map { Self.area($0.frame) }.max() ?? 0
-        let controls = (samples[pid] ?? []).filter { Self.area($0.frame) < largest }
-        let matches = controls.count { Self.contains($0.frame, $0.point) }
-        let failure = matches * 2 < controls.count ? Placement.unknown : .correct
+        // An element can accept touches outside its frame.
+        if await fills(start, start.frame) { return .correct }
 
-        guard let (root, offset) = await findOffset(of: pid, from: start.point) else { return failure }
+        guard let found = await findOffset(of: pid, from: start.point) else { return await failure(of: pid, start: start) }
+        let offset = found.offset
         if max(abs(offset.dx), abs(offset.dy)) <= Self.tolerance { return .correct }
-        let middle = CGPoint(x: start.frame.midX + offset.dx, y: start.frame.midY + offset.dy)
-        guard await finds(start, at: middle) else { return failure }
-        return .scene(Scene(offset: offset, root: Self.moved(root.hit, by: offset)))
+        let isPlaced = if found.isCertain {
+            await finds(start, at: Self.middle(of: start.frame.offsetBy(dx: offset.dx, dy: offset.dy)))
+        } else {
+            await controlsFit(offset, of: pid)
+        }
+        guard isPlaced else { return await failure(of: pid, start: start) }
+        return .scene(Scene(offset: offset, root: Self.moved(found.root.hit, by: offset)))
+    }
+
+    /// The elements of a process without its root. The root contains most
+    /// points, also in its own space, so it does not show a wrong frame.
+    private func controls(of pid: Int) -> [Sample] {
+        let all = samples[pid] ?? []
+        let largest = all.map { Self.area($0.frame) }.max() ?? 0
+        return all.filter { Self.area($0.frame) < largest }
+    }
+
+    /// No offset was found. The frames stay when they are good enough for a tap.
+    private func failure(of pid: Int, start: Sample) async -> Placement {
+        let controls = controls(of: pid)
+        if controls.isEmpty {
+            return await finds(start, at: Self.middle(of: start.frame)) ? .correct : .unknown
+        }
+        let matches = controls.count { Self.contains($0.frame, $0.point) }
+        return matches * 2 < controls.count ? .unknown : .correct
+    }
+
+    /// Whether each control that is fully on the screen fills its moved frame.
+    /// The size of the scene did not confirm this offset, so a part of the
+    /// scene can be covered and the offset can be wrong by that part.
+    private func controlsFit(_ offset: CGVector, of pid: Int) async -> Bool {
+        var checked: Set<String> = []
+        for sample in controls(of: pid) {
+            let frame = sample.frame.offsetBy(dx: offset.dx, dy: offset.dy)
+            guard display.contains(frame), let key = CollapsedChildrenRecovery.identityKey(for: sample.hit),
+                  checked.insert(key).inserted else { continue }
+            guard await fills(sample, frame) else { return false }
+        }
+        return !checked.isEmpty
+    }
+
+    /// Whether hit-tests at two opposite corners of `frame` find the element.
+    /// They show a wrong place in each direction, also for a large element.
+    private func fills(_ sample: Sample, _ frame: CGRect) async -> Bool {
+        let inner = frame.insetBy(dx: min(Self.tolerance, frame.width / 4), dy: min(Self.tolerance, frame.height / 4))
+        guard await finds(sample, at: CGPoint(x: inner.minX, y: inner.minY)) else { return false }
+        return await finds(sample, at: CGPoint(x: inner.maxX, y: inner.maxY))
     }
 
     private func finds(_ sample: Sample, at point: CGPoint) async -> Bool {
@@ -155,7 +192,7 @@ final class RemoteFrameCorrector {
         return CollapsedChildrenRecovery.identityKey(for: hit) == CollapsedChildrenRecovery.identityKey(for: sample.hit)
     }
 
-    private func findOffset(of pid: Int, from start: CGPoint) async -> (root: Sample, offset: CGVector)? {
+    private func findOffset(of pid: Int, from start: CGPoint) async -> (root: Sample, offset: CGVector, isCertain: Bool)? {
         let limits = display.insetBy(dx: 1, dy: 1)
         let left = await edge(of: pid, from: start.x, to: limits.minX) { CGPoint(x: $0, y: start.y) }
         let right = await edge(of: pid, from: start.x, to: limits.maxX) { CGPoint(x: $0, y: start.y) }
@@ -172,7 +209,7 @@ final class RemoteFrameCorrector {
               let dy = await offset(
                   of: pid, edges: (top, bottom), limits: (limits.minY, limits.maxY), own: (root.frame.minY, root.frame.maxY),
                   across: (left, right), point: { CGPoint(x: $1, y: $0) }) else { return nil }
-        return (root, CGVector(dx: dx, dy: dy))
+        return (root, CGVector(dx: dx.value, dy: dy.value), dx.isCertain && dy.isCertain)
     }
 
     /// The last coordinate between `inside` and `limit` that hits the process.
@@ -193,7 +230,8 @@ final class RemoteFrameCorrector {
         return Self.pid(of: hit) == pid
     }
 
-    /// The offset along one axis, or nil when the edges do not show it.
+    /// The offset along one axis, or nil when the edges do not show it. It is
+    /// certain when both edges agree.
     private func offset(
         of pid: Int,
         edges: (low: CGFloat, high: CGFloat),
@@ -201,17 +239,17 @@ final class RemoteFrameCorrector {
         own: (low: CGFloat, high: CGFloat),
         across: (low: CGFloat, high: CGFloat),
         point: (CGFloat, CGFloat) -> CGPoint
-    ) async -> CGFloat? {
+    ) async -> (value: CGFloat, isCertain: Bool)? {
         let fromLow = (edges.low - own.low).rounded()
         let fromHigh = (edges.high - own.high).rounded()
         let missing = (own.high - own.low) - (edges.high - edges.low)
-        if abs(missing) <= Self.tolerance { return fromLow }
+        if abs(missing) <= Self.tolerance { return (fromLow, true) }
         guard missing > 0 else { return nil }
 
         // The scene continues outside the display on one side.
         switch (edges.low == limits.low, edges.high == limits.high) {
-        case (true, false): return fromHigh
-        case (false, true): return fromLow
+        case (true, false): return (fromHigh, false)
+        case (false, true): return (fromLow, false)
         case (true, true): return nil
         case (false, false): break
         }
@@ -221,7 +259,7 @@ final class RemoteFrameCorrector {
         for (line, offset) in [(edges.low - 4, fromHigh), (edges.high + 4, fromLow)] {
             for position in stride(from: across.low, through: across.high, by: 10)
             where await isHit(pid, at: point(line, position)) {
-                return offset
+                return (offset, false)
             }
         }
         return nil
@@ -245,6 +283,10 @@ final class RemoteFrameCorrector {
 
     private static func pid(of node: [String: Any]) -> Int? {
         (node["pid"] as? NSNumber)?.intValue
+    }
+
+    private static func middle(of frame: CGRect) -> CGPoint {
+        CGPoint(x: frame.midX, y: frame.midY)
     }
 
     private static func area(_ frame: CGRect) -> CGFloat {

@@ -34,6 +34,15 @@ private final class FakeScreen {
         }
     }
 
+    /// The app covers both sides of the sheet, so its edges do not show.
+    func addSheetWithCoveredSides() {
+        addSheet(at: CGRect(x: 9, y: 501, width: 384, height: 364))
+        for x in [0.0, 377.0] {
+            let bar = CGRect(x: x, y: 480, width: 25, height: 394)
+            controls.append(Control(pid: Self.appPid, label: "bar", area: bar, frame: bar))
+        }
+    }
+
     func hit(_ point: CGPoint) -> [String: Any]? {
         probes += 1
         return controls.last { $0.area.contains(point) }.map(Self.node)
@@ -116,6 +125,17 @@ struct RemoteFrameCorrectorTests {
         #expect(frames["Copy"] == CGRect(x: 29, y: 690, width: 82, height: 134))
     }
 
+    @Test("A clipped sheet with a covered top edge has an unknown place")
+    func clippedSheetWithCoveredEdge() async throws {
+        let screen = FakeScreen()
+        screen.addSheet(at: CGRect(x: 9, y: 460, width: 384, height: 500))
+        let bar = CGRect(x: 0, y: 460, width: 402, height: 30)
+        screen.controls.append(.init(pid: FakeScreen.appPid, label: "bar", area: bar, frame: bar))
+        #expect(try await screen.recover().isEmpty)
+        #expect(screen.unplaced.contains("Copy"))
+        #expect(screen.advisory?.kind == .remoteFramesUnknown)
+    }
+
     /// The probes that the recovery needs when no frame is corrected.
     private func plainProbes(_ screen: FakeScreen) async throws -> Int {
         let plain = FakeScreen()
@@ -150,13 +170,8 @@ struct RemoteFrameCorrectorTests {
 
     @Test("Controls lose their frames when the place of the sheet is unknown")
     func unknownPlace() async throws {
-        // The app covers both sides of the sheet, so its edges do not show.
         let screen = FakeScreen()
-        screen.addSheet(at: CGRect(x: 9, y: 501, width: 384, height: 364))
-        for x in [0.0, 377.0] {
-            let bar = CGRect(x: x, y: 480, width: 25, height: 394)
-            screen.controls.append(.init(pid: FakeScreen.appPid, label: "bar", area: bar, frame: bar))
-        }
+        screen.addSheetWithCoveredSides()
         #expect(try await screen.recover().isEmpty)
         #expect(screen.unplaced.contains("Copy"))
         #expect(screen.advisory?.kind == .remoteFramesUnknown)
@@ -166,9 +181,25 @@ struct RemoteFrameCorrectorTests {
     func pointQuery() async throws {
         let screen = FakeScreen()
         screen.addSheet(at: CGRect(x: 9, y: 501, width: 384, height: 364))
+        let result = try await query(screen)
+        #expect(CollapsedChildrenRecovery.rect(of: result.hit) == CGRect(x: 29, y: 731, width: 82, height: 134))
+        #expect(result.advisory == nil)
+    }
+
+    @Test("A point query gives no frame when the place of the sheet is unknown")
+    func pointQueryWithUnknownPlace() async throws {
+        let screen = FakeScreen()
+        screen.addSheetWithCoveredSides()
+        let result = try await query(screen)
+        #expect(result.hit["AXLabel"] as? String == "Copy")
+        #expect(result.hit["frame"] == nil)
+        #expect(result.hit["AXFrame"] == nil)
+        #expect(result.advisory?.kind == .remoteFramesUnknown)
+    }
+
+    private func query(_ screen: FakeScreen) async throws -> (hit: [String: Any], advisory: CommandAdvisory?) {
         let point = CGPoint(x: 70, y: 780)
         let hit = try #require(screen.hit(point))
-        let corrected = await RemoteFrameCorrector.correct(hit, at: point, tree: screen.tree, display: FakeScreen.display) { screen.hit($0) }
-        #expect(CollapsedChildrenRecovery.rect(of: corrected) == CGRect(x: 29, y: 731, width: 82, height: 134))
+        return await RemoteFrameCorrector.correct(hit, at: point, tree: screen.tree, display: FakeScreen.display) { screen.hit($0) }
     }
 }

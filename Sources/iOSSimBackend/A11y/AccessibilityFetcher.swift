@@ -228,18 +228,21 @@ public struct AccessibilityFetcher {
             )
             perf.stage("point XPC (routed)")
             var result = hit
+            var placeAdvisory: CommandAdvisory?
             if let node = hit as? [String: Any] {
-                result = await RemoteFrameCorrector.correct(
+                let corrected = await RemoteFrameCorrector.correct(
                     node,
                     at: point.cgPoint,
                     tree: info,
                     display: rawDisplayFrame(in: rawRoots(of: info)),
                     probe: calibration.wrappedProbe(probe)
-                ) as NSDictionary
+                )
+                result = corrected.hit as NSDictionary
+                placeAdvisory = corrected.advisory
             }
             let data = try serializeAccessibilityInfo(result)
             perf.finish()
-            return FetchResult(data: data, calibration: calibration, routing: routing, displayTag: displayTag)
+            return FetchResult(data: data, calibration: calibration, advisory: placeAdvisory, routing: routing, displayTag: displayTag)
         }
 
         // AX frames are UI-space while the hit-test consumes points on
