@@ -88,14 +88,21 @@ struct RemoteContentRecoveryTests {
         // and the document picker. The picker is hosted by a remote
         // process either way, which is the state this scene exists to
         // reach.
-        _ = try await TestHelpers.runSimUseCommand(
-            "tap --label '\(Self.fileInputLabel)' --wait-timeout 10", simulatorUDID: udid)
+        //
+        // Safari can show the restored tab before it loads the page again, and
+        // a tap on that tab opens nothing. Tap again while the input is there.
+        var result = ShellOutput(output: "", exitCode: 0)
+        for _ in 1...3 {
+            _ = try await TestHelpers.runSimUseCommand(
+                "tap --label '\(Self.fileInputLabel)' --wait-timeout 10", simulatorUDID: udid)
 
-        // Let the remote picker sheet settle.
-        try await Task.sleep(nanoseconds: 4_000_000_000)
+            // Let the remote picker sheet settle.
+            try await Task.sleep(nanoseconds: 4_000_000_000)
 
-        let result = try await TestHelpers.runSimUseCommand(
-            "describe-ui --json --no-raw", simulatorUDID: udid)
+            result = try await TestHelpers.runSimUseCommand(
+                "describe-ui --json --no-raw", simulatorUDID: udid)
+            if !result.output.contains(Self.fileInputLabel) { break }
+        }
 
         let envelope = try #require(
             try JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any],
@@ -112,5 +119,24 @@ struct RemoteContentRecoveryTests {
             "expected a remote_content_recovery advisory on the envelope"
         )
         #expect(advisory["kind"] as? String == "remote_content_recovery")
+
+        // The daemon keeps one translator, which returns the elements of its
+        // earlier reads again. Such a read must find as much as a new process.
+        _ = try await entryCount(udid: udid)
+        let repeated = try await entryCount(udid: udid)
+        let fresh = try await entryCount(udid: udid, environment: ["SIM_USE_NO_DAEMON": "1"])
+        #expect(fresh >= 3, "the picker is no longer on the screen")
+        #expect(
+            repeated == fresh,
+            "a repeated daemon read found \(repeated) elements; a new process found \(fresh)")
+    }
+
+    private func entryCount(udid: String, environment: [String: String]? = nil) async throws -> Int {
+        let result = try await TestHelpers.runSimUseCommand(
+            "describe-ui --json --no-raw", simulatorUDID: udid, environment: environment)
+        let envelope = try #require(
+            try JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any])
+        let data = try #require(envelope["data"] as? [String: Any])
+        return try #require(data["entries"] as? [[String: Any]]).count
     }
 }
