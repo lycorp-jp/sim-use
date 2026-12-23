@@ -345,6 +345,19 @@ struct PasteEditMenuTests {
         #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.label) == (withRow ? ["Paste", "AutoFill"] : []))
     }
 
+    @Test("A row that does not close the gap ends the search", arguments: [1.0, 0.0])
+    func ungroupedModalGapSearchEnds(height: Double) throws {
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","frame":{"x":136,"y":253.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Search Web","AXUniqueId":"dd-search-web","frame":{"x":136,"y":294.33,"width":250,"height":\(height)}},
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+    }
+
     @Test("A small button above a menu without a group is not its row", arguments: [63.0, 88.33, 20.0])
     func ungroupedModalRefusesNarrowRow(gap: Double) throws {
         let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""

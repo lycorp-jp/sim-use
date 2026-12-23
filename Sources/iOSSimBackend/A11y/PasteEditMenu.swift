@@ -210,7 +210,9 @@ enum PasteEditMenu {
         for (upper, lower) in zip(rows, rows.dropFirst()) {
             var last = upper
             while !follows(lower, last) {
-                guard let next = fillers.filter({ follows($0, last) && $0.maxY <= lower.minY + 1 }).min(by: { $0.minY < $1.minY }) else { return [] }
+                // Each step must go down, or a row that does not close the gap is chosen again and again.
+                guard let next = fillers.filter({ follows($0, last) && $0.maxY > last.maxY && $0.maxY <= lower.minY + 1 })
+                    .max(by: { $0.maxY < $1.maxY }) else { return [] }
                 last = next
             }
         }
