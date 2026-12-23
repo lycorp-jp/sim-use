@@ -541,6 +541,13 @@ class InputTests(unittest.TestCase):
         self.assertIsNone(skipped["input"])
         self.assertEqual(problems(skipped), ["false-tap"])
 
+    def test_a_field_that_was_not_read_is_skipped_too(self):
+        tool = unittest.mock.Mock(spec=Adapter)
+        tool.read.return_value = []
+        result = run_scene({"id": "s", "screen": "s"}, FormDevice(texts="éb"), tool, reads=1, cold_reads=1, typing=False)
+        self.assertEqual([(problems(e), e["input_skipped"]) for e in result["elements"]],
+                         [(["missing"], False), (["missing"], True)])
+
     def test_only_ios_presses_keys(self):
         self.assertTrue(run.types_exactly("ios", "en-US"))
         self.assertFalse(run.types_exactly("ios", "ja-JP"))
