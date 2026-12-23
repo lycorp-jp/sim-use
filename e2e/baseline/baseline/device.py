@@ -11,6 +11,8 @@ from pathlib import Path
 from .contract import Truth
 
 IOS_BUNDLE_ID = "com.cameroncooke.SimUsePlayground"
+#: The scene changes when it receives this Darwin notification.
+IOS_TRIGGER = f"{IOS_BUNDLE_ID}.baseline"
 
 
 class IOSSimulator:
@@ -43,6 +45,20 @@ class IOSSimulator:
             (self._directory / name).unlink(missing_ok=True)
         self._simctl("launch", "--terminate-running-process", self.udid, IOS_BUNDLE_ID,
                      "--launch-arg", f"screen={screen}")
+        return self._answers(screen, b"", timeout)
+
+    def trigger(self) -> None:
+        """Changes the scene without a touch."""
+        self._simctl("spawn", self.udid, "notifyutil", "-p", IOS_TRIGGER)
+
+    def answers(self) -> bytes:
+        return (self._directory / "truth.json").read_bytes()
+
+    def wait_for_change(self, before: bytes, timeout: float = 5) -> Truth:
+        """Waits until the scene wrote other answers than `before`."""
+        return self._answers(self._directory.name, before, timeout)
+
+    def _answers(self, screen: str, before: bytes, timeout: float) -> Truth:
         path = self._directory / "truth.json"
         deadline = time.monotonic() + timeout
         previous = b""
@@ -50,11 +66,12 @@ class IOSSimulator:
             # The scene writes again when its layout changes, so wait until
             # two readings in a row agree.
             current = path.read_bytes() if path.exists() else b""
-            if current and current == previous:
+            if current != before and current == previous:
                 return Truth.load(path)
             previous = current
             time.sleep(0.5)
-        raise RuntimeError(f"the Playground wrote no answers for {screen}; is this build of it installed?")
+        raise RuntimeError(f"the Playground wrote no {'new ' if before else ''}answers for {screen}; "
+                           "is this build of it installed?")
 
     def events(self) -> list[dict]:
         path = self._directory / "events.jsonl"

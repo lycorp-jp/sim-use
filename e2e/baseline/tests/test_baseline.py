@@ -14,8 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
-from baseline.contract import Frame, ReadElement, Truth, TruthElement  # noqa: E402
-from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
+from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
+import run  # noqa: E402
+from run import run_scene  # noqa: E402
+
+#: No touch of these tests arrives late.
+run.TAP_ARRIVAL = 0.02
 
 AREA = Frame(0, 0, 400, 800)
 
@@ -153,6 +158,83 @@ class CompareTests(unittest.TestCase):
 
     def test_a_scene_that_was_not_run_is_worse(self):
         self.assertEqual(len(compare(self.old, {**self.old, "scenes": []})[0]), 1)
+
+
+class ReorderingDevice:
+    """Two buttons that trade places on a trigger or on a tap on the third."""
+
+    def open(self, _: str) -> Truth:
+        self.order, self.log = ["a", "b", "swap"], []
+        return truth(*(icon(id, 10 + 20 * n, tappable=True) for n, id in enumerate(self.order)))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+    def answers(self) -> bytes:
+        return "".join(self.order).encode()
+
+    def trigger(self) -> None:
+        self.order[:2] = reversed(self.order[:2])
+
+    def wait_for_change(self, before: bytes) -> None:
+        assert self.answers() != before
+
+    def touch(self, id: str) -> None:
+        self.log.append({"id": id, "time": 0})
+        if id == "swap":
+            self.trigger()
+
+
+class ReorderTests(unittest.TestCase):
+    def score(self, how: str, aim=None, hidden: str = "") -> dict[str, list[str]]:
+        """`aim` returns the button that a tap reaches, or None for a refusal.
+        By default it is the one at the place of the reading."""
+        device = ReorderingDevice()
+
+        class Tool(Adapter):
+            def read(self):
+                self.taps = 0
+                return [ReadElement(id.upper(), Frame(10 + 20 * n, 10, 12, 12), id=id)
+                        for n, id in enumerate(device.order) if id != hidden]
+
+            def tap(self, element):
+                self.taps += 1
+                place = device.order[int((element.frame.x - 10) / 20)]
+                if (id := aim(self, element.id, place) if aim else place) is not None:
+                    device.touch(id)
+                return TapResult(ok=id is not None)
+
+        scene = {"id": "s", "screen": "s", "before_taps": how}
+        result = run_scene(scene, device, Tool("", {}), reads=1, cold_reads=1)
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_a_reference_to_the_old_place_taps_the_other_button(self):
+        self.assertEqual(self.score("tap:swap"), {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
+        self.assertEqual(self.score("trigger"), {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
+
+    def test_a_tool_that_finds_the_button_again_is_right(self):
+        for how in ("trigger", "tap:swap"):
+            self.assertEqual(self.score(how, lambda _, id, place: id), {"a": [], "b": [], "swap": []})
+
+    def test_a_tool_that_drops_its_references_after_a_tap(self):
+        def aim(tool, _, place):
+            return place if tool.taps == 1 else None
+        # It cannot know about the change from outside, so each old place shows.
+        self.assertEqual(self.score("trigger", aim), {"a": ["wrong-target"], "b": ["wrong-target"], "swap": []})
+        self.assertEqual(self.score("tap:swap", aim), {"a": ["tap-failed"], "b": ["tap-failed"], "swap": []})
+
+    def test_a_change_that_did_not_happen_leaves_the_others_untested(self):
+        untested = {"a": ["untested"], "b": ["untested"]}
+        self.assertEqual(self.score("tap:swap", hidden="swap"), {**untested, "swap": ["missing"]})
+        self.assertEqual(self.score("tap:swap", lambda *_: None), {**untested, "swap": ["tap-failed"]})
+        self.assertEqual(self.score("tap:swap", lambda *_: "a"), {**untested, "swap": ["wrong-target"]})
+
+    def test_a_known_problem_of_one_kind_of_reference(self):
+        entry = {"problems": ["wrong-target"], "ref": "alias", "why": "-"}
+        self.assertEqual(applicable(entry, {"tap": {"ref": "alias"}}), entry)
+        self.assertIsNone(applicable(entry, {"tap": {"ref": "id"}}))
+        self.assertIsNone(applicable(entry, {"tap": None}))
+        self.assertIsNone(applicable(None, {"tap": None}))
 
 
 class FileTests(unittest.TestCase):
