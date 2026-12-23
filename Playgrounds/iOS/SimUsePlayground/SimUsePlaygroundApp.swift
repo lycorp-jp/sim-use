@@ -14,6 +14,7 @@ struct SimUsePlaygroundApp: App {
         WindowGroup {
             ContentView()
                 .onAppear {
+                    InterfaceReporter.shared.start()
                     // Handle launch arguments for direct screen navigation
                     handleLaunchArguments()
                 }
