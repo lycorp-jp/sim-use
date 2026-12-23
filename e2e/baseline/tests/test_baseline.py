@@ -5,18 +5,23 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 import unittest.mock
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
+from baseline.device import IOSSimulator  # noqa: E402
+from baseline.rotate import RotationError, rotate  # noqa: E402
+from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.web import place  # noqa: E402
 import run  # noqa: E402
@@ -88,6 +93,32 @@ class MatchTests(unittest.TestCase):
                                   ReadElement("BACK", Frame(10, 10, 12, 12), id=id)])[0][0]
             self.assertEqual(problems(element_result(back)), ["unwanted"])
 
+    def test_a_key_of_the_keyboard_is_not_the_hidden_element_behind_it(self):
+        [back], _ = match(truth(icon("back", expect="absent")), [ReadElement("I", Frame(10, 10, 12, 12))])
+        self.assertEqual(problems(element_result(back)), [])
+
+
+class SoftwareKeyboardTests(unittest.TestCase):
+    """The setting stays in the simulator, so only a scene that needs it changes it."""
+
+    def setting_changes(self, **scene) -> list[tuple]:
+        device = IOSSimulator("UDID")
+        tool = Adapter("", {})
+        with patch.object(tool, "read", return_value=[]), \
+                patch.object(device, "_simctl") as simctl, patch.object(device, "turn"), \
+                patch.object(device, "_container", return_value=Path("/nonexistent")), \
+                patch.object(device, "_answers", return_value=truth()), patch.object(device, "events", return_value=[]):
+            run.run_scene({"id": "s", "screen": "s", **scene}, device, tool, reads=0, cold_reads=0)
+        self.assertIn("launch", [call.args[0] for call in simctl.call_args_list])
+        return [call.args[-3:] for call in simctl.call_args_list if "defaults" in call.args]
+
+    def test_a_scene_with_the_software_keyboard_turns_it_on(self):
+        self.assertEqual(self.setting_changes(software_keyboard=True),
+                         [("AutomaticMinimizationEnabled", "-bool", "false")])
+
+    def test_another_scene_leaves_the_setting_alone(self):
+        self.assertEqual(self.setting_changes(), [])
+
 
 class ProblemTests(unittest.TestCase):
     def result(self, **more) -> dict:
@@ -128,6 +159,12 @@ class ProblemTests(unittest.TestCase):
         self.assertEqual(triage(["wrong-target"], known), (["wrong-target"], [], ["missing"]))
         self.assertEqual(triage(["missing"], None), (["missing"], [], []))
 
+    def test_a_problem_that_occurs_sometimes_is_not_fixed_when_it_is_absent(self):
+        known = {"problems": ["false-tap"], "why": "limit", "sometimes": True}
+        self.assertEqual(triage([], known), ([], [], []))
+        self.assertEqual(triage(["false-tap"], known), ([], ["false-tap"], []))
+        self.assertEqual(triage(["missing"], known), (["missing"], [], []))
+
     def test_expectations(self):
         self.assertEqual(problems(self.result(expect="absent")), ["unwanted"])
         self.assertEqual(problems(self.result(expect="optional")), [])
@@ -139,7 +176,7 @@ class CompareTests(unittest.TestCase):
         elements = [element_result(found)]
         summary = summarize(elements, [], {"read_warm": [100, 101, 110]})
         self.old = {"host": "h", "device": "d", "scenes": [{
-            "id": "s", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
+            "id": "s", "orientation": "portrait", "screen": [400, 800], "area": [0, 0, 400, 800], "unit": "pt", "elements": elements, "summary": summary}]}
         self.new = copy.deepcopy(self.old)
 
     def test_equal_results(self):
@@ -171,6 +208,9 @@ class CompareTests(unittest.TestCase):
 
 class ReorderingDevice:
     """Two buttons that trade places on a trigger or on a tap on the third."""
+
+    def turn(self, _: str) -> None:
+        pass
 
     def open(self, _: str) -> Truth:
         self.order, self.log = ["a", "b", "swap"], []
@@ -247,6 +287,17 @@ class ReorderTests(unittest.TestCase):
 
 
 class AndroidTests(unittest.TestCase):
+    def test_android_preserves_manual_rotation_and_reports_the_screen_shape(self):
+        from baseline.android import AndroidEmulator
+        device = AndroidEmulator("emulator-5554")
+        tool = unittest.mock.Mock()
+        tool.read.return_value = []
+        scene = {"id": "s", "screen": "s", "platform": "android"}
+        for screen, expected in (((800, 400), "landscape"), ((400, 800), "portrait")):
+            device.open = unittest.mock.Mock(return_value=Truth("s", "px", screen, AREA, ()))
+            result = run.run_scene(scene, device, tool, reads=0, cold_reads=0)
+            self.assertEqual(result["orientation"], expected)
+
     def test_an_old_launch_or_the_wrong_units_cannot_supply_answers(self):
         from baseline.android import AndroidEmulator
         device = AndroidEmulator("emulator-5554")
@@ -281,7 +332,7 @@ class AndroidTests(unittest.TestCase):
 
 
 class FirstReadTests(unittest.TestCase):
-    def measure(self, names, received="a", changed=True, old="A", invalid=None):
+    def measure(self, names, received="a", changed=True, old="A", invalid=None, recovery=()):
         calls = []
 
         class Device:
@@ -307,6 +358,10 @@ class FirstReadTests(unittest.TestCase):
                 calls.append("read")
                 if "tap" not in calls:
                     return [ReadElement(old, icon().frame, id="shared")]
+                if "wait" in calls:
+                    if recovery is None:
+                        raise RuntimeError("recovery failed")
+                    return [ReadElement(name, icon(x=x).frame) for name, x in recovery]
                 if invalid is not None:
                     adapter = run.SimUse("", {})
                     with unittest.mock.patch.object(adapter, "_run", return_value=unittest.mock.Mock(returncode=0, stdout=invalid)):
@@ -319,10 +374,11 @@ class FirstReadTests(unittest.TestCase):
                 calls.append("tap")
                 return TapResult(True, "Sent")
 
-        scene = {"id": "s", "screen": "s", "read_after_tap": "a"}
+        scene = {"id": "s", "screen": "s", "platform": "android", "read_after_tap": "a"}
         result = run.run_scene(scene, Device(), Tool("", {}), reads=0, cold_reads=0)
         self.assertEqual(calls[calls.index("tap"):][:2], ["tap", "read"])
-        self.assertEqual(calls.count("read"), 2)
+        verify = names == [] and received == "a" and changed
+        self.assertEqual(calls.count("read"), 3 if verify else 2)
         self.assertNotIn("tap_arrival", result["summary"]["ms"])
         element = result["elements"][0]
         self.assertEqual(element["tap"]["message"], "Sent")
@@ -332,7 +388,27 @@ class FirstReadTests(unittest.TestCase):
             self.assertEqual(element["tap"]["read_error"], "read failed")
         else:
             self.assertEqual([e["name"] for e in element["tap"]["first_read"]], names)
+        if verify:
+            self.assertEqual(calls[-2:], ["wait", "read"])
+            if recovery is None:
+                self.assertEqual(element["tap"]["recovery_error"], "recovery failed")
+            else:
+                self.assertEqual([e["name"] for e in element["tap"]["recovery_read"]], [n for n, _ in recovery])
         return problems(element)
+
+    def test_only_an_empty_read_that_recovers_is_known(self):
+        known = next(s for s in run.load_scenes() if s["id"] == "android-transition")["known"]["open"]
+        codes = self.measure([], recovery=[("B", 10)])
+        self.assertEqual(codes, ["empty-after-tap"])
+        self.assertEqual(triage(codes, known), ([], codes, []))
+        for recovery in ([], [("A", 10)], [("A", 10), ("B", 10)], [("B", 100)], None):
+            with self.subTest(recovery=recovery):
+                codes = self.measure([], recovery=recovery)
+                self.assertEqual(codes, ["missing-after-tap"])
+                self.assertEqual(triage(codes, known), (codes, [], []))
+        self.assertEqual(self.measure(["unrelated"]), ["missing-after-tap"])
+        self.assertEqual(self.measure([], received="other"), ["wrong-target"])
+        self.assertEqual(self.measure([], changed=False), ["no-transition"])
 
     def test_first_read_is_not_replaced_by_a_retry(self):
         self.assertEqual(self.measure(["B"]), [])
@@ -366,12 +442,31 @@ class FirstReadTests(unittest.TestCase):
         self.assertEqual(self.measure(["A"], changed=False), ["no-transition"])
 
 
+class WebSceneTests(unittest.TestCase):
+    def test_android_serves_the_selected_page_at_the_loopback_root(self):
+        from urllib.request import urlopen
+        from baseline.android import AndroidEmulator
+        from baseline.web import PAGES, WebPage
+        device = AndroidEmulator("emulator-5554")
+        pages = {s["web"] for s in load_scenes() if s["platform"] == "android" and "web" in s}
+        self.assertEqual(pages, {"page.html", "icons.html"})
+        for page in pages:
+            with self.subTest(page=page):
+                web = WebPage(device, page)
+                def load(port):
+                    with urlopen(f"http://127.0.0.1:{port}/", timeout=3) as response:
+                        self.assertEqual(response.read(), (PAGES / page).read_bytes())
+                    raise RuntimeError("stop after request")
+                with patch.object(device, "webview", side_effect=load), self.assertRaisesRegex(RuntimeError, "stop after request"):
+                    web.open("baseline-web")
+
+
 class AndroidWebTests(unittest.TestCase):
     def setUp(self):
         from baseline.android import AndroidEmulator
         from baseline.web import WebPage
         self.device = AndroidEmulator("emulator-5554")
-        self.web = WebPage(self.device)
+        self.web = WebPage(self.device, "page.html")
         self.addCleanup(self.web.close)
         patch = unittest.mock.patch("baseline.web.PageServer")
         self.server = patch.start().return_value
@@ -442,6 +537,9 @@ class FormDevice:
 
     def __init__(self, events=None):
         self.events_of_fill = events or (lambda id, text: [{"id": id, "value": text, "seq": 1, "time": 0}])
+
+    def turn(self, _: str) -> None:
+        pass
 
     def open(self, _: str) -> Truth:
         self.shift, self.log = 0, []
@@ -540,6 +638,123 @@ class FileTests(unittest.TestCase):
         self.assertEqual(len({scene["id"] for scene in scenes}), len(scenes))
         for known in (entry for scene in scenes for entry in scene["known"].values()):
             self.assertTrue(known["problems"] and known["why"])
+
+
+class SceneTests(unittest.TestCase):
+    PHONE = {"type": "iPhone-17", "runtime": "iOS-27-2"}
+    PAD = {"type": "iPad-mini-A17-Pro", "runtime": "iOS-26-5"}
+
+    def test_a_scene_can_be_for_some_devices_only(self):
+        self.assertTrue(runs_on({}, self.PHONE))
+        self.assertFalse(runs_on({"devices": ["iPad"]}, self.PHONE))
+        self.assertTrue(runs_on({"devices": ["iPhone-Duo", "iPad"]}, self.PAD))
+
+    def test_a_known_problem_can_be_for_one_runtime_only(self):
+        scene = {"known": {"a": {"problems": ["missing"], "why": "x"},
+                           "b": {"problems": ["missing"], "why": "y", "runtime": "iOS-26"}}}
+        self.assertEqual(list(known_on(scene, self.PHONE)), ["a"])
+        self.assertEqual(list(known_on(scene, self.PAD)), ["a", "b"])
+
+    def test_a_known_problem_can_be_limited_to_a_device(self):
+        scene = {"known": {"a": {"problems": ["unwanted"], "why": "x", "devices": ["iPad"]}}}
+        self.assertEqual(list(known_on(scene, self.PHONE)), [])
+        self.assertEqual(list(known_on(scene, self.PAD)), ["a"])
+
+    def test_the_ids_in_scenes_json_are_unique(self):
+        ids = [scene["id"] for scene in load_scenes()]
+        self.assertEqual(len(set(ids)), len(ids))
+
+
+class MenuDevice:
+    """Three items that any touch closes."""
+
+    def turn(self, _: str) -> None:
+        pass
+
+    def open(self, _: str) -> Truth:
+        self.is_open, self.log = True, []
+        return truth(*(icon(id, 10 + 20 * n, tappable=True) for n, id in enumerate("abc")))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+    def touch(self, id: str | None) -> None:
+        self.log.append({"id": id, "time": 0} if self.is_open and id else {"time": 0})
+        self.is_open = False
+
+
+class ReopenTests(unittest.TestCase):
+    def score(self, **scene) -> dict[str, list[str]]:
+        """A tool that misses the first item and hits the others."""
+        device = MenuDevice()
+
+        class Tool(Adapter):
+            def read(self):
+                return [ReadElement(id.upper(), Frame(10 + 20 * n, 10, 12, 12), id=id)
+                        for n, id in enumerate("abc") if device.is_open]
+
+            def tap(self, element):
+                device.touch(None if element.id == "a" else element.id)
+                return TapResult(ok=True)
+
+        result = run.run_scene({"id": "s", "screen": "s", **scene}, device, Tool("", {}), reads=1, cold_reads=1)
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_a_missed_tap_does_not_change_the_next_result(self):
+        self.assertEqual(self.score(reopen=True), {"a": ["false-tap"], "b": [], "c": []})
+
+    def test_without_reopen_the_first_touch_closes_the_menu_for_the_others(self):
+        self.assertEqual(self.score(), {"a": ["false-tap"], "b": ["false-tap"], "c": ["false-tap"]})
+
+
+class RotateTests(unittest.TestCase):
+    """`rotate` believes the app, not the command."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.container = Path(directory.name)
+        (self.container / "Documents/baseline").mkdir(parents=True)
+        self.replace("ANIMATION", 0)
+        self.replace("_container", return_value=self.container)
+
+    def replace(self, name: str, *new, **mock):
+        patcher = patch(f"baseline.rotate.{name}", *new, **mock)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def app_reports(self, orientation: str) -> None:
+        (self.container / "Documents/baseline/interface.json").write_text(json.dumps({"orientation": orientation}))
+
+    def run_command(self, exit_code: int = 0, then: str | None = None):
+        def command(*_, **__):
+            if then:
+                self.app_reports(then)
+            return subprocess.CompletedProcess([], exit_code, "", "no such device")
+        return self.replace("subprocess.run", side_effect=command)
+
+    def test_it_returns_when_the_app_has_turned(self):
+        self.app_reports("portrait")
+        command = self.run_command(then="landscape-left")
+        rotate("U", "landscape-left", bundle_id="b", timeout=0)
+        self.assertEqual(command.call_count, 1)
+
+    def test_a_success_without_a_turn_is_an_error(self):
+        self.app_reports("portrait")
+        self.run_command()
+        with self.assertRaisesRegex(RotationError, "the app is in portrait"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_a_failed_command_is_an_error(self):
+        self.run_command(exit_code=1)
+        with self.assertRaisesRegex(RotationError, "no such device"):
+            rotate("U", "landscape-left", bundle_id="b", timeout=0)
+
+    def test_the_right_orientation_needs_no_command(self):
+        self.app_reports("landscape-left")
+        command = self.run_command()
+        rotate("U", "landscape-left", bundle_id="b")
+        self.assertEqual(command.call_count, 0)
 
 
 if __name__ == "__main__":

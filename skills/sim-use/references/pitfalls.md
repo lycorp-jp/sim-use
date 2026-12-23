@@ -18,9 +18,9 @@ Detailed solutions for common sim-use issues. The symptom index in SKILL.md poin
 
 **Symptom:** `tap @N` fails or taps the wrong element after navigating to a new screen.
 
-**Why:** `@N` aliases are cached from the last `ui` snapshot. Any screen change invalidates them.
+**Why:** Numbered aliases refer to the latest full `ui` on this device. A new `ui` can reuse the same number for another element. On iOS Simulator and Android, `tap` and `long-press` check the current target and can follow a moved control. A refusal lists possible matches when available. Two identical buttons can still trade places without an observable change.
 
-**Rule:** Always re-run `sim-use ui` after any action that changes the screen (navigation, dismissing a dialog, scrolling). Then use the fresh `@N` values.
+**Rule:** Always re-run `sim-use ui` after any action that changes the screen (navigation, dismissing a dialog, scrolling). Then use the fresh `@N` values. Never bypass a refusal by sending the old coordinates.
 
 ## iOS: rotated simulator
 

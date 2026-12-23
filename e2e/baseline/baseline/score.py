@@ -58,11 +58,14 @@ def match(truth: Truth, reading: list[ReadElement]) -> tuple[list[Match], list[R
 
 
 def covered(truth: Truth, element: TruthElement, read: ReadElement) -> bool:
-    """True when `element` is hidden and a listed one in the same place
-    explains the reading as well. A place alone does not show that a tool saw
-    the layer behind; the name of that layer does."""
+    """True when `element` is hidden and something in front of it explains the
+    reading as well: a listed element, or a part of the system such as a key of
+    the keyboard. A place alone does not show that a tool saw the layer behind;
+    the name of that layer does."""
     if element.expect != "absent":
         return False
+    if read.name and read.name != element.name:
+        return True
     front = [e for e in truth.elements if e.expect == "listed" and e.overlap(read.frame) >= SAME_ELEMENT]
     return bool(front) and (read.name != element.name or any(e.name == read.name for e in front))
 
@@ -140,6 +143,7 @@ def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], 
 def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:
     listed = [e for e in elements if e["expect"] == "listed"]
     tapped = [e for e in listed if e["tappable"]]
+    optional = [e for e in elements if e["expect"] == "optional"]
     errors = [e["frame_error"] for e in listed if e["found"]]
     return {
         "expected": len(listed),
@@ -149,6 +153,8 @@ def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[fl
         "extras": len(extras),
         "duplicates": sum(e["duplicates"] for e in elements),
         "unwanted": sum(e["found"] for e in elements if e["expect"] == "absent"),
+        "optional": len(optional),
+        "optional_found": sum(e["found"] for e in optional),
         "frame_error_max": max(errors, default=None),
         "tappable": len(tapped),
         "tap_hits": sum(bool(e["tap"] and e["tap"]["hit"]) for e in tapped),

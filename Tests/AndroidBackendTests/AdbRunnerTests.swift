@@ -48,6 +48,26 @@ final class AdbRunnerTests: XCTestCase {
         XCTAssertEqual(lost, 0)
     }
 
+    /// A process that runs many commands, such as the daemon, must not
+    /// collect the pipes of the finished ones until it cannot open more.
+    func testRunLeavesNoFilesOpen() throws {
+        let adb = Adb(binaryPath: "/bin/echo", defaultTimeout: 5)
+        func openFiles() throws -> Int {
+            try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
+        }
+        try adb.run(args: ["first"])
+        let before = try openFiles()
+        for _ in 0..<50 {
+            #if canImport(ObjectiveC)
+            // The pipes close with the pool on Apple platforms.
+            _ = try autoreleasepool { try adb.run(args: ["next"]) }
+            #else
+            try adb.run(args: ["next"])
+            #endif
+        }
+        XCTAssertLessThan(try openFiles() - before, 50)
+    }
+
     /// Stderr must drain the same way — a chatty child that writes
     /// MB of warnings to stderr must not hang the call.
     func testRunDoesNotDeadlockOnLargeStderr() throws {

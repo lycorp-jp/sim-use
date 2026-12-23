@@ -1,74 +1,11 @@
 [
   {
-    "id": "ios-small-icons",
-    "platform": "ios",
-    "screen": "baseline-small-icons",
-    "known": {
-      "fine-0-8": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
-      "fine-1-12": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
-      "fine-3-8": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
-      "fine-4-12": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
-      "fine-5-16": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
-      "low-0": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
-      "low-1": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
-      "low-2": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
-      "low-3": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
-      "low-4": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
-      "narrow-0": {"problems": ["missing"], "why": "limit: no search in a container narrower than 100 pt"},
-      "narrow-1": {"problems": ["missing"], "why": "limit: no search in a container narrower than 100 pt"},
-      "gap-narrow-icon": {"problems": ["missing"], "why": "limit: no search in a gap smaller than 60 pt"}
-    }
-  },
-  {
-    "id": "ios-reorder",
-    "platform": "ios",
-    "screen": "baseline-reorder",
-    "before_taps": "trigger",
-    "known": {
-      "save-first": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "save-second": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "archive": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "delete": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"}
-    }
-  },
-  {
-    "id": "ios-reorder-by-tap",
-    "platform": "ios",
-    "screen": "baseline-reorder",
-    "before_taps": "tap:reorder",
-    "known": {
-      "save-first": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "save-second": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "archive": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "delete": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"}
-    }
-  },
-  {
-    "id": "ios-web-view",
-    "platform": "ios",
-    "screen": "baseline-web",
-    "web": true,
-    "known": {
-      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
-    }
-  },
-  {
-    "id": "ios-safari",
-    "platform": "ios",
-    "screen": "safari",
-    "web": true,
-    "known": {
-      "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"},
-      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
-    }
-  },
-  {
     "id": "android-transition",
     "platform": "android",
     "screen": "baseline-transition",
     "read_after_tap": "open",
     "known": {
-      "open": {"problems": ["stale-read"], "sometimes": true, "why": "intermittent: ui can still show the old button immediately after tap"}
+      "open": {"problems": ["stale-read", "empty-after-tap"], "sometimes": true, "why": "the first read after a tap can show the old button or briefly return no elements"}
     }
   },
   {
@@ -123,10 +60,236 @@
     "id": "android-web-view",
     "platform": "android",
     "screen": "baseline-web",
-    "web": true,
+    "web": "page.html",
     "known": {
       "unicode-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."},
       "ascii-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."}
+    }
+  },
+  {
+    "id": "android-web-view-icons",
+    "platform": "android",
+    "screen": "baseline-web",
+    "web": "icons.html",
+    "known": {}
+  },
+  {
+    "id": "ios-small-icons",
+    "platform": "ios",
+    "screen": "baseline-small-icons",
+    "known": {
+      "fine-0-8": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
+      "fine-1-12": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
+      "fine-3-8": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
+      "fine-4-12": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
+      "fine-5-16": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for small icons"},
+      "low-0": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
+      "low-1": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
+      "low-2": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
+      "low-3": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
+      "low-4": {"problems": ["missing"], "why": "limit: no search in a container lower than 30 pt"},
+      "narrow-0": {"problems": ["missing"], "why": "limit: no search in a container narrower than 100 pt"},
+      "narrow-1": {"problems": ["missing"], "why": "limit: no search in a container narrower than 100 pt"},
+      "gap-narrow-icon": {"problems": ["missing"], "why": "limit: no search in a gap smaller than 60 pt"}
+    }
+  },
+  {
+    "id": "ios-crowded-group",
+    "platform": "ios",
+    "screen": "baseline-crowded-group",
+    "known": {
+      "after-0": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"},
+      "after-1": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"},
+      "after-2": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"},
+      "after-3": {"problems": ["missing"], "why": "limit: one read sends at most 300 hit tests"}
+    }
+  },
+  {
+    "id": "ios-dense-controls",
+    "platform": "ios",
+    "screen": "baseline-dense-controls",
+    "known": {
+      "inline-license": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "inline-cookies": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "switch": {"problems": ["false-tap"], "why": "limit: a tap without --duration turns a UISwitch only sometimes", "sometimes": true},
+      "segment-0": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-1": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-2": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"}
+    }
+  },
+  {
+    "id": "ios-dense-controls-scrolled",
+    "platform": "ios",
+    "screen": "baseline-dense-controls-scrolled",
+    "known": {
+      "inline-license": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "inline-cookies": {"problems": ["missing"], "why": "limit: a link inside a text is not in the tree, and a hit test returns the text"},
+      "switch": {"problems": ["false-tap"], "why": "limit: a tap without --duration turns a UISwitch only sometimes", "sometimes": true},
+      "segment-0": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-1": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"},
+      "segment-2": {"problems": ["missing"], "why": "limit: no search in a segmented control, only in a group"}
+    }
+  },
+  {
+    "id": "ios-images",
+    "platform": "ios",
+    "screen": "baseline-images",
+    "known": {}
+  },
+  {
+    "id": "ios-images-scrolled",
+    "platform": "ios",
+    "screen": "baseline-images-scrolled",
+    "known": {}
+  },
+  {
+    "id": "ios-sheet",
+    "platform": "ios",
+    "screen": "baseline-sheet",
+    "known": {
+      "sheet-row-13": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-14": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-16": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]}
+    }
+  },
+  {
+    "id": "ios-sheet-scrolled",
+    "platform": "ios",
+    "screen": "baseline-sheet-scrolled",
+    "known": {
+      "sheet-row-11": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPhone-Duo"]},
+      "sheet-row-12": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad", "iPhone-Duo"]},
+      "sheet-row-13": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-14": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
+      "sheet-row-16": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPhone-Duo"], "sometimes": true}
+    }
+  },
+  {
+    "id": "ios-sheet-keyboard",
+    "platform": "ios",
+    "screen": "baseline-sheet-keyboard",
+    "software_keyboard": true,
+    "known": {}
+  },
+  {
+    "id": "ios-popover",
+    "platform": "ios",
+    "screen": "baseline-popover",
+    "known": {}
+  },
+  {
+    "id": "ios-menu",
+    "platform": "ios",
+    "screen": "baseline-menu",
+    "reopen": true,
+    "known": {}
+  },
+  {
+    "id": "ios-alert",
+    "platform": "ios",
+    "screen": "baseline-alert",
+    "reopen": true,
+    "known": {}
+  },
+  {
+    "id": "ios-dialog",
+    "platform": "ios",
+    "screen": "baseline-dialog",
+    "known": {}
+  },
+  {
+    "id": "ios-plain-dialog",
+    "platform": "ios",
+    "screen": "baseline-plain-dialog",
+    "known": {}
+  },
+  {
+    "id": "ios-keypad",
+    "platform": "ios",
+    "screen": "baseline-keypad",
+    "known": {}
+  },
+  {
+    "id": "ios-keypad-landscape",
+    "platform": "ios",
+    "screen": "baseline-keypad",
+    "orientation": "landscape-right",
+    "devices": ["iPad"],
+    "known": {
+      "key-1": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-2": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-3": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-4": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-5": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-6": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-7": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-8": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-9": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-00": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-0": {"problems": ["misplaced"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"},
+      "key-Done": {"problems": ["missing"], "why": "#192: the frames are not turned with the interface", "runtime": "iOS-26"}
+    }
+  },
+  {
+    "id": "ios-reorder",
+    "platform": "ios",
+    "screen": "baseline-reorder",
+    "before_taps": "trigger",
+    "known": {
+      "save-first": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
+      "save-second": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
+      "archive": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
+      "delete": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"}
+    }
+  },
+  {
+    "id": "ios-reorder-by-tap",
+    "platform": "ios",
+    "screen": "baseline-reorder",
+    "before_taps": "tap:reorder",
+    "known": {
+      "save-first": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
+      "save-second": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
+      "archive": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
+      "delete": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"}
+    }
+  },
+  {
+    "id": "ios-web-view",
+    "platform": "ios",
+    "screen": "baseline-web",
+    "web": "page.html",
+    "known": {}
+  },
+  {
+    "id": "ios-safari",
+    "platform": "ios",
+    "screen": "safari",
+    "web": "page.html",
+    "known": {
+      "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"}
+    }
+  },
+  {
+    "id": "ios-web-view-icons",
+    "platform": "ios",
+    "screen": "baseline-web",
+    "web": "icons.html",
+    "known": {
+      "icon-1-1-20": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"}
+    }
+  },
+  {
+    "id": "ios-safari-icons",
+    "platform": "ios",
+    "screen": "safari",
+    "web": "icons.html",
+    "known": {
+      "icon-1-1-20": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"},
+      "icon-3-0-28": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"},
+      "icon-3-1-8": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"}
     }
   }
 ]

@@ -41,7 +41,7 @@ Pick a selector, in order of preference:
 
 | Selector | When to use |
 |---|---|
-| `tap @N` | Right after `ui`. Fastest, cache-backed. |
+| `tap @N` | Use the latest `ui`. If verification fails, read again and choose a fresh alias. |
 | `tap #<id>` | Stable across minor layout changes. Paste from the outline. |
 | `tap --label 'X'` | Scripted flows. Combine with `--wait-timeout` for transitions. |
 | `tap --label-regex '...'` | Dynamic labels with counters/timestamps. Anchor with `^...$`. |
@@ -67,7 +67,7 @@ Every byte of command output you read costs context. Defaults that keep the loop
 - When you do use `--json`, add `--no-raw`. `data.raw` is the raw accessibility tree — typically the bulk of the envelope's bytes, and useful only for debugging sim-use itself.
 - One `ui` per action: the Verify read of step N is the Observe read of step N+1. Don't run a second `ui` in between.
 - Verify with the text outline, not a screenshot. Reading a screenshot costs several times more than a typical outline; take one only when the check is genuinely visual (colors, images, layout).
-- On iOS, to wait out a transition, prefer `tap --label 'X' --wait-timeout 3` (polls for the element) over re-running `ui` in a loop. Android `tap` has no `--wait-timeout`; use `sleep` between commands instead.
+- To wait for a late result, use `sim-use wait` when `sim-use wait --help` works (releases after 0.16.2): `wait --label 'X'` until an element appears, `wait --label 'X' --absent` until it goes away, `wait --stable` until two reads list the same elements in the same places (after an action, wait for the expected element first: stable alone can return before the change starts, and it does not see pixels). It reads until the condition holds and sends nothing. It does not renumber your `@N`, but after the screen changed run `ui` again before you use them. On Android, read the screen right after a tap only after `wait`: an immediate `ui` can still show the old screen. With an older sim-use: on iOS `tap --label 'X' --wait-timeout 3`, on Android `sleep` between commands.
 - For a known multi-step sequence on iOS, use `sim-use ios batch` (see `references/batch-reference.md`) — one invocation, one output.
 
 ### Common moves
@@ -80,7 +80,7 @@ Every byte of command output you read costs context. Defaults that keep the loop
 | Paste Unicode | Focus the field, then `sim-use paste 'こんにちは 🎉' --device <UDID>`; iOS works with Simulator.app or Device Hub, in either keyboard mode |
 | Hardware button | `sim-use button home --device <UDID>` |
 | Android back | `sim-use button back --device <UDID>` |
-| Wait for animation | `sleep 0.4` between commands, or `--pre-delay 0.5` |
+| Wait for animation | `sim-use wait --stable --device <UDID>` (releases after 0.16.2); otherwise `sleep 0.4` between commands, or `--pre-delay 0.5` |
 | Toggle/switch | `sim-use tap @N --duration 0.05 --device <UDID>` (UISwitch needs a brief hold) |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500 --device <UDID>` |
 | Pinch zoom in | `sim-use gesture pinch-out --device <UDID>` (two-finger spread) |
@@ -91,7 +91,7 @@ Every byte of command output you read costs context. Defaults that keep the loop
 
 ### Paste on iOS simulators
 
-Prefer `paste` for Unicode and IME-safe text. The default preserves the focused field's caret and selection. `--replace` selects all first. Use `--via-menu --target-id <id>` or `--target-x/--target-y` to focus a target explicitly. Both paths use the native Paste action; no hardware-keyboard or sync-setting change is needed.
+Prefer `paste` for Unicode and IME-safe text. The default preserves the focused field's caret and selection. `--replace` selects all first. Use `--via-menu --target-id <id>` or `--target-x/--target-y` to focus a target explicitly. Both paths use the native Paste action; no hardware-keyboard or sync-setting change is needed. In a web page, default paste works only in an empty field; if the field has text, use `--replace` or `--via-menu`, unless its edit menu is already open.
 
 For multiline or shell-sensitive text, use `printf '%s' "$TEXT" | sim-use paste --stdin --device <UDID>` or `paste --file <path>`. The control's native rules still apply, including single-line normalization and smart-paste spaces. `--replace` fails before Paste if Select All is unavailable and the field is not confirmed empty through accessibility. Never treat that refusal as a successful replacement. Unknown or ambiguous menu provenance is also refused; do not bypass that refusal by tapping a same-label app button. Always verify the actual field. If the command reports that Paste may have been sent, check the field before retrying; it does not automatically resend Paste.
 
@@ -149,7 +149,7 @@ Quick symptom index — see `references/pitfalls.md` for detailed recipes.
 | Android: `paste` denied | Background clipboard access blocked | Use `type` instead |
 | Outline shows `U+FFFC` in label | iOS icon placeholder character | Match with `--label-regex` excluding the prefix |
 | `[i] … covers ~N% of the screen` warning (text output, or `--json` top-level `advisory` key) | The selector resolved to a near-full-screen wrapper (common on Flutter/canvas UIs) and the tap hit its center, likely missing the intended control | Re-run `ui` and target the control via `@N`/`#<id>`, or pass explicit `-x/-y`/`--point` |
-| `[i] Screen orientation could not be confirmed…` / `…coordinates may be stale…` advisory | Device/app is rotated (the `App:` header shows a tag like `(landscape-right)`) and orientation self-calibration couldn't verify the mapping, or the `@N` snapshot predates a rotation | Re-run `ui` and tap again; selectors handle rotation automatically once calibration succeeds. Explicit `-x/-y`/`--point` take outline (visual-space) coordinates and ride the same calibration; `--coordinate-space native` is for device-native portrait points |
+| `[i] Screen orientation could not be confirmed…` / `…target rechecked…` advisory | Device/app is rotated (the `App:` header shows a tag like `(landscape-right)`) and orientation self-calibration couldn't verify the mapping, or the `@N` snapshot predates a rotation | Check the result with `ui` before any further action; selectors handle rotation automatically once calibration succeeds. Explicit `-x/-y`/`--point` take outline (visual-space) coordinates and ride the same calibration; `--coordinate-space native` is for device-native portrait points |
 | Outline is empty or misses visible app controls, or `[i] … recovered from other processes …` advisory (`--json`: `advisory.kind: remote_content_recovery`) | The app exposed an empty accessibility tree. Normal for a system picker. Otherwise, on an iOS simulator, a likely cause is that app accessibility was off when the app launched | Compare the outline with the screen. If controls are missing, see [Missing app controls](references/pitfalls.md#missing-app-controls-in-the-outline) |
 | iOS: `ui` fails with `No translation object returned for simulator <UDID> for the frontmost application` on every screen, while `screenshot` and `ui --point` still work | The simulator's accessibility bridge (`CoreSimulatorBridge`) is stale | Follow the error's hint: run `xcrun simctl spawn <UDID> launchctl stop com.apple.CoreSimulator.bridge` (launchd restarts it at once), then retry `ui`. Right after a boot, wait a few seconds and retry first |
 | iOS: the `ui` header ends in `inner display`, `cover display` (older builds: `display LCD-1` for inner), or `display Resizable 560x874` | The app is on the named Duo screen or an Xcode 27 Resize Mode display. An active inner screen does not prove a fully open hinge. `--json` keeps raw names; `data.display` is absent on the main/cover screen. Touch, `ui`, `ui --point`, `screenshot` and `record-video` / `stream-video` (`h264`, `bgra`) route automatically | Work as usual — selectors and `@N` land on that display; the vertical bar of an iOS 27.1 SDK app (back button, tabs) is listed last as `[Trailing …]` / `[Leading …]`. Explicit `-x/-y` take the numbers `ui` prints there; `--coordinate-space native` means that display's native points. See [iPhone Duo](references/pitfalls.md#ios-iphone-duo-multi-display-simulator) and [Resize Mode](references/pitfalls.md#ios-resize-mode-resizable-app-session) |

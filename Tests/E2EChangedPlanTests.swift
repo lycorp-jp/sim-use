@@ -34,6 +34,16 @@ struct E2EChangedPlanTests {
             android: "AndroidDescribeUITests AndroidSwipeScrollTests AndroidTapTests AndroidTypeTests"
         ),
         (
+            files: "Sources/SimUseCore/WaitEngine.swift",
+            ios: "WaitTests",
+            android: "AndroidWaitTests"
+        ),
+        (
+            files: "Sources/SimUse/Commands/Wait.swift",
+            ios: "BatchTests WaitTests",
+            android: "AndroidWaitTests"
+        ),
+        (
             files: "Sources/iOSSimBackend/HID/HIDInteractor.swift",
             ios: "full run",
             android: "nothing to run"

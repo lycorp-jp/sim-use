@@ -25,8 +25,9 @@ sys.path.insert(0, str(HERE))
 
 from baseline.android import AndroidEmulator  # noqa: E402
 from baseline.compare import compare, differences  # noqa: E402
-from baseline.contract import SCHEMA, Adapter, TruthElement  # noqa: E402
+from baseline.contract import SCHEMA, Adapter, ReadElement, Truth, TruthElement  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
+from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import SAME_ELEMENT, applicable, element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
 from baseline.web import WebPage  # noqa: E402
@@ -53,6 +54,19 @@ def timed(call, samples: list[float]):
     result = call()
     samples.append((time.perf_counter() - start) * 1000)
     return result
+
+
+def snapshot(reading: list[ReadElement]) -> list[dict]:
+    return [{"id": e.id, "name": e.name, "frame": vars(e.frame), "role": e.role} for e in reading]
+
+
+def transition_problem(old: TruthElement, after: Truth, reading: list[ReadElement]) -> str | None:
+    if old.name and any(e.name == old.name and old.overlap(e.frame) >= SAME_ELEMENT for e in reading):
+        return "stale-read"
+    if not after.elements or any(not m.read or m.read.name != m.truth.name or
+                                 m.truth.overlap(m.read.frame) < SAME_ELEMENT for m in match(after, reading)[0]):
+        return "missing-after-tap"
+    return None
 
 
 def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]],
@@ -82,18 +96,28 @@ def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]]
                "message": result.message if not hit or transition is not None else ""}
     if read_error is not None:
         outcome.update(read_problem="read-failed", read_error=read_error)
-    elif first is not None:
-        outcome["first_read"] = [{"id": e.id, "name": e.name, "frame": vars(e.frame), "role": e.role} for e in first]
-        if hit:
-            after = device.wait_for_change(before)
-            if not after:
-                outcome["read_problem"] = "no-transition"
-            elif transition.name and any(e.name == transition.name and transition.overlap(e.frame) >= SAME_ELEMENT
-                                         for e in first):
-                outcome["read_problem"] = "stale-read"
-            elif not after.elements or any(not m.read or m.read.name != m.truth.name or
-                                           m.truth.overlap(m.read.frame) < SAME_ELEMENT for m in match(after, first)[0]):
-                outcome["read_problem"] = "missing-after-tap"
+    if first is None or transition is None:
+        return outcome
+    outcome["first_read"] = snapshot(first)
+    if not hit:
+        return outcome
+    after = device.wait_for_change(before)
+    if not after:
+        outcome["read_problem"] = "no-transition"
+        return outcome
+    if problem := transition_problem(transition, after, first):
+        outcome["read_problem"] = problem
+
+    # Never replace the scored read. Check only whether an empty snapshot was temporary.
+    if not first:
+        try:
+            recovery = timed(tool.read, timing.setdefault("recovery_read", []))
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            outcome["recovery_error"] = str(error)
+        else:
+            outcome["recovery_read"] = snapshot(recovery)
+            if transition_problem(transition, after, recovery) is None:
+                outcome["read_problem"] = "empty-after-tap"
     return outcome
 
 
@@ -120,10 +144,11 @@ def tap_after_change(how: str, scene: dict, device, tool: Adapter, elements: lis
         element["tap"] = tap_found(device, tool, found, element["id"], timing)
 
 
-def tap_found(device, tool: Adapter, found: dict, target: str, timing: dict[str, list[float]]) -> dict:
+def tap_found(device, tool: Adapter, found: dict, target: str, timing: dict[str, list[float]],
+              *, transition: TruthElement | None = None) -> dict:
     if (read := found.get(target)) is None:
         return {"reported": False, "hit": False, "received": [], "ref": "", "message": "not in this reading"}
-    return tap(device, tool, read, target, timing)
+    return tap(device, tool, read, target, timing, transition=transition)
 
 
 def fresh_reading(scene: dict, device, tool: Adapter) -> dict:
@@ -155,7 +180,16 @@ def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
 
 
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
+    android = scene.get("platform") == "android"
+    orientation = scene.get("orientation", "portrait")
+    if not android:
+        device.turn(orientation)
+        if scene.get("software_keyboard"):
+            device.allow_software_keyboard()
     truth = device.open(scene["screen"])
+    if android:
+        # Android scenes keep the rotation that the caller set.
+        orientation = "landscape" if truth.screen[0] > truth.screen[1] else "portrait"
     timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []}
     for _ in range(cold_reads):
         tool.reset()
@@ -178,13 +212,12 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
         tap_after_change(how, scene, device, tool, [element for _, element in pending], timing)
     else:
         for item, element in pending:
-            if item.truth.input is None:
-                transition = item.truth if scene.get("read_after_tap") == item.truth.id else None
-                element["tap"] = tap(device, tool, item.read, item.truth.id, timing, transition=transition)
-            else:
-                # The keyboard of the field before can move the page.
-                found = fresh_reading(scene, device, tool)
-                element["tap"] = tap_found(device, tool, found, item.truth.id, timing)
+            # The keyboard of the field before can move the page.
+            reopen = scene.get("reopen") or item.truth.input is not None
+            found = fresh_reading(scene, device, tool) if reopen else {item.truth.id: item.read}
+            transition = item.truth if scene.get("read_after_tap") == item.truth.id else None
+            element["tap"] = tap_found(device, tool, found, item.truth.id, timing, transition=transition)
+            if item.truth.input is not None:
                 element["tap"]["field_found"] = found.get(item.truth.id) is not None
         for item, element in zip(matches, elements):
             if item.truth.input is not None and item.read is not None:
@@ -194,7 +227,8 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
                 element["input"]["field_found"] = field is not None
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
-    return {"id": scene["id"], "screen": list(truth.screen), "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
+    return {"id": scene["id"], "orientation": orientation, "screen": list(truth.screen),
+            "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
             "timing_ms": {k: [round(v, 1) for v in values] for k, values in timing.items()},
             "summary": summarize(elements, names, timing)}
 
@@ -208,6 +242,8 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
           f"wrong targets {s['wrong_targets']}" + (f"; inputs {s['input_hits']}/{s['inputs']}" if s["inputs"] else ""))
     print(f"  extras {s['extras']}, duplicates {s['duplicates']}, unwanted {s['unwanted']}, "
           f"largest frame error {s['frame_error_max']}, unstable reads {scene['unstable_reads']}")
+    if s["optional"]:
+        print(f"  not scored: found {s['optional_found']}/{s['optional']} optional elements")
     for name, ms in s["ms"].items():
         print(f"  {name:<12} median {ms['median']:>7} ms, p95 {ms['p95']:>7} ms ({ms['samples']})")
     clean = True
@@ -222,8 +258,10 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
         if new:
             clean = False
             print(f"  PROBLEM  {element['id']}: {', '.join(new)}")
-    for extra in scene["extras"]:
+    for extra in scene["extras"][:10]:
         print(f"  extra    {extra}")
+    if len(scene["extras"]) > 10:
+        print(f"  extra    and {len(scene['extras']) - 10} more, see --output")
     return clean
 
 
@@ -236,7 +274,17 @@ def command_run(args: argparse.Namespace) -> int:
     scenes = [s for s in load_scenes() if s["platform"] == args.platform and (not args.scene or s["id"] in args.scene)]
     if not scenes:
         raise SystemExit("no scene matches")
-    device = AndroidEmulator(args.device) if args.platform == "android" else IOSSimulator(args.device)
+    if args.platform == "android":
+        device = AndroidEmulator(args.device)
+    else:
+        device = IOSSimulator(args.device, sim_use=args.bin or "sim-use")
+    about = device.describe()
+    skipped = [s for s in scenes if not runs_on(s, about)]
+    scenes = [s for s in scenes if s not in skipped]
+    for scene in skipped:
+        print(f"skip {scene['id']}: only for {', '.join(scene['devices'])}, this is {about['type']}")
+    if not scenes:
+        raise SystemExit("no scene is for this device")
     options = dict(option.split("=", 1) for option in args.tool_option)
     if args.bin:
         options["bin"] = args.bin
@@ -244,7 +292,7 @@ def command_run(args: argparse.Namespace) -> int:
     result = {
         "schema": SCHEMA, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "tool": {"name": tool.name, "version": tool.version(), "options": options},
-        "device": device.describe(), "host": host(), "load_average": round(os.getloadavg()[0], 1), "scenes": [],
+        "device": about, "host": host(), "load_average": round(os.getloadavg()[0], 1), "scenes": [],
     }
     print(f"{tool.name} {result['tool']['version']} on {result['device']}, load {result['load_average']}")
     if not result["device"]["language"].startswith("en"):
@@ -252,18 +300,20 @@ def command_run(args: argparse.Namespace) -> int:
     clean = True
     try:
         for scene in scenes:
-            source = WebPage(device) if scene.get("web") else device
+            source = WebPage(device, scene["web"]) if "web" in scene else device
             try:
                 outcome = run_scene(scene, source, tool, args.reads, args.cold_reads)
             finally:
                 if source is not device:
                     source.close()
             result["scenes"].append(outcome)
-            clean = report(outcome, scene["known"] if args.tool is None else {}) and clean
+            clean = report(outcome, known_on(scene, about) if args.tool is None else {}) and clean
     finally:
         tool.close()
         if args.output:
             Path(args.output).write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n")
+        if args.platform == "ios":
+            device.turn("portrait")
     return 0 if clean else 1
 
 
@@ -278,10 +328,6 @@ def command_compare(args: argparse.Namespace) -> int:
         print(f"WORSE   {line}")
     print(f"{len(worse)} worse, {len(better)} better")
     return 1 if worse else 0
-
-
-def load_scenes() -> list[dict]:
-    return json.loads((HERE / "scenes.json").read_text())
 
 
 def main() -> int:

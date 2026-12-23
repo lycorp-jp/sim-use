@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Small icons with much space around them. A tool that looks for elements by
+     testing points finds some of them only by luck; see README.md. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseline icons</title>
+<style>
+  body { margin: 0; background: #fff; }
+  /* The runner finds this square in a screenshot, to know where the page is. */
+  #marker { position: absolute; left: 0; top: 0; width: 24px; height: 24px; background: #f0f; }
+  main { position: relative; width: 340px; height: 434px; margin: 32px auto 0; }
+  button { position: absolute; border: 0; padding: 0; background: #0645ad; }
+</style>
+<div id="marker" aria-hidden="true"></div>
+<main></main>
+<script src="scene.js"></script>
+<script>
+  const main = document.querySelector("main");
+  const sizes = [8, 14, 20, 28];
+  // Different places in each cell of 68 x 62, so that no regular grid of points fits all icons.
+  const places = [[7, 3], [31, 17], [13, 33], [38, 26], [22, 8]];
+  for (let row = 0; row < 7; row++) {
+    for (let column = 0; column < 5; column++) {
+      const size = sizes[(row + column) % sizes.length];
+      const [x, y] = places[(row * 2 + column) % places.length];
+      const icon = document.createElement("button");
+      icon.dataset.id = `icon-${row}-${column}-${size}`;
+      icon.dataset.role = "button";
+      icon.setAttribute("aria-label", `Icon ${row}-${column}`);
+      icon.style.cssText = `left: ${column * 68 + x}px; top: ${row * 62 + y}px; width: ${size}px; height: ${size}px`;
+      main.append(icon);
+    }
+  }
+  function publish() {
+    const box = main.getBoundingClientRect();
+    send("truth", { ratio: devicePixelRatio, marker: 24, area: [box.x, box.y, box.width, box.height], elements: collect(document) });
+  }
+  addEventListener("resize", publish);
+  listen(document);
+  publish();
+</script>
+</html>
