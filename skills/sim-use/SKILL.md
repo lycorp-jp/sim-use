@@ -67,7 +67,7 @@ Every byte of command output you read costs context. Defaults that keep the loop
 - When you do use `--json`, add `--no-raw`. `data.raw` is the raw accessibility tree — typically the bulk of the envelope's bytes, and useful only for debugging sim-use itself.
 - One `ui` per action: the Verify read of step N is the Observe read of step N+1. Don't run a second `ui` in between.
 - Verify with the text outline, not a screenshot. Reading a screenshot costs several times more than a typical outline; take one only when the check is genuinely visual (colors, images, layout).
-- On iOS, to wait out a transition, prefer `tap --label 'X' --wait-timeout 3` (polls for the element) over re-running `ui` in a loop. Android `tap` has no `--wait-timeout`; use `sleep` between commands instead.
+- To wait for a late result, use `sim-use wait` when `sim-use wait --help` works (releases after 0.16.2): `wait --label 'X'` until an element appears, `wait --label 'X' --absent` until it goes away, `wait --stable` until two reads list the same elements in the same places (after an action, wait for the expected element first: stable alone can return before the change starts, and it does not see pixels). It reads until the condition holds and sends nothing. It does not renumber your `@N`, but after the screen changed run `ui` again before you use them. On Android, read the screen right after a tap only after `wait`: an immediate `ui` can still show the old screen. With an older sim-use: on iOS `tap --label 'X' --wait-timeout 3`, on Android `sleep` between commands.
 - For a known multi-step sequence on iOS, use `sim-use ios batch` (see `references/batch-reference.md`) — one invocation, one output.
 
 ### Common moves
@@ -80,7 +80,7 @@ Every byte of command output you read costs context. Defaults that keep the loop
 | Paste Unicode | Focus the field, then `sim-use paste 'こんにちは 🎉' --device <UDID>`; iOS works with Simulator.app or Device Hub, in either keyboard mode |
 | Hardware button | `sim-use button home --device <UDID>` |
 | Android back | `sim-use button back --device <UDID>` |
-| Wait for animation | `sleep 0.4` between commands, or `--pre-delay 0.5` |
+| Wait for animation | `sim-use wait --stable --device <UDID>` (releases after 0.16.2); otherwise `sleep 0.4` between commands, or `--pre-delay 0.5` |
 | Toggle/switch | `sim-use tap @N --duration 0.05 --device <UDID>` (UISwitch needs a brief hold) |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500 --device <UDID>` |
 | Pinch zoom in | `sim-use gesture pinch-out --device <UDID>` (two-finger spread) |
