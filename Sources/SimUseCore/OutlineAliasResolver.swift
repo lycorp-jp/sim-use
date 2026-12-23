@@ -4,10 +4,8 @@ import Foundation
 /// Resolves `@N` / `#N` / `#N@M` selectors against the alias cache
 /// written by the most recent `describe-ui` run for a given UDID.
 ///
-/// The resolver is deliberately stateless and does no drift detection:
-/// it looks up the cached center point and hands it back. Callers
-/// translate that into a tap / swipe / type coordinate. See
-/// `DESCRIBE_UI_OUTLINE.md` §5 for the normative behavior.
+/// This lookup identifies the intended entry in the last snapshot.
+/// Tap and long-press verify it against the live UI before dispatch.
 public enum OutlineAliasResolver {
     public enum Kind { case at, list }
 

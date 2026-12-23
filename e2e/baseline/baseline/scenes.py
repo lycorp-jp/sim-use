@@ -12,11 +12,12 @@ def load_scenes() -> list[dict]:
 
 
 def runs_on(scene: dict, device: dict[str, str]) -> bool:
-    """`devices` has the beginnings of the simulator types that the scene is
-    for, for example `iPad`. A scene without it runs on all of them."""
+    """`devices` has the beginnings of the simulator types that a scene or a
+    known problem is for, for example `iPad`. Without it, it is for all."""
     return any(device["type"].startswith(prefix) for prefix in scene.get("devices", [""]))
 
 
 def known_on(scene: dict, device: dict[str, str]) -> dict[str, dict]:
-    """The known problems of the scene that apply to the runtime of `device`."""
-    return {id: known for id, known in scene["known"].items() if device["runtime"].startswith(known.get("runtime", ""))}
+    """The known problems of the scene that apply to `device`."""
+    return {id: known for id, known in scene["known"].items()
+            if runs_on(known, device) and device["runtime"].startswith(known.get("runtime", ""))}

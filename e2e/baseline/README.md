@@ -28,10 +28,61 @@ Use a simulator in English: `type` presses keys, and an input method for another
 | `untested` | The tap that had to change the scene first did not arrive, so there was nothing to test. |
 | `wrong-target` | A different element received the tap. A touch on the background is a `false-tap` or `tap-failed`. |
 | `tap-failed` | The tool reported an error and no element received the tap. |
+| `stale-read` | The app changed, but the first read still contains the previous control. |
+| `empty-after-tap` | The first read returned no elements, but one later read found the new content in the right place. |
+| `missing-after-tap` | The app changed, but the first read lacks the new content at its expected place. |
+| `read-failed` | The first read after a tap failed or timed out. The report retains the tap result. |
+| `no-transition` | The expected control received the tap, but the app did not publish a new screen. |
 | `wrong-text` | The tool reported that it entered the text, but the field has another value. |
 | `input-failed` | The tool reported an error, and the field does not have the text. |
 
 Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `tap` the duration of the tap command, and `tap_arrival` the time from its start until the app received the touch. `fill` is the time to focus a field and enter the text.
+
+## Android native scenes
+
+Use a dedicated Android emulator with a software keyboard. The runner stops
+and restarts the debug Playground for each scene. The build step installs
+it and enables the keyboard even if the emulator has a hardware keyboard.
+
+```bash
+export ANDROID_SERIAL=emulator-5554
+./scripts/build-bridge.sh
+./scripts/test-runner-android.sh --build-only
+.build/debug/sim-use daemon stop --device "$ANDROID_SERIAL"
+python3 e2e/baseline/run.py run --platform android --device "$ANDROID_SERIAL" \
+  --bin .build/debug/sim-use --output android.json
+```
+
+Use `--scene android-transition` to run only the immediate read. This scene
+replaces one control with different content at the same position. The runner
+calls `read` once as soon as `tap` returns, **before** it checks the event log
+or waits for new answers. In the result, `tap.message` is the tool's response,
+`tap.first_read` is that next snapshot, and `first_read` in `timing_ms` is
+the time the read took. A tap on the wrong target is not a stale read.
+
+The runner reads once more only if the first read is empty and the app
+confirms the change. It saves `tap.recovery_read` separately. If this read fails
+(`tap.recovery_error`) or still lacks the correct content, `missing-after-tap`
+remains a new problem. Both `stale-read` and `empty-after-tap` are intermittent.
+Repeat across fresh launches and count `tap.read_problem` values, not only
+exit codes. One clean run does not establish a fix.
+
+- `android-icons`: 8, 12, 16, 24, 32 and 44 dp image buttons. Each row has
+  a unique label, two equal labels and an unlabeled button. Run this scene
+  again after rotating the emulator to check landscape. Restore the previous
+  rotation setting afterwards.
+- `android-dialog`, `android-sheet`, `android-dropdown`, `android-keyboard`:
+  check the foreground and a control under the window. A covered control is
+  not a tap target. The keyboard scene requires a docked IME.
+- `android-static`, `android-animated`, `android-hidden`: compare the same
+  250 rows without and with an indeterminate progress indicator. The last
+  scene also keeps 650 invisible views attached. Check warm read times under
+  the same load. The app records only targets whose centers are in the area.
+
+Android uses screen pixels. The app writes `files/baseline/truth.json` and
+`events.jsonl` in its private data directory. `adb run-as` reads these files.
+The launch ID must match on every record. Android does not report `tap_arrival`:
+the emulator clock can differ from the host clock.
 
 ## Scenes
 
@@ -45,6 +96,8 @@ An entry in `scenes.json` has `id`, `platform`, `screen`, `known` and these opti
 | --- | --- |
 | `orientation` | The interface orientation, with the names of `sim-use ios rotate`. The runner turns the device before it opens the scene. Default: `portrait`. |
 | `devices` | The beginnings of the simulator types that the scene is for, for example `["iPad"]`. The runner says which scenes it skips. |
+| `reopen` | `true` for a scene that a tap closes, such as a menu. Each element then gets a new scene and a new reading, so a tap that misses does not change the result of the next one. |
+| `software_keyboard` | `true` for a scene that shows the software keyboard. iOS hides it after a tool typed. The runner then sets `AutomaticMinimizationEnabled` in `com.apple.keyboard.preferences` of the simulator to `false`, and does not set it back. |
 
 The runner deletes the files of the last run, starts the app on the screen and waits for the answers. On iOS they are in the app's data container, in `Documents/baseline/<scene>/`.
 
@@ -70,18 +123,20 @@ The runner deletes the files of the last run, starts the app on the screen and w
 - Frames are `[x, y, width, height]` in the coordinates that the user sees, after rotation. `unit` is `pt` on iOS and `px` on Android.
 - `area` is the part of the screen that belongs to the scene. The runner ignores elements outside it, in the answers and in the readings. The app gives those the tag `offscreen`.
 - `frame` is the area that accepts touches. `visible` is the drawn part when that is smaller, and a tool can report either one.
-- `expect` is `listed`, `absent` (hidden from accessibility on purpose) or `optional` (counted, not scored). Use `optional` when the app does not tell accessibility what it shows, so a tool is right with and without the element.
+- `expect` is `listed`, `absent` (hidden from accessibility on purpose, or cut off completely by the view around it) or `optional` (counted, not scored). Use `optional` when the app does not tell accessibility what it shows, so a tool is right with and without the element, or when the middle of an element is cut off.
 - `id` is unique in the scene. The app also sets it as the accessibility identifier when the platform has one.
 
 `events.jsonl` has one line for each touch, `{"id": "plain-8", "time": 1782144000.123}`. `id` is absent when no element received the touch. A line with a `value` is the new text of a field and not a touch. `time` is seconds since 1970 on the clock of the host.
 
 ### Web scenes
 
-An entry with `"web": true` shows `web/page.html`, in Safari (`"screen": "safari"`) or in a web view of the Playground. The runner serves the page and the page sends its answers back, so a native part has nothing to record. The same page must work everywhere.
+An entry with `"web": "<file>"` shows that page from `web/`, in Safari (`"screen": "safari"`) or in a web view of the Playground. The runner serves the page and the page sends its answers back, so a native part has nothing to record. The same page must work everywhere.
 
 The page knows only its own viewport. It draws a square of one color at its top left corner, and the runner finds that square in a screenshot to know where the page is on the screen. Elements take their attributes from `data-id`, `data-role`, `data-expect` and `data-input`.
 
 `data-input` (`input` in the answers) is a text to enter after the taps. Each field gets a new page, because the keyboard of the field before can move the page. The page numbers and sends each new value of the field, and the last one must be equal to the text.
+
+`page.html` has the usual kinds of elements. `icons.html` has 35 small icons with space around them, at places that fit no regular grid. Safari and `WKWebView` do not put their content in the tree that sim-use reads, so sim-use finds it by testing points. WebKit answers with an element near the point, even when the point is on the background. That makes single small elements easy to find and hides how many a search misses, so the page has many.
 
 ### A scene that changes after the reading
 
@@ -92,7 +147,7 @@ The page knows only its own viewport. It draws a square of one color at its top 
 
 In both cases the scene must publish its answers again. A tool that finds the element again is right. A tool that refuses gets `tap-failed`, and one that taps the old place gets `wrong-target`, which is worse because the caller does not know.
 
-A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. Add `"runtime": "iOS-26"` when the problem occurs only on the runtimes that begin with it, and `"sometimes": true` when it does not occur in every run. With `"ref"`, the entry is only for taps with that kind of reference (`TapResult.ref`): `alias` or `id` for sim-use.
+A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. Add `"runtime": "iOS-26"` when the problem occurs only on the runtimes that begin with it, `"devices": ["iPad"]` when it occurs only on those simulator types, and `"sometimes": true` when it does not occur in every run. With `"ref"`, the entry is only for taps with that kind of reference (`TapResult.ref`): `alias` or `id` for sim-use.
 
 `baseline/rotate.py` turns a simulator and waits until the app reports the new orientation. Other tests can use it without a scene.
 

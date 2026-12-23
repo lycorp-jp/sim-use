@@ -192,23 +192,29 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         // are too unless `--coordinate-space native` opts out.
         let calibration: OrientationCalibration?
 
+        func delayIfRequested() async throws {
+            if let preDelay = timing.preDelay, preDelay > 0 {
+                logger.info().log("Pre-delay: \(preDelay)s")
+                try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
+            }
+        }
+        var delayedBeforeVerification = false
         if let alias {
             switch OutlineAliasResolver.parse(alias) {
             case .at, .list:
                 do {
-                    let (resolved, entry, payload) = try OutlineAliasResolver.resolveWithPayload(alias, udid: device.resolved)
-                    resolvedPoint = resolved.point
-                    resolvedDescription = resolved.humanDescription
-                    let snapshotCalibration = await OrientationCalibrator.calibrate(
-                        udid: device.resolved,
-                        snapshotEntry: entry,
-                        payload: payload,
-                        logger: logger
-                    )
-                    calibration = snapshotCalibration
+                    let (_, entry, payload) = try OutlineAliasResolver.resolveWithPayload(alias, udid: device.resolved)
+                    // Do not let a user-supplied delay stale the live check.
+                    try await delayIfRequested()
+                    delayedBeforeVerification = true
+                    let (match, observation) = try await verifiedTarget(entry, cached: payload, logger: logger)
+                    resolvedPoint = (Double(match.x), Double(match.y))
+                    resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(match.x), \(match.y))"
+                    calibration = observation.calibration
                     resolvedAdvisory = CommandAdvisory.merged([
-                        snapshotCalibration.advisory,
-                        Self.staleSnapshotAdvisory(calibration: snapshotCalibration, payload: payload),
+                        observation.advisory,
+                        calibration?.advisory,
+                        calibration.flatMap { staleSnapshotAdvisory(calibration: $0, payload: payload) },
                     ].compactMap { $0 })
                 } catch {
                     if !jsonOutput {
@@ -320,10 +326,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             logger.info().log("Orientation \(calibration.orientation.rawValue): dispatching HID at (\(dispatchPoint.x), \(dispatchPoint.y))")
         }
 
-        if let preDelay = timing.preDelay, preDelay > 0 {
-            logger.info().log("Pre-delay: \(preDelay)s")
-            try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
-        }
+        if !delayedBeforeVerification { try await delayIfRequested() }
 
         if multiTouch.fingers == 2 {
             // Finger geometry is defined in UI space (offsets relative to
@@ -396,6 +399,34 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         return ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
     }
 
+    private static func verifiedTarget(
+        _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload, logger: SimUseLogger
+    ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult) {
+        let verification = AliasVerification(target: entry, cached: cached)
+        func observe(_ point: AccessibilityPoint?) async throws -> (OutlineCache.Payload, AccessibilityFetcher.FetchResult) {
+            let result = try await AccessibilityFetcher.fetchAccessibilityInfo(for: cached.udid, point: point, logger: logger)
+            let (outline, app, pid) = IOSSimDescribeUICommand.render(result, udid: cached.udid)
+            let snapshot = OutlineCache.makePayload(outline: outline, udid: cached.udid, appPackage: app, processID: pid)
+            return (snapshot, result)
+        }
+
+        // A point query can miss entirely after a move. Only the full
+        // observation may authorize following a target to another position.
+        if verification.shouldProbe,
+           let (hit, result) = try? await observe(AccessibilityPoint(x: Double(entry.x), y: Double(entry.y))),
+           verification.matchesPoint(hit) {
+            return (entry, result)
+        }
+        let live: OutlineCache.Payload
+        let result: AccessibilityFetcher.FetchResult
+        do {
+            (live, result) = try await observe(nil)
+        } catch {
+            throw AliasVerification.Failure("live read failed: \(error.localizedDescription)")
+        }
+        return (try verification.resolve(in: live), result)
+    }
+
     public func format(_ result: ExecutionResult) -> CommandOutput {
         .line(result.summaryLine)
     }
@@ -416,7 +447,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         else { return nil }
         return CommandAdvisory(
             kind: .orientationCalibrationFallback,
-            message: "Snapshot was captured at \(payload.screen.width)x\(payload.screen.height) but the current \(calibration.orientation.rawValue) screen is \(Int(size.width))x\(Int(size.height)) — the device rotated or the screen changed since describe-ui; cached @N coordinates may be stale. Re-run describe-ui."
+            message: "Snapshot was captured at \(payload.screen.width)x\(payload.screen.height) but the current \(calibration.orientation.rawValue) screen is \(Int(size.width))x\(Int(size.height)) — the device rotated or the screen changed since describe-ui; target rechecked against the live UI. Re-run describe-ui for current numbering."
         )
     }
 }
