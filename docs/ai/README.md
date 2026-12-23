@@ -51,6 +51,7 @@ docs/ai/NNN-<slug>/
 | 012 | [android-bridge-discovery](012-android-bridge-discovery/000-plan.md) | 2026-11-12 | Loopback port fallback, additive shell discovery, cold/failure recovery, safe action retries, and session generations (#185, #189). [Verification](012-android-bridge-discovery/001-action.md), [reproduction](012-android-bridge-discovery/reproduction.md), [review hardening](012-android-bridge-discovery/002-review-hardening.md), [shared session transitions](012-android-bridge-discovery/003-shared-session-lock.md), [IPv6 serials](012-android-bridge-discovery/004-ipv6-session-paths.md), [registration after an install](012-android-bridge-discovery/005-registration-after-install.md) |
 | 013 | [type-stdin](013-type-stdin/000-plan.md) | 2026-11-18 | Exact UTF-8 stdin and private type diagnostics. |
 | 015 | [android-type-focus-wait](015-android-type-focus-wait/000-investigation.md) | 2026-12-22 | Android `type` right after a tap: the bridge reports no focus and a refused write apart, and the CLI waits for the field. |
+| 016 | [ui-baseline](016-ui-baseline/000-plan.md) | 2026-12-23 | Scored scenes for reading and tapping the screen, with answers from the app itself, and a comparison of two builds or tools. |
 
 ## History
 
