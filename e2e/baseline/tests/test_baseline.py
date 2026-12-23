@@ -22,13 +22,13 @@ from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, Tru
 from baseline.device import IOSSimulator  # noqa: E402
 from baseline.rotate import RotationError, rotate  # noqa: E402
 from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
-from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.score import applicable, element_result, match, problems, summarize, triage, untested_codes  # noqa: E402
 from baseline.web import place  # noqa: E402
 import run  # noqa: E402
 from run import run_scene  # noqa: E402
 
 #: No touch of these tests arrives late.
-run.TAP_ARRIVAL, run.VALUE_SETTLES = 0.02, 0
+run.TAP_ARRIVAL, run.INPUT_ARRIVAL, run.VALUE_SETTLES = 0.02, 0.02, 0
 
 AREA = Frame(0, 0, 400, 800)
 
@@ -186,6 +186,16 @@ class CompareTests(unittest.TestCase):
         self.new["scenes"][0]["elements"][0]["found"] = False
         self.assertEqual(compare(self.old, self.new), (["s/a: missing"], []))
         self.assertEqual(compare(self.new, self.old), ([], ["s/a: no longer missing"]))
+
+    def test_a_skipped_input_is_neither_better_nor_worse(self):
+        element = self.new["scenes"][0]["elements"][0]
+        self.old["scenes"][0]["elements"][0]["input"] = {"reported": False, "value": "", "expected": "a"}
+        self.assertEqual(compare(self.old, self.new), ([], ["s/a: no longer input-failed"]))
+        element["input_skipped"] = True
+        self.assertEqual(compare(self.old, self.new), ([], []))
+        self.assertEqual(compare(self.new, self.old), ([], []))
+        element["found"] = False
+        self.assertEqual(compare(self.old, self.new), (["s/a: missing"], []))
 
     def test_time(self):
         self.new["scenes"][0]["summary"]["ms"]["read_warm"]["median"] = 115
@@ -517,7 +527,7 @@ class InputTests(unittest.TestCase):
                     for seq, (delay, value) in enumerate(changes) if time.monotonic() - filled >= delay]
                 return []
             device.events_of_fill = events
-            with unittest.mock.patch.multiple(run, TAP_ARRIVAL=0.2, VALUE_SETTLES=0.25):
+            with unittest.mock.patch.multiple(run, INPUT_ARRIVAL=0.2, VALUE_SETTLES=0.25):
                 self.assertEqual(self.score(device), {"a": code, "b": code})
 
     def test_an_ascii_text_is_skipped_when_the_input_method_can_change_it(self):
@@ -526,7 +536,21 @@ class InputTests(unittest.TestCase):
         tool.tap.return_value = tool.fill.return_value = TapResult(ok=True)
         result = run_scene({"id": "s", "screen": "s"}, FormDevice(texts="éb"), tool, reads=1, cold_reads=1, typing=False)
         self.assertEqual([call.args[1] for call in tool.fill.call_args_list], ["é"])
-        self.assertIsNone(result["elements"][1]["input"])
+        filled, skipped = result["elements"]
+        self.assertEqual((filled["input_skipped"], skipped["input_skipped"]), (False, True))
+        self.assertIsNone(skipped["input"])
+        self.assertEqual(problems(skipped), ["false-tap"])
+
+    def test_only_ios_presses_keys(self):
+        self.assertTrue(run.types_exactly("ios", "en-US"))
+        self.assertFalse(run.types_exactly("ios", "ja-JP"))
+        self.assertTrue(run.types_exactly("android", "ja-JP"))
+
+    def test_a_skipped_input_is_not_fixed(self):
+        known = {"problems": ["input-failed", "missing"], "why": "x"}
+        skipped = untested_codes({"input_skipped": True})
+        self.assertEqual(triage([], known, skipped), ([], [], ["missing"]))
+        self.assertEqual(triage([], known, untested_codes({})), ([], [], ["input-failed", "missing"]))
 
     def test_a_result_from_before_the_inputs_can_be_compared(self):
         element = element_result(match(truth(icon()), [ReadElement("A", Frame(10, 10, 12, 12))])[0][0])

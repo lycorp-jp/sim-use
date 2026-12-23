@@ -14,7 +14,7 @@ python3 e2e/baseline/run.py run --device <UDID> --bin .build/debug/sim-use --out
 python3 e2e/baseline/run.py compare /tmp/old.json /tmp/new.json
 ```
 
-Use a simulator in English: `type` presses keys, and an input method for another language changes them. In another language the runner does not fill fields with an ASCII text. For the Safari scene, open Safari once by hand and close its tips.
+Use a simulator in English: `type` presses keys, and an input method for another language changes them. On an iOS simulator in another language the runner does not fill fields with an ASCII text, and `compare` ignores their input. For the Safari scene, open Safari once by hand and close its tips.
 
 `run` exits with 1 when an element has a problem that `scenes.json` does not list as known. `compare` exits with 1 when something is worse. Times are comparable only between runs with no other load. `compare` does not compare them when the machine, the device or the size of the screen is different.
 
