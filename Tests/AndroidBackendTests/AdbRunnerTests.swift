@@ -57,7 +57,14 @@ final class AdbRunnerTests: XCTestCase {
         }
         try adb.run(args: ["first"])
         let before = try openFiles()
-        for _ in 0..<50 { try adb.run(args: ["next"]) }
+        for _ in 0..<50 {
+            #if canImport(ObjectiveC)
+            // The pipes close with the pool on Apple platforms.
+            _ = try autoreleasepool { try adb.run(args: ["next"]) }
+            #else
+            try adb.run(args: ["next"])
+            #endif
+        }
         XCTAssertLessThan(try openFiles() - before, 50)
     }
 
