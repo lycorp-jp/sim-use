@@ -342,6 +342,26 @@ enum PasteEditMenu {
         return nil
     }
 
+    @MainActor
+    static func resolveWebField(
+        in roots: [AccessibilityElement],
+        fetch: (AccessibilityPoint?) async throws -> [AccessibilityElement]
+    ) async throws -> (frame: CGRect, isEmpty: Bool)? {
+        // A point hit must not override a field that failed verification.
+        if let frame = try resolvedWebFrame(in: roots) {
+            return (frame, emptyEditingTargetConfirmed(in: roots))
+        }
+
+        // A callout can hide the field from the tree but not from a point query.
+        for point in pointsBesideCallout(in: try await fetch(nil)) {
+            try Task.checkCancellation()
+            guard let hit = try? await fetch(AccessibilityPoint(x: point.x, y: point.y)),
+                  let frame = focusedWebField(in: hit) else { continue }
+            return (frame, emptyEditingTargetConfirmed(in: hit))
+        }
+        return nil
+    }
+
     /// Where to touch the focused web field. When a press on an explicit
     /// target leaves the focus in a field somewhere else, that field can be
     /// the wrong one, so it must not get another touch.

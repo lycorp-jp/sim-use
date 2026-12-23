@@ -25,6 +25,12 @@ the same editing field in the same process. Do not infer an offset for any
 other element or change the keyboard mode. The usual checks for a safe
 insertion point and the origin of the menu still apply.
 
+Only probe beside an open callout if the full tree has no editing web field.
+A single hit beside the menu cannot override a rejected frame or choose
+between multiple editing fields. A callout in a `WKWebView` can still hide
+the field from the tree entirely. In that case the hit supplies both the
+frame and the evidence for an empty value.
+
 ## Probe evidence
 
 On iOS 27.2, the first matching sample in all five runs came from a probe at
