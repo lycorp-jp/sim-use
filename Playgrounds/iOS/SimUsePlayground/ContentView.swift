@@ -92,6 +92,9 @@ struct ContentView: View {
             BaselineSceneView { SmallIconsSceneController() }
                 .ignoresSafeArea()
                 .navigationBarTitleDisplayMode(.inline)
+        case "baseline-web":
+            BaselineWebView()
+                .navigationBarTitleDisplayMode(.inline)
         case "baseline-reorder":
             BaselineSceneView { ReorderSceneController() }
                 .ignoresSafeArea()

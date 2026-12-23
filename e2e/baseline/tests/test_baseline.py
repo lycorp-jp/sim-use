@@ -7,7 +7,9 @@ import copy
 import json
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,11 +18,12 @@ sys.path.insert(0, str(ROOT))
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
 from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.web import place  # noqa: E402
 import run  # noqa: E402
 from run import run_scene  # noqa: E402
 
 #: No touch of these tests arrives late.
-run.TAP_ARRIVAL = 0.02
+run.TAP_ARRIVAL, run.VALUE_SETTLES = 0.02, 0
 
 AREA = Frame(0, 0, 400, 800)
 
@@ -111,6 +114,12 @@ class ProblemTests(unittest.TestCase):
             self.assertEqual(problems(element), [code])
         element["tap"] = {"reported": True, "hit": False, "received": [None, "b"]}
         self.assertEqual(problems(element), ["wrong-target"])
+
+    def test_input(self):
+        element = self.result()
+        for reported, value, code in ((True, "é", []), (True, "e", ["wrong-text"]), (False, "", ["input-failed"])):
+            element["input"] = {"reported": reported, "value": value, "expected": "é"}
+            self.assertEqual(problems(element), code)
 
     def test_a_known_problem_covers_only_its_codes(self):
         known = {"problems": ["missing"], "why": "#1"}
@@ -235,6 +244,86 @@ class ReorderTests(unittest.TestCase):
         self.assertIsNone(applicable(entry, {"tap": {"ref": "id"}}))
         self.assertIsNone(applicable(entry, {"tap": None}))
         self.assertIsNone(applicable(None, {"tap": None}))
+
+
+class WebTests(unittest.TestCase):
+    def test_the_marker_places_the_page_on_the_screen(self):
+        element = {"id": "a", "name": "A", "role": "button", "expect": "listed", "tappable": True, "tags": [],
+                   "input": None, "frame": [10, 20, 30, 40]}
+        page = {"marker": 24, "ratio": 3, "area": [0, 0, 300, 400], "elements": [element]}
+        in_points = place(page, (0, 186, 72), (1206, 2622), "pt")
+        self.assertEqual((in_points.screen, in_points.elements[0].frame), ((402, 874), Frame(10, 82, 30, 40)))
+        in_pixels = place(page, (0, 186, 72), (1206, 2622), "px")
+        self.assertEqual((in_pixels.screen, in_pixels.elements[0].frame), ((1206, 2622), Frame(30, 246, 90, 120)))
+        with self.assertRaisesRegex(RuntimeError, "zoom"):
+            place({**page, "ratio": 2}, (0, 186, 72), (1206, 2622), "pt")
+
+
+class FormDevice:
+    """Two fields without identifiers. The keyboard moves the page."""
+
+    def __init__(self, events=None):
+        self.events_of_fill = events or (lambda id, text: [{"id": id, "value": text, "seq": 1, "time": 0}])
+
+    def open(self, _: str) -> Truth:
+        self.shift, self.log = 0, []
+        return truth(*(icon(id, 10 + 60 * n, tappable=True, input="é") for n, id in enumerate("ab")))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+
+class InputTests(unittest.TestCase):
+    def score(self, device: FormDevice) -> dict[str, list[str]]:
+        class Tool(Adapter):
+            def read(self):
+                return [ReadElement(id.upper(), Frame(10 + 60 * n, 10 + device.shift, 12, 12)) for n, id in enumerate("ab")]
+
+            def tap(self, element):
+                hit = element.frame.y == 10 + device.shift
+                device.log.append({"id": element.name.lower(), "time": 0} if hit else {"time": 0})
+                device.shift = 60
+                return TapResult(ok=True)
+
+            def fill(self, element, text):
+                result = self.tap(element)
+                device.log += device.events_of_fill(element.name.lower(), text)
+                return result
+
+        result = run_scene({"id": "s", "screen": "s"}, device, Tool("", {}), reads=1, cold_reads=1)
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_the_keyboard_moves_the_page(self):
+        self.assertEqual(self.score(FormDevice()), {"a": [], "b": []})
+
+    def test_the_last_value_counts_not_the_last_event(self):
+        def events(*values):
+            return FormDevice(lambda id, _: [{"id": id, "value": v, "seq": seq, "time": 0} for seq, v in values])
+        self.assertEqual(self.score(events((2, "é"), (1, "e"))), {"a": [], "b": []})
+        self.assertEqual(self.score(events((2, "éx"), (1, "é"))), {"a": ["wrong-text"], "b": ["wrong-text"]})
+        self.assertEqual(self.score(events()), {"a": ["wrong-text"], "b": ["wrong-text"]})
+
+    def test_the_expected_value_has_to_stay(self):
+        # (seconds after the fill, value); the arrival budget is 0.2 s.
+        for changes, code in (([(0, "é"), (0.1, "éx")], ["wrong-text"]),
+                              ([(0.15, "é"), (0.3, "éx")], ["wrong-text"]),
+                              ([(0.15, "é")], [])):
+            device = FormDevice(lambda *_: [])
+
+            def events(id, _):
+                filled = time.monotonic()
+                device.events = lambda: device.log + [
+                    {"id": id, "value": value, "seq": seq, "time": 0}
+                    for seq, (delay, value) in enumerate(changes) if time.monotonic() - filled >= delay]
+                return []
+            device.events_of_fill = events
+            with unittest.mock.patch.multiple(run, TAP_ARRIVAL=0.2, VALUE_SETTLES=0.25):
+                self.assertEqual(self.score(device), {"a": code, "b": code})
+
+    def test_a_result_from_before_the_inputs_can_be_compared(self):
+        element = element_result(match(truth(icon()), [ReadElement("A", Frame(10, 10, 12, 12))])[0][0])
+        del element["input"]
+        self.assertEqual(problems(element), [])
 
 
 class FileTests(unittest.TestCase):

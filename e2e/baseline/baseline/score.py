@@ -81,6 +81,7 @@ def element_result(item: Match) -> dict:
         "frame_error": round(item.truth.error(read.frame), 2) if read else None,
         "duplicates": len(item.duplicates),
         "tap": None,
+        "input": None,
     }
 
 
@@ -106,6 +107,8 @@ def problems(element: dict) -> list[str]:
         else:
             # The tool must not report an action that did not happen.
             found.append("false-tap" if tap["reported"] else "tap-failed")
+    if (entry := element.get("input")) and entry["value"] != entry["expected"]:
+        found.append("wrong-text" if entry["reported"] else "input-failed")
     return found
 
 
@@ -142,6 +145,8 @@ def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[fl
         "tap_hits": sum(bool(e["tap"] and e["tap"]["hit"]) for e in tapped),
         "false_taps": sum("false-tap" in problems(e) for e in tapped),
         "wrong_targets": sum("wrong-target" in problems(e) for e in tapped),
+        "inputs": sum(e["input"] is not None for e in listed),
+        "input_hits": sum(bool(e["input"]) and e["input"]["value"] == e["input"]["expected"] for e in listed),
         "ms": {name: spread(values) for name, values in timing.items() if values},
     }
 

@@ -42,5 +42,24 @@
       "archive": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
       "delete": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"}
     }
+  },
+  {
+    "id": "ios-web-view",
+    "platform": "ios",
+    "screen": "baseline-web",
+    "web": true,
+    "known": {
+      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
+    }
+  },
+  {
+    "id": "ios-safari",
+    "platform": "ios",
+    "screen": "safari",
+    "web": true,
+    "known": {
+      "note": {"problems": ["missing"], "why": "limit: the search of a container is too sparse for 10 px text"},
+      "unicode-input": {"problems": ["input-failed"], "why": "paste cannot open the edit menu of a field in a web page"}
+    }
   }
 ]
