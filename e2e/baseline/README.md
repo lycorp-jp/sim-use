@@ -118,3 +118,68 @@ python3 e2e/baseline/run.py run --device <UDID> --tool other_tool.py --tool-opti
 - `ok` is what the tool said. The runner gets the real result from the app.
 - The runner times `read` and `tap`. Keep a server or a session open in the object if the tool is used that way, and close it in `close`. `reset` must drop such state, or `read_cold` has no meaning.
 - `baseline/sim_use.py` is a complete example. Its option `refs=id` taps `#<id>` instead of `@N`.
+
+## Check the picture in screenshots and recordings
+
+`capture.py` is a separate, manual test. It needs macOS, Xcode, and a dedicated
+portrait-native phone simulator or emulator with the debug Playground installed.
+Use a single display. For Android, start the emulator with `-no-window`, install
+the APK from `scripts/build-playground-android.sh`, and put `adb` on `PATH`.
+Do not use a physical device. The test restarts the Playground three times.
+
+```bash
+python3 e2e/baseline/capture.py run --device "$SIMULATOR_UDID" --bin .build/debug/sim-use --output new.json
+python3 e2e/baseline/capture.py run --platform android --device "$ANDROID_SERIAL" --output android.json
+python3 e2e/baseline/capture.py compare old.json new.json
+```
+
+The default is `portrait`. To test landscape, first run the portrait test,
+leave the Playground open, then set the orientation and pass the expected
+value. The app reports its actual orientation and screen size. A mismatch
+times out. For a regular iPhone the capture remains in panel coordinates;
+Android captures the rotated screen. Restore the orientation after the test.
+
+```bash
+sim-use ios rotate landscape-left --device "$SIMULATOR_UDID"
+python3 e2e/baseline/capture.py run --device "$SIMULATOR_UDID" --orientation landscape-left --output left.json
+sim-use app-state --reset --device "$SIMULATOR_UDID"  # the test deliberately restarts the Playground
+sim-use ios rotate portrait --device "$SIMULATOR_UDID"
+
+adb -s "$ANDROID_SERIAL" shell wm user-rotation lock 1
+python3 e2e/baseline/capture.py run --platform android --device "$ANDROID_SERIAL" --orientation landscape-left --output android-left.json
+adb -s "$ANDROID_SERIAL" shell wm user-rotation free  # if the emulator was unlocked
+```
+
+Pass a new output name each time. `new.media/` holds the three PNGs, the MP4,
+the recorder log, the draw log and the decoded frame IDs with presentation
+seconds. The Swift reader uses ImageIO and AVFoundation to read real samples;
+it does not resample at a nominal frame rate. No third-party decoder is needed.
+
+The Playground draws a 10 by 10 grid over the middle 70% of each screen axis.
+Four corners are red, green, blue and yellow in reading order. The inner 8 by 8
+cells carry a 16-bit launch ID and a 16-bit draw number, most significant bit
+first. The lower half repeats them in inverse video. Sample cell centers, not
+edges: H.264 changes colors. The expected rotation comes from the requested
+orientation and the platform, never from a best fit to the colors.
+
+- **Screenshots:** `screenshot` measures command time. `age_at_return` is the
+  time from the app's draw to command return, not time since display scanout.
+  The iOS simulator shares the host clock. On Android the smallest of three
+  `adb` clock probes gives an offset and an error bound (half a round trip
+  plus 1 ms). Omit the age when the bound exceeds 25 ms or the clock is invalid.
+  On Android, show the age for diagnosis only. The clock error can hide a
+  difference between two runs. Compare only the command time there.
+- **Video:** the grid changes about ten times a second. `missed` lists draw
+  numbers from the app log absent between the first and last observed IDs.
+  This measures missed *updates*, not encoder packet loss. A draw callback is
+  not proof that the compositor displayed it. Repeats are normal at higher
+  capture rates. `max_gap_ms` measures intervals between changes and excludes
+  the final hold. MP4 time starts at host arrival; it gives no absolute latency.
+- **Exit status:** a wrong corner, corrupt code, stale picture, unknown or
+  reversed ID, non-increasing PTS or frozen capture fails the run. To exclude
+  near-empty samples, the timeline must span 50–150% of the five-second command
+  window. Changes must span at least half the timeline on both the video clock
+  and the app monotonic clock. These are validity
+  checks, not performance goals. Compare lists new and resolved issues and uses
+  the UI baseline's median and p95 rule only for matching conditions. Inspect
+  missed updates and gaps across repeated idle runs before drawing conclusions.

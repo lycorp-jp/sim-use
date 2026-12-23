@@ -88,6 +88,10 @@ struct ContentView: View {
             BatchLoginFlowView()
 
         // Baseline scenes (e2e/baseline)
+        case "baseline-capture":
+            BaselineSceneView { CaptureSceneController(scene: "capture") }
+                .ignoresSafeArea()
+                .toolbar(.hidden, for: .navigationBar)
         case "baseline-small-icons":
             BaselineSceneView { SmallIconsSceneController() }
                 .ignoresSafeArea()
