@@ -26,11 +26,14 @@ sys.path.insert(0, str(HERE))
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import SCHEMA, Adapter  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
-from baseline.score import element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
+from baseline.web import WebPage  # noqa: E402
 
 #: How long a touch can take to arrive after the tool returned.
 TAP_ARRIVAL = 1.5
+#: How long the correct text must stay in a field.
+VALUE_SETTLES = 0.5
 
 
 def load_adapter(path: str | None) -> type[Adapter]:
@@ -52,37 +55,113 @@ def timed(call, samples: list[float]):
 
 
 def tap(device, tool: Adapter, read, target: str, samples: list[float], arrivals: list[float]) -> dict:
-    seen = len(device.events())
+    def touches() -> list[dict]:
+        return [event for event in device.events() if "value" not in event]
+
+    seen = len(touches())
     started = time.time()
     result = timed(lambda: tool.tap(read), samples)
     deadline = time.monotonic() + TAP_ARRIVAL
-    while not (events := device.events()[seen:]) and time.monotonic() < deadline:
+    while not (events := touches()[seen:]) and time.monotonic() < deadline:
         time.sleep(0.02)
     received = [event.get("id") for event in events]
     hit = received == [target]
     if hit:
         arrivals.append((events[0]["time"] - started) * 1000)
-    return {"reported": result.ok, "hit": hit, "received": received, "message": "" if hit else result.message}
+    return {"reported": result.ok, "hit": hit, "received": received, "ref": result.ref, "message": "" if hit else result.message}
+
+
+def tap_after_change(how: str, scene: dict, device, tool: Adapter, elements: list[dict], timing: dict[str, list[float]]) -> None:
+    """Taps each element with a reference from before the scene changed. The
+    change is a tap of the tool ("tap:<id>") or comes without one ("trigger").
+    Each element gets a new scene and a new reading, because the tool can drop
+    its references at its own first tap."""
+    control = how.removeprefix("tap:") if how.startswith("tap:") else None
+    for element in sorted(elements, key=lambda e: e["id"] != control):
+        found = fresh_reading(scene, device, tool)
+        before = device.answers()
+        if control is None:
+            device.trigger()
+        else:
+            first = tap_found(device, tool, found, control, timing)
+            if element["id"] == control:
+                element["tap"] = first
+                continue
+            if not first["hit"]:
+                element["untested"] = first  # Shows if that tap was refused or went elsewhere.
+                continue
+        device.wait_for_change(before)
+        element["tap"] = tap_found(device, tool, found, element["id"], timing)
+
+
+def tap_found(device, tool: Adapter, found: dict, target: str, timing: dict[str, list[float]]) -> dict:
+    if (read := found.get(target)) is None:
+        return {"reported": False, "hit": False, "received": [], "ref": "", "message": "not in this reading"}
+    return tap(device, tool, read, target, timing["tap"], timing["tap_arrival"])
+
+
+def fresh_reading(scene: dict, device, tool: Adapter) -> dict:
+    """Opens the scene again. Returns what the tool reads now for each element."""
+    return {m.truth.id: m.read for m in match(device.open(scene["screen"]), tool.read())[0]}
+
+
+def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
+    """Enters the text of `element` in a field of a new scene, and compares it
+    with the value that the field has when it stops changing."""
+    if read is None:
+        return {"reported": False, "expected": element.input, "value": "", "message": "not in this reading"}
+
+    def value() -> str:
+        # Two events can arrive in the wrong order, so the app numbers them.
+        values = [(e.get("seq", n), e["value"]) for n, e in enumerate(device.events())
+                  if e.get("id") == element.id and "value" in e]
+        return max(values)[1] if values else ""
+
+    result = timed(lambda: tool.fill(read, element.input), samples)
+    since = time.monotonic()
+    arrival, last = since + TAP_ARRIVAL, value()
+    # The expected text has to stay, also when it arrives at the last moment.
+    while time.monotonic() < (since + VALUE_SETTLES if last == element.input else arrival):
+        time.sleep(0.02)
+        if (current := value()) != last:
+            last, since = current, time.monotonic()
+    return {"reported": result.ok, "expected": element.input, "value": last, "message": result.message}
 
 
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
     truth = device.open(scene["screen"])
-    timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": []}
+    timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []}
     for _ in range(cold_reads):
         tool.reset()
         timed(tool.read, timing["read_cold"])
     reading = tool.read()
-    first = {(e.id, e.name, e.frame) for e in reading}
+    # The clock in the status bar changes too; only the scene counts.
+    def content(elements) -> set:
+        return {(e.id, e.name, e.frame) for e in elements if truth.area.contains(e.frame.center)}
+    first = content(reading)
     unstable = 0
     for _ in range(reads):
         reading = timed(tool.read, timing["read_warm"])
-        unstable += {(e.id, e.name, e.frame) for e in reading} != first
+        unstable += content(reading) != first
 
     matches, extras = match(truth, reading)
     elements = [element_result(item) for item in matches]
-    for item, element in zip(matches, elements):
-        if item.truth.tappable and item.read is not None and item.truth.expect == "listed":
-            element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
+    pending = [(item, element) for item, element in zip(matches, elements)
+               if item.truth.tappable and item.read is not None and item.truth.expect == "listed"]
+    if how := scene.get("before_taps"):
+        tap_after_change(how, scene, device, tool, [element for _, element in pending], timing)
+    else:
+        for item, element in pending:
+            if item.truth.input is None:
+                element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
+            else:
+                # The keyboard of the field before can move the page.
+                found = fresh_reading(scene, device, tool)
+                element["tap"] = tap_found(device, tool, found, item.truth.id, timing)
+        for item, element in zip(matches, elements):
+            if item.truth.input is not None and item.read is not None:
+                found = fresh_reading(scene, device, tool)
+                element["input"] = fill(device, tool, found.get(item.truth.id), item.truth, timing["fill"])
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
     return {"id": scene["id"], "screen": list(truth.screen), "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
@@ -96,15 +175,16 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
     print(f"\n{scene['id']}")
     print(f"  found {s['found']}/{s['expected']}, placed {s['placed']}, named {s['named']}; "
           f"taps {s['tap_hits']}/{s['tappable']}, false taps {s['false_taps']}, "
-          f"wrong targets {s['wrong_targets']}")
+          f"wrong targets {s['wrong_targets']}" + (f"; inputs {s['input_hits']}/{s['inputs']}" if s["inputs"] else ""))
     print(f"  extras {s['extras']}, duplicates {s['duplicates']}, unwanted {s['unwanted']}, "
           f"largest frame error {s['frame_error_max']}, unstable reads {scene['unstable_reads']}")
     for name, ms in s["ms"].items():
         print(f"  {name:<12} median {ms['median']:>7} ms, p95 {ms['p95']:>7} ms ({ms['samples']})")
     clean = True
     for element in scene["elements"]:
-        new, expected, fixed = triage(problems(element), known.get(element["id"]))
-        why = known.get(element["id"], {}).get("why")
+        entry = applicable(known.get(element["id"]), element)
+        new, expected, fixed = triage(problems(element), entry)
+        why = (entry or {}).get("why")
         if expected:
             print(f"  known    {element['id']}: {', '.join(expected)} ({why})")
         if fixed:
@@ -137,10 +217,17 @@ def command_run(args: argparse.Namespace) -> int:
         "device": device.describe(), "host": host(), "load_average": round(os.getloadavg()[0], 1), "scenes": [],
     }
     print(f"{tool.name} {result['tool']['version']} on {result['device']}, load {result['load_average']}")
+    if not result["device"]["language"].startswith("en"):
+        print("note: the device is not in English; its input method can change the text that a tool types")
     clean = True
     try:
         for scene in scenes:
-            outcome = run_scene(scene, device, tool, args.reads, args.cold_reads)
+            source = WebPage(device) if scene.get("web") else device
+            try:
+                outcome = run_scene(scene, source, tool, args.reads, args.cold_reads)
+            finally:
+                if source is not device:
+                    source.close()
             result["scenes"].append(outcome)
             clean = report(outcome, scene["known"] if args.tool is None else {}) and clean
     finally:

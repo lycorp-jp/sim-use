@@ -81,6 +81,7 @@ def element_result(item: Match) -> dict:
         "frame_error": round(item.truth.error(read.frame), 2) if read else None,
         "duplicates": len(item.duplicates),
         "tap": None,
+        "input": None,
     }
 
 
@@ -97,6 +98,8 @@ def problems(element: dict) -> list[str]:
         found.append("misplaced")
     if not element["named"]:
         found.append("misnamed")
+    if element.get("untested"):
+        found.append("untested")
     if (tap := element["tap"]) and not tap["hit"]:
         # A touch on the background has no id, so no element received it.
         if any(tap["received"]):
@@ -104,7 +107,17 @@ def problems(element: dict) -> list[str]:
         else:
             # The tool must not report an action that did not happen.
             found.append("false-tap" if tap["reported"] else "tap-failed")
+    if (entry := element.get("input")) and entry["value"] != entry["expected"]:
+        found.append("wrong-text" if entry["reported"] else "input-failed")
     return found
+
+
+def applicable(known: dict | None, element: dict) -> dict | None:
+    """The entry of scenes.json, unless it is about another kind of reference
+    than the one that the tool used for this element."""
+    if known is None or "ref" not in known or known["ref"] == (element["tap"] or {}).get("ref"):
+        return known
+    return None
 
 
 def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], list[str]]:
@@ -132,6 +145,8 @@ def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[fl
         "tap_hits": sum(bool(e["tap"] and e["tap"]["hit"]) for e in tapped),
         "false_taps": sum("false-tap" in problems(e) for e in tapped),
         "wrong_targets": sum("wrong-target" in problems(e) for e in tapped),
+        "inputs": sum(e["input"] is not None for e in listed),
+        "input_hits": sum(bool(e["input"]) and e["input"]["value"] == e["input"]["expected"] for e in listed),
         "ms": {name: spread(values) for name, values in timing.items() if values},
     }
 

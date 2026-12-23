@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 14px/18px -apple-system, Roboto, sans-serif; margin: 6px; background: #fff; }
+  button { font: inherit; border: 0; border-radius: 6px; background: #dbe9ff; color: #0645ad; padding: 4px 8px; margin-top: 4px; }
+</style>
+<div><span id="text" data-role="text"></span></div>
+<button id="button" data-role="button"></button>
+<script src="scene.js"></script>
+<script>
+  const name = location.hash.slice(1);
+  for (const kind of ["text", "button"]) {
+    const element = document.getElementById(kind);
+    element.dataset.id = `${name}-${kind}`;
+    element.textContent = `Frame ${name} ${kind}`;
+  }
+  listen(document);
+  const report = () => parent.postMessage({ name, elements: collect(document) }, "*");
+  addEventListener("resize", report);
+  report();
+</script>
+</html>

@@ -96,6 +96,13 @@ struct ContentView: View {
             BaselineSceneView { SmallIconsSceneController() }
                 .ignoresSafeArea()
                 .navigationBarTitleDisplayMode(.inline)
+        case "baseline-web":
+            BaselineWebView()
+                .navigationBarTitleDisplayMode(.inline)
+        case "baseline-reorder":
+            BaselineSceneView { ReorderSceneController() }
+                .ignoresSafeArea()
+                .navigationBarTitleDisplayMode(.inline)
 
         default:
             Text("Screen not found")
@@ -136,7 +143,8 @@ struct MainMenuView: View {
             ("batch-login-flow", "Batch Login Flow", "Multi-step login + loading + post-login action")
         ]),
         ("Baseline", [
-            ("baseline-small-icons", "Small Icons", "Icon sizes and containers that hide their children")
+            ("baseline-small-icons", "Small Icons", "Icon sizes and containers that hide their children"),
+            ("baseline-reorder", "Reorder", "Buttons that trade places after the reading")
         ])
     ]
     
