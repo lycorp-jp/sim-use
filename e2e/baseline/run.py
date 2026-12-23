@@ -25,7 +25,7 @@ sys.path.insert(0, str(HERE))
 
 from baseline.android import AndroidEmulator  # noqa: E402
 from baseline.compare import compare, differences  # noqa: E402
-from baseline.contract import SCHEMA, Adapter, TruthElement  # noqa: E402
+from baseline.contract import SCHEMA, Adapter, ReadElement, Truth, TruthElement  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
 from baseline.score import SAME_ELEMENT, applicable, element_result, match, problems, summarize, triage  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
@@ -55,6 +55,19 @@ def timed(call, samples: list[float]):
     return result
 
 
+def snapshot(reading: list[ReadElement]) -> list[dict]:
+    return [{"id": e.id, "name": e.name, "frame": vars(e.frame), "role": e.role} for e in reading]
+
+
+def transition_problem(old: TruthElement, after: Truth, reading: list[ReadElement]) -> str | None:
+    if old.name and any(e.name == old.name and old.overlap(e.frame) >= SAME_ELEMENT for e in reading):
+        return "stale-read"
+    if not after.elements or any(not m.read or m.read.name != m.truth.name or
+                                 m.truth.overlap(m.read.frame) < SAME_ELEMENT for m in match(after, reading)[0]):
+        return "missing-after-tap"
+    return None
+
+
 def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]],
         *, transition: TruthElement | None = None) -> dict:
     def touches() -> list[dict]:
@@ -82,18 +95,28 @@ def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]]
                "message": result.message if not hit or transition is not None else ""}
     if read_error is not None:
         outcome.update(read_problem="read-failed", read_error=read_error)
-    elif first is not None:
-        outcome["first_read"] = [{"id": e.id, "name": e.name, "frame": vars(e.frame), "role": e.role} for e in first]
-        if hit:
-            after = device.wait_for_change(before)
-            if not after:
-                outcome["read_problem"] = "no-transition"
-            elif transition.name and any(e.name == transition.name and transition.overlap(e.frame) >= SAME_ELEMENT
-                                         for e in first):
-                outcome["read_problem"] = "stale-read"
-            elif not after.elements or any(not m.read or m.read.name != m.truth.name or
-                                           m.truth.overlap(m.read.frame) < SAME_ELEMENT for m in match(after, first)[0]):
-                outcome["read_problem"] = "missing-after-tap"
+    if first is None or transition is None:
+        return outcome
+    outcome["first_read"] = snapshot(first)
+    if not hit:
+        return outcome
+    after = device.wait_for_change(before)
+    if not after:
+        outcome["read_problem"] = "no-transition"
+        return outcome
+    if problem := transition_problem(transition, after, first):
+        outcome["read_problem"] = problem
+
+    # Never replace the scored read. Check only whether an empty snapshot was temporary.
+    if not first:
+        try:
+            recovery = timed(tool.read, timing.setdefault("recovery_read", []))
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            outcome["recovery_error"] = str(error)
+        else:
+            outcome["recovery_read"] = snapshot(recovery)
+            if transition_problem(transition, after, recovery) is None:
+                outcome["read_problem"] = "empty-after-tap"
     return outcome
 
 

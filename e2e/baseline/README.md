@@ -29,6 +29,7 @@ Use a simulator in English: `type` presses keys, and an input method for another
 | `wrong-target` | A different element received the tap. A touch on the background is a `false-tap` or `tap-failed`. |
 | `tap-failed` | The tool reported an error and no element received the tap. |
 | `stale-read` | The app changed, but the first read still contains the previous control. |
+| `empty-after-tap` | The first read returned no elements, but one later read found the new content in the right place. |
 | `missing-after-tap` | The app changed, but the first read lacks the new content at its expected place. |
 | `read-failed` | The first read after a tap failed or timed out. The report retains the tap result. |
 | `no-transition` | The expected control received the tap, but the app did not publish a new screen. |
@@ -58,9 +59,13 @@ calls `read` once as soon as `tap` returns, **before** it checks the event log
 or waits for new answers. In the result, `tap.message` is the tool's response,
 `tap.first_read` is that next snapshot, and `first_read` in `timing_ms` is
 the time the read took. A tap on the wrong target is not a stale read.
-The stale read is intermittent. Repeat this scene across fresh launches and
-count `tap.read_problem` values, not only exit codes. A single run without
-`stale-read` is not evidence of a fix.
+
+The runner reads once more only if the first read is empty and the app
+confirms the change. It saves `tap.recovery_read` separately. If this read fails
+(`tap.recovery_error`) or still lacks the correct content, `missing-after-tap`
+remains a new problem. Both `stale-read` and `empty-after-tap` are intermittent.
+Repeat across fresh launches and count `tap.read_problem` values, not only
+exit codes. One clean run does not establish a fix.
 
 - `android-icons`: 8, 12, 16, 24, 32 and 44 dp image buttons. Each row has
   a unique label, two equal labels and an unlabeled button. Run this scene

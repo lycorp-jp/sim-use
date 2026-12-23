@@ -281,7 +281,7 @@ class AndroidTests(unittest.TestCase):
 
 
 class FirstReadTests(unittest.TestCase):
-    def measure(self, names, received="a", changed=True, old="A", invalid=None):
+    def measure(self, names, received="a", changed=True, old="A", invalid=None, recovery=()):
         calls = []
 
         class Device:
@@ -307,6 +307,10 @@ class FirstReadTests(unittest.TestCase):
                 calls.append("read")
                 if "tap" not in calls:
                     return [ReadElement(old, icon().frame, id="shared")]
+                if "wait" in calls:
+                    if recovery is None:
+                        raise RuntimeError("recovery failed")
+                    return [ReadElement(name, icon(x=x).frame) for name, x in recovery]
                 if invalid is not None:
                     adapter = run.SimUse("", {})
                     with unittest.mock.patch.object(adapter, "_run", return_value=unittest.mock.Mock(returncode=0, stdout=invalid)):
@@ -322,7 +326,8 @@ class FirstReadTests(unittest.TestCase):
         scene = {"id": "s", "screen": "s", "read_after_tap": "a"}
         result = run.run_scene(scene, Device(), Tool("", {}), reads=0, cold_reads=0)
         self.assertEqual(calls[calls.index("tap"):][:2], ["tap", "read"])
-        self.assertEqual(calls.count("read"), 2)
+        verify = names == [] and received == "a" and changed
+        self.assertEqual(calls.count("read"), 3 if verify else 2)
         self.assertNotIn("tap_arrival", result["summary"]["ms"])
         element = result["elements"][0]
         self.assertEqual(element["tap"]["message"], "Sent")
@@ -332,7 +337,27 @@ class FirstReadTests(unittest.TestCase):
             self.assertEqual(element["tap"]["read_error"], "read failed")
         else:
             self.assertEqual([e["name"] for e in element["tap"]["first_read"]], names)
+        if verify:
+            self.assertEqual(calls[-2:], ["wait", "read"])
+            if recovery is None:
+                self.assertEqual(element["tap"]["recovery_error"], "recovery failed")
+            else:
+                self.assertEqual([e["name"] for e in element["tap"]["recovery_read"]], [n for n, _ in recovery])
         return problems(element)
+
+    def test_only_an_empty_read_that_recovers_is_known(self):
+        known = next(s for s in run.load_scenes() if s["id"] == "android-transition")["known"]["open"]
+        codes = self.measure([], recovery=[("B", 10)])
+        self.assertEqual(codes, ["empty-after-tap"])
+        self.assertEqual(triage(codes, known), ([], codes, []))
+        for recovery in ([], [("A", 10)], [("A", 10), ("B", 10)], [("B", 100)], None):
+            with self.subTest(recovery=recovery):
+                codes = self.measure([], recovery=recovery)
+                self.assertEqual(codes, ["missing-after-tap"])
+                self.assertEqual(triage(codes, known), (codes, [], []))
+        self.assertEqual(self.measure(["unrelated"]), ["missing-after-tap"])
+        self.assertEqual(self.measure([], received="other"), ["wrong-target"])
+        self.assertEqual(self.measure([], changed=False), ["no-transition"])
 
     def test_first_read_is_not_replaced_by_a_retry(self):
         self.assertEqual(self.measure(["B"]), [])
