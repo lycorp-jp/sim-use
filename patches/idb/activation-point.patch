@@ -1,0 +1,63 @@
+diff --git a/FBControlCore/Commands/FBAccessibilityKeys.swift b/FBControlCore/Commands/FBAccessibilityKeys.swift
+index aa576e78d..8c5b149d8 100644
+--- a/FBControlCore/Commands/FBAccessibilityKeys.swift
++++ b/FBControlCore/Commands/FBAccessibilityKeys.swift
+@@ -33,6 +33,10 @@ public enum FBAXKeys: String, Sendable {
+   case hidden = "hidden"
+   case focused = "focused"
+   case isRemote = "is_remote"
++  /// Where assistive technologies touch the element to activate it, as `{x, y}` in the same
++  /// coordinates as `frame`. For a row that hosts a switch it is on the switch, not in the
++  /// middle of the row.
++  case activationPoint = "activation_point"
+ 
+   /// Default set of keys returned when no specific keys are requested.
+   public static let defaultSet: Set<FBAXKeys> = [
+diff --git a/FBSimulatorControl/Commands/FBAXPlatformElement.swift b/FBSimulatorControl/Commands/FBAXPlatformElement.swift
+index d58a427e1..a9453cb01 100644
+--- a/FBSimulatorControl/Commands/FBAXPlatformElement.swift
++++ b/FBSimulatorControl/Commands/FBAXPlatformElement.swift
+@@ -38,6 +38,7 @@ protocol FBAXPlatformElement: AnyObject {
+   func axIsRequired() -> Bool
+   func axIsExpanded() -> Bool
+   func axIsHidden() -> Bool
++  func axActivationPoint() -> NSPoint
+   func axIsFocused() -> Bool
+   func axCustomActionNames() -> [String]
+   func axActionNames() -> [String]
+@@ -55,6 +56,7 @@ protocol FBAXPlatformElement: AnyObject {
+ 
+ extension AXPMacPlatformElement: FBAXPlatformElement {
+   func axFrame() -> NSRect { accessibilityFrame() }
++  func axActivationPoint() -> NSPoint { accessibilityActivationPoint() }
+   func axRole() -> String? { accessibilityRole()?.rawValue }
+   func axLabel() -> String? { accessibilityLabel() }
+   func axValue() -> Any? { accessibilityValue() }
+diff --git a/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift b/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift
+index 04c57ec9e..514d2d6f6 100644
+--- a/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift
++++ b/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift
+@@ -186,6 +186,11 @@ enum FBSimulatorAccessibilitySerializer {
+     include(.hidden, element.axIsHidden())
+     include(.focused, element.axIsFocused())
+     include(.isRemote, discoveryMethod)
++    if keys.contains(.activationPoint) {
++      collector?.incrementAttributeFetchCount(forKey: FBAXKeys.activationPoint.rawValue)
++      let point = element.axActivationPoint()
++      values[FBAXKeys.activationPoint.rawValue] = ["x": point.x, "y": point.y]
++    }
+ 
+     return values
+   }
+diff --git a/FBSimulatorControlTests/Utilities/AccessibilityDoubles.swift b/FBSimulatorControlTests/Utilities/AccessibilityDoubles.swift
+index 597a34a9b..0e9551479 100644
+--- a/FBSimulatorControlTests/Utilities/AccessibilityDoubles.swift
++++ b/FBSimulatorControlTests/Utilities/AccessibilityDoubles.swift
+@@ -151,6 +151,7 @@ class FBSimulatorControlTests_AXPMacPlatformElement_Double: NSObject {
+ // key set, so the unit suites never exercise them.
+ extension FBSimulatorControlTests_AXPMacPlatformElement_Double: FBAXPlatformElement {
+   func axFrame() -> NSRect { accessibilityFrame }
++  func axActivationPoint() -> NSPoint { NSPoint(x: accessibilityFrame.midX, y: accessibilityFrame.midY) }
+   func axRole() -> String? { accessibilityRole?.rawValue }
+   func axLabel() -> String? { accessibilityLabel }
+   func axValue() -> Any? { accessibilityValue }

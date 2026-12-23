@@ -24,8 +24,16 @@ public struct AccessibilityElement: Decodable {
         public let height: Double
     }
 
+    public struct Point: Decodable {
+        public let x: Double
+        public let y: Double
+    }
+
     public let type: String?
     public let frame: Frame?
+    /// Where assistive technologies touch the element to activate it. A row
+    /// that hosts a switch has it on the switch, not in the middle of the row.
+    public let activationPoint: Point?
     public let children: [AccessibilityElement]?
     public let enabled: Bool?
     /// Existing AX trait names, including TextEntry and IsEditing.
@@ -49,6 +57,7 @@ public struct AccessibilityElement: Decodable {
     public enum CodingKeys: String, CodingKey {
         case type
         case frame
+        case activationPoint = "activation_point"
         case children
         case enabled
         case traits
@@ -62,6 +71,7 @@ public struct AccessibilityElement: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         type = try container.decodeIfPresent(String.self, forKey: .type)
         frame = try container.decodeIfPresent(Frame.self, forKey: .frame)
+        activationPoint = try? container.decodeIfPresent(Point.self, forKey: .activationPoint)
         children = try container.decodeIfPresent([AccessibilityElement].self, forKey: .children)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
         traits = try container.decodeIfPresent([String].self, forKey: .traits)
@@ -103,6 +113,19 @@ public struct AccessibilityElement: Decodable {
     public var displayName: String {
         if let label = normalizedLabel, !label.isEmpty { return label }
         return normalizedValue ?? ""
+    }
+
+    /// The point to touch: the activation point when it is a real point of the
+    /// element, the centre of the frame otherwise. An element off the screen
+    /// reports (0, 0), and most elements report their centre.
+    public var touchPoint: (x: Double, y: Double)? {
+        guard let frame, frame.width > 0, frame.height > 0 else { return nil }
+        if let point = activationPoint,
+           point.x >= frame.x, point.x <= frame.x + frame.width,
+           point.y >= frame.y, point.y <= frame.y + frame.height {
+            return (point.x, point.y)
+        }
+        return (frame.x + frame.width / 2, frame.y + frame.height / 2)
     }
 
     public var isActionable: Bool {

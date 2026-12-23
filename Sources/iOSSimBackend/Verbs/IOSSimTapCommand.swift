@@ -12,7 +12,7 @@ import SimUseCore
 public struct IOSSimTapCommand: SimUseExecutableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "tap",
-        abstract: "Tap on a specific point on the screen, or locate an element by accessibility and tap its center."
+        abstract: "Tap on a specific point on the screen, or locate an element by accessibility and tap it."
     )
 
     @Argument(help: ArgumentHelp(
@@ -26,7 +26,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     @Option(
         name: .customLong("duration"),
         help: ArgumentHelp(
-            "How long to hold the touch between down and up in seconds. Omitted by default — the tap is dispatched as a single combined HID event for minimum latency. Provide a small positive value (e.g. 0.05) when targeting controls whose gesture recognisers ignore zero-duration HID taps, most notably UISwitch (`CheckBox` in the outline)."
+            "How long to hold the touch between down and up in seconds. Default: 0.03, because controls such as UISwitch (`CheckBox` in the outline) ignore a touch that is down for no time. Pass 0 for a single combined HID event."
         )
     )
     public var duration: Double?
@@ -208,8 +208,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     try await delayIfRequested()
                     delayedBeforeVerification = true
                     let (match, observation) = try await verifiedTarget(entry, cached: payload, logger: logger)
-                    resolvedPoint = (Double(match.x), Double(match.y))
-                    resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(match.x), \(match.y))"
+                    resolvedPoint = (Double(match.touchX), Double(match.touchY))
+                    resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(match.touchX), \(match.touchY))"
                     calibration = observation.calibration
                     resolvedAdvisory = CommandAdvisory.merged([
                         observation.advisory,
@@ -363,12 +363,11 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 stepMs: stepMs,
                 logger: logger
             )
-        } else if let duration, duration > 0 {
+        } else if let duration = Self.hold(for: duration) {
             // Split the tap into down → sleep → up so iOS gesture
-            // recognisers (notably UISwitch in merged-a11y cells) observe
-            // a real hold duration. A combined `.tapAt` event submits
-            // down and up effectively simultaneously and is ignored by
-            // some recognisers.
+            // recognisers (notably UISwitch) observe a real hold. A
+            // combined `.tapAt` event submits down and up effectively
+            // simultaneously and is ignored by some recognisers.
             logger.info().log("Touch down (hold \(duration)s)")
             try await HIDInteractor.performHIDEvent(
                 FBSimulatorHIDEvent.touch(direction: .down, x: dispatchPoint.x, y: dispatchPoint.y),
@@ -397,6 +396,18 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
         logger.info().log("Tap completed successfully")
         return ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
+    }
+
+    /// The hold of a tap that names none. A finger is never down for no time:
+    /// with a combined down and up event a UISwitch turned in 4 of 28 taps,
+    /// and with a hold of 10 ms or more in 110 of 111.
+    static let defaultHold = 0.03
+
+    /// The time between down and up, or nil for the combined event that
+    /// `--duration 0` still asks for.
+    static func hold(for duration: Double?) -> Double? {
+        guard let duration else { return defaultHold }
+        return duration > 0 ? duration : nil
     }
 
     private static func verifiedTarget(

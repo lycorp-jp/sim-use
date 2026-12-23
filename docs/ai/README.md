@@ -54,6 +54,7 @@ docs/ai/NNN-<slug>/
 | 016 | [ui-baseline](016-ui-baseline/000-plan.md) | 2026-12-23 | Scored scenes for reading and tapping the screen, with answers from the app itself, and a comparison of two builds or tools. |
 | 017 | [alias-verification](017-alias-verification/000-plan.md) | 2026-12-23 | Verify numbered tap and long-press targets against the live UI. |
 | 018 | [wait-verb](018-wait-verb/000-design.md) | 2026-12-23 | `wait`: read the screen until an element appears or goes away, or until the screen stops changing; one matcher and one loop for both platforms, no bridge change. |
+| 020 | [tap-activation-point](020-tap-activation-point/000-investigation.md) | 2026-12-23 | A tap touches the activation point of an element and holds for 30 ms, so that a switch row turns its switch. |
 
 ## History
 

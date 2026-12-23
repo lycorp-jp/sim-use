@@ -1,0 +1,82 @@
+# 020 — A tap on a switch row does not turn the switch: Investigation
+
+| | |
+| --- | --- |
+| **Status** | Implemented |
+| **Anchor date** | 2026-12-23 |
+| **Primary PRs** | (fill in on merge) |
+| **Related** | [016 baseline](../016-ui-baseline/000-plan.md), [017 alias verification](../017-alias-verification/000-plan.md) |
+
+## Reproduction
+
+iOS 27.2 simulator, Settings → General → Keyboard. `sim-use tap @N` on a row
+with a switch reports success and the switch does not turn. The same holds for
+`--label` and `--id`. `sim-use tap --point 340,497` on the switch itself turns
+it, but not each time.
+
+## Two causes
+
+**The point.** UIKit merges the title and the switch of a row into one
+accessibility element whose frame is the whole row. sim-use touched the centre
+of that frame, between the title and the switch. A finger there does not turn
+the switch either: only the switch answers.
+
+**The time.** sim-use sent the touch down and the touch up as one combined
+HID event. A `UISwitch` ignores most of those. Flip rate on one switch row,
+touched on the switch, on a Mac that also ran other builds:
+
+| Hold | Flips |
+| --- | --- |
+| none (combined event) | 4 of 28 |
+| 10 ms | 27 of 27 |
+| 20 ms | 28 of 28 |
+| 30 ms | 28 of 28 |
+| 50 ms | 27 of 28 |
+
+The skill and the help of `tap` already had the advice `--duration 0.05` for
+switches. It covers the time only, and an agent must know it.
+
+## Decision
+
+1. **Touch the activation point.** Each accessibility element has an
+   activation point: the place that VoiceOver touches on a double tap. A row
+   with a switch reports a point on the switch (x = 336.5 in a row from 36 to
+   366), and other elements report their centre. idb does not read this
+   attribute, so `patches/idb/activation-point.patch` adds the key
+   `activation_point` and sim-use requests it for full reads.
+   - It is used only when it is inside the frame of the element. A row off the
+     screen reports (0, 0), and an element from a point probe has no value.
+   - The outline entry and the alias cache keep the centre and get the
+     optional `touch`, present only when it is more than one point from the
+     centre. The check of [017](../017-alias-verification/000-plan.md) still
+     probes the centre.
+   - `tap @N`, `#N`, `--label`, `--id` and the batch step use it. `--point` does
+     not change.
+2. **Hold a tap for 30 ms by default.** A tap without `--duration` is now
+   down, 30 ms, up, also in a batch. `--duration 0` gives the combined event.
+   30 ms is three times the shortest hold that worked.
+
+## Rejected
+
+- **A point from the role**, such as the right end of a `CheckBox` row. It is
+  wrong in a right-to-left layout and in a custom row.
+- **The accessibility press action** in place of a touch. It is not the input
+  that a user gives, and a control that draws itself can ignore it. It stays a
+  possible fallback for a row that an app toggles only for VoiceOver without an
+  activation point on the switch. No such row was available to test.
+
+## Results
+
+- Settings switch row with `tap @N`: 14 of 15 with the new default, 0 of 15
+  with `--duration 0`.
+- A React Native `Switch` (63 × 28 pt, activation point at the centre): 4 of 4
+  with the new default, 1 of 6 with `--duration 0`. Its cause was the time only.
+- Baseline scene `ios-dense-controls`, three runs: the known `false-tap` of
+  `switch` did not occur, so the entry is removed from `scenes.json`.
+- A full read takes the same time within the noise of the measurement.
+
+## Open
+
+- Two misses with a hold were the first tap after the daemon started. The
+  cause is unknown.
+- `long-press`, `swipe` and the physical iOS backend still use the centre.

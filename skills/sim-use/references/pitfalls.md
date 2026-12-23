@@ -134,9 +134,9 @@ Simulator.app and Device Hub use different clipboard stacks. sim-use permits ver
 
 **Symptom:** `tap` reports success but the UI doesn't change.
 
-**Why:** The element wasn't interactive yet (animation in progress, view still loading), or it's a toggle that needs a brief hold.
+**Why:** The element wasn't interactive yet (animation in progress, view still loading), or it's a toggle on a release up to 0.16.2. Those releases touch the middle of the row, where a switch does not answer, and hold the touch for no time, which a switch ignores.
 
 **Recipes:**
 1. For animation: add `--pre-delay 0.3` to wait before tapping, or `sleep 0.4` between commands.
-2. For toggles/switches (shown as `CheckBox` in the outline): add `--duration 0.05`.
+2. For toggles/switches (shown as `CheckBox` in the outline) on a release up to 0.16.2: tap the switch itself with `--point` and add `--duration 0.05`. Later releases do both by themselves; when the state still does not change, the app handles the row only for VoiceOver.
 3. For elements that appear after navigation: use `--wait-timeout 3` to poll until the element exists.

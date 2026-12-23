@@ -92,7 +92,7 @@ extension IOSSimTapCommand: BatchConvertible {
             }
         }
 
-        if let duration, duration > 0 {
+        if let duration = IOSSimTapCommand.hold(for: duration) {
             // Match the discrete-execute path: split into down → host
             // sleep → up so UIKit recognisers see a real hold. Pre/post
             // delays bracket the whole sequence as host sleeps.

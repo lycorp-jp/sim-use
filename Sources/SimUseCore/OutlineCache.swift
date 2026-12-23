@@ -73,6 +73,12 @@ public enum OutlineCache {
             /// commands and caller diagnostics.
             public let w: Int
             public let h: Int
+            /// The point to touch when it is not the centre (`x`, `y`).
+            public let touch: Outline.Point?
+
+            /// Where a tap on this entry goes.
+            public var touchX: Int { touch?.x ?? x }
+            public var touchY: Int { touch?.y ?? y }
 
             public init(
                 aliases: Outline.Aliases,
@@ -86,7 +92,8 @@ public enum OutlineCache {
                 resourceId: String? = nil,
                 sourceIndex: Int? = nil,
                 states: [String]? = nil,
-                region: Outline.Region? = nil
+                region: Outline.Region? = nil,
+                touch: Outline.Point? = nil
             ) {
                 self.aliases = aliases
                 self.role = role
@@ -100,6 +107,7 @@ public enum OutlineCache {
                 self.sourceIndex = sourceIndex
                 self.states = states
                 self.region = region
+                self.touch = touch
             }
         }
     }
@@ -152,7 +160,8 @@ public enum OutlineCache {
                 resourceId: entry.resourceId,
                 sourceIndex: outline.sourceIndices.indices.contains(index) ? outline.sourceIndices[index] : nil,
                 states: entry.states.isEmpty ? nil : entry.states,
-                region: entry.region
+                region: entry.region,
+                touch: entry.touch
             )
         }
         return Payload(

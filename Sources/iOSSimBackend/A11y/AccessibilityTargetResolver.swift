@@ -334,8 +334,9 @@ public struct AccessibilityTargetResolver {
             throw ElementResolutionError.invalidFrame(reason: "Matched element has an invalid frame size (\(frame.width)x\(frame.height)).")
         }
 
-        let centerX = frame.x + (frame.width / 2.0)
-        let centerY = frame.y + (frame.height / 2.0)
+        let touch = matchedElement.touchPoint
+        let centerX = touch?.x ?? frame.x + (frame.width / 2.0)
+        let centerY = touch?.y ?? frame.y + (frame.height / 2.0)
         let advisory = query.tapAdvisoryQuery.flatMap {
             FullScreenTapAdvisory.advisory(matched: frame, roots: roots, query: $0)
         }
