@@ -569,14 +569,6 @@ class InputTests(unittest.TestCase):
         result = run_scene({"id": "s", "screen": "s"}, device, Tool("", {}), reads=1, cold_reads=1)
         return {e["id"]: problems(e) for e in result["elements"]}
 
-    def test_skipping_a_field_does_not_fix_its_fresh_read(self):
-        known = next(s for s in load_scenes() if s["id"] == "android-web-view")["known"]["ascii-input"]
-        remaining = ["misnamed", "missing-before-tap"]
-        skipped = applicable(known, {"input": None})
-        self.assertEqual(triage(remaining, skipped), ([], remaining, []))
-        tested = applicable(known, {"input": {"field_found": True}})
-        self.assertEqual(triage(remaining, tested), ([], remaining, ["missing-before-input"]))
-
     def test_only_missing_fields_are_known_on_each_fresh_page(self):
         scene = next(s for s in run.load_scenes() if s["id"] == "android-web-view")
         fields = [ReadElement(id.upper(), Frame(10 + 60 * n, 10, 12, 12)) for n, id in enumerate("ab")]

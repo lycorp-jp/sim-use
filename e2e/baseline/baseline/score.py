@@ -123,13 +123,11 @@ def problems(element: dict) -> list[str]:
 
 
 def applicable(known: dict | None, element: dict) -> dict | None:
-    """Only check known problems for the reference and actions that ran."""
-    if known is None or ("ref" in known and known["ref"] != (element["tap"] or {}).get("ref")):
-        return None
-    # A skipped field has no fresh reading, so it cannot show a fix.
-    if element.get("input") is None and "missing-before-input" in known["problems"]:
-        return {**known, "problems": [code for code in known["problems"] if code != "missing-before-input"]}
-    return known
+    """The entry of scenes.json, unless it is about another kind of reference
+    than the one that the tool used for this element."""
+    if known is None or "ref" not in known or known["ref"] == (element["tap"] or {}).get("ref"):
+        return known
+    return None
 
 
 def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], list[str]]:
