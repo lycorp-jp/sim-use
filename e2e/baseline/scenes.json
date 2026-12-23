@@ -96,6 +96,7 @@
     "id": "ios-sheet-keyboard",
     "platform": "ios",
     "screen": "baseline-sheet-keyboard",
+    "software_keyboard": true,
     "known": {}
   },
   {

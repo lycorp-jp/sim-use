@@ -131,6 +131,8 @@ def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
 
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
     device.turn(scene.get("orientation", "portrait"))
+    if scene.get("software_keyboard"):
+        device.allow_software_keyboard()
     truth = device.open(scene["screen"])
     timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []}
     for _ in range(cold_reads):

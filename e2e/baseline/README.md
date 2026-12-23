@@ -46,6 +46,7 @@ An entry in `scenes.json` has `id`, `platform`, `screen`, `known` and these opti
 | `orientation` | The interface orientation, with the names of `sim-use ios rotate`. The runner turns the device before it opens the scene. Default: `portrait`. |
 | `devices` | The beginnings of the simulator types that the scene is for, for example `["iPad"]`. The runner says which scenes it skips. |
 | `reopen` | `true` for a scene that a tap closes, such as a menu. Each element then gets a new scene and a new reading, so a tap that misses does not change the result of the next one. |
+| `software_keyboard` | `true` for a scene that shows the software keyboard. iOS hides it after a tool typed. The runner then sets `AutomaticMinimizationEnabled` in `com.apple.keyboard.preferences` of the simulator to `false`, and does not set it back. |
 
 The runner deletes the files of the last run, starts the app on the screen and waits for the answers. On iOS they are in the app's data container, in `Documents/baseline/<scene>/`.
 

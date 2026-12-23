@@ -98,14 +98,26 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(problems(element_result(back)), [])
 
 
-class DeviceTests(unittest.TestCase):
-    def test_a_scene_opens_with_the_software_keyboard_after_a_tool_typed(self):
+class SoftwareKeyboardTests(unittest.TestCase):
+    """The setting stays in the simulator, so only a scene that needs it changes it."""
+
+    def setting_changes(self, **scene) -> list[tuple]:
         device = IOSSimulator("UDID")
-        with patch.object(device, "_simctl") as simctl:
-            device.launch("baseline-keypad")
-        keyboard, launch = simctl.call_args_list
-        self.assertEqual(keyboard.args[-3:], ("AutomaticMinimizationEnabled", "-bool", "false"))
-        self.assertEqual(launch.args[0], "launch")
+        tool = Adapter("", {})
+        with patch.object(tool, "read", return_value=[]), \
+                patch.object(device, "_simctl") as simctl, patch.object(device, "turn"), \
+                patch.object(device, "_container", return_value=Path("/nonexistent")), \
+                patch.object(device, "_answers", return_value=truth()), patch.object(device, "events", return_value=[]):
+            run.run_scene({"id": "s", "screen": "s", **scene}, device, tool, reads=0, cold_reads=0)
+        self.assertIn("launch", [call.args[0] for call in simctl.call_args_list])
+        return [call.args[-3:] for call in simctl.call_args_list if "defaults" in call.args]
+
+    def test_a_scene_with_the_software_keyboard_turns_it_on(self):
+        self.assertEqual(self.setting_changes(software_keyboard=True),
+                         [("AutomaticMinimizationEnabled", "-bool", "false")])
+
+    def test_another_scene_leaves_the_setting_alone(self):
+        self.assertEqual(self.setting_changes(), [])
 
 
 class ProblemTests(unittest.TestCase):
