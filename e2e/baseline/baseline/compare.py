@@ -44,31 +44,34 @@ def compare(old: dict, new: dict) -> tuple[list[str], list[str]]:
         if screen(a) != screen(b):
             continue
         for name in sorted(counts_of(a).keys() & counts_of(b).keys()):
-            for operation, m, n in changed_operations(counts_of(a)[name], counts_of(b)[name]):
-                (worse if n > m else better).append(f"{scene_id}: {name} {operation} {m:g} -> {n:g} in {len(counts_of(a)[name])} commands")
+            for operation, m, n, times in changed_operations(counts_of(a)[name], counts_of(b)[name]):
+                (worse if n > m else better).append(f"{scene_id}: {name} {operation} {m:g} -> {n:g} in {times} command{'s' * (times > 1)}")
     return worse, better
 
 
-def counts_of(scene: dict) -> dict[str, list[dict]]:
+def counts_of(scene: dict) -> dict[str, list[list[dict]]]:
     """Empty for a tool without counts and for a result from before them."""
     return scene.get("counts", {})
 
 
-def changed_operations(old: list[dict], new: list[dict]) -> list[tuple[str, float, float]]:
-    """(operation, old total, new total) for each one that changed. Compares
-    command by command, so another number of commands says nothing. A command
-    that polls depends on the speed of the machine."""
+def changed_operations(old: list[list[dict]], new: list[list[dict]]) -> list[tuple[str, float, float, int]]:
+    """(operation, old total, new total, number of commands) for the commands
+    that need more, and again for those that need less, so that one cannot hide
+    the other. Compares command by command, so another number of commands says
+    nothing. A command that polls depends on the speed of the machine."""
     if len(old) != len(new):
         return []
-    pairs = [(x["action"], y["action"]) for x, y in zip(old, new)
+    pairs = [(x["action"], y["action"])
+             for before, after in zip(old, new) if len(before) == len(after)
+             for x, y in zip(before, after)
              if not x["action"].get("polls") and not y["action"].get("polls")]
     changes = []
     for operation in sorted({key for pair in pairs for part in pair for key in part}):
         values = [(x.get(operation, 0), y.get(operation, 0)) for x, y in pairs]
-        if any(abs(n - m) > m * NOISE for m, n in values):
-            m, n = (sum(side) for side in zip(*values))
-            if m != n:
-                changes.append((operation, m, n))
+        changed = [(m, n) for m, n in values if abs(n - m) > m * NOISE]
+        for some in ([v for v in changed if v[1] > v[0]], [v for v in changed if v[1] < v[0]]):
+            if some:
+                changes.append((operation, sum(m for m, _ in some), sum(n for _, n in some), len(some)))
     return changes
 
 

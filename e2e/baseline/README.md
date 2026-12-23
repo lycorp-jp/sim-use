@@ -48,7 +48,7 @@ Operations: sim-use reports what each command asked the device to do (`SIM_USE_S
 | `waitMs` | The fixed pauses that the code asked for, not how long they took. |
 | `polls` | Pauses between two checks of a condition. |
 
-`action` is the command itself. `settle` is the wait for the screen after an action, and `settle_ends` counts why it ended: `settled`, `limit` (still changing at the time limit) or `failed`. A wait polls, and the number of polls depends on the speed of the machine. So `compare` ignores `settle`, and also an `action` with polls, such as a paste with the edit menu. It compares command by command, so it ignores a kind of command when the two results have a different number of them. A difference up to 2% is noise: the search on a web page can need one query more for the same screen. The option `--tool-option wait=no` runs the actions with `--no-wait`.
+`action` is the command itself. `settle` is the wait for the screen after an action, and `settle_ends` in the summary counts why it ended: `settled`, `limit` (still changing at the time limit) or `failed`. A wait polls, and the number of polls depends on the speed of the machine. So `compare` ignores `settle`, and also an `action` with polls, such as a paste with the edit menu. It compares command by command, also the tap and the typing of one `fill`, and adds up the commands that need more and those that need less separately. It ignores a kind of command when the two results have a different number of them. A difference up to 2% is noise: the search on a web page can need one query more for the same screen. The option `--tool-option wait=no` runs the actions with `--no-wait`.
 
 The counts are for measurements, and their fields can change in any release. Not counted: requests that idb makes inside one tree read, `adb` and `simctl` commands, and physical devices. A command that fails has no counts.
 
@@ -226,7 +226,7 @@ python3 e2e/baseline/run.py run --device <UDID> --tool other_tool.py --tool-opti
 - `fill(element, text)` is optional and enters a text in a field. Without it, fields get `input-failed`.
 - `ref` in the result is optional. It names the kind of reference that the tool used, if it has more than one.
 - `ok` is what the tool said. The runner gets the real result from the app.
-- `take_counts()` is optional and returns the operations since its last call, in the form above.
+- `take_counts()` is optional and returns a list with the operations of each command since its last call, in the form of `stats` in the `--json` of sim-use.
 - The runner times `read` and `tap`. Keep a server or a session open in the object if the tool is used that way, and close it in `close`. `reset` must drop such state, or `read_cold` has no meaning.
 - `baseline/sim_use.py` is a complete example. Its option `refs=id` taps `#<id>` instead of `@N`.
 

@@ -55,11 +55,12 @@ def load_adapter(path: str | None) -> type[Adapter]:
 
 
 class Samples(dict):
-    """The times of each command in ms, and its operations in `counts`."""
+    """The times of each step in ms, and in `counts` the operations of each
+    command in it."""
 
     def __init__(self):
         super().__init__({"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []})
-        self.counts: dict[str, list[dict]] = {}
+        self.counts: dict[str, list[list[dict]]] = {}
 
 
 def measured(tool: Adapter, call, name: str, samples: Samples):
@@ -67,7 +68,7 @@ def measured(tool: Adapter, call, name: str, samples: Samples):
     start = time.perf_counter()
     result = call()
     samples.setdefault(name, []).append((time.perf_counter() - start) * 1000)
-    if (counts := tool.take_counts()) is not None:
+    if counts := tool.take_counts():
         samples.counts.setdefault(name, []).append(counts)
     return result
 

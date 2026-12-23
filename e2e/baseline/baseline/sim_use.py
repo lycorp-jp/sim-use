@@ -8,7 +8,6 @@ import os
 import subprocess
 
 from .contract import Adapter, Frame, ReadElement, TapResult
-from .score import add_counts
 
 
 class SimUse(Adapter):
@@ -41,9 +40,9 @@ class SimUse(Adapter):
         if stats:
             self._counts.append(stats)
 
-    def take_counts(self) -> dict | None:
+    def take_counts(self) -> list[dict]:
         taken, self._counts = self._counts, []
-        return add_counts(taken) if taken else None
+        return taken
 
     def version(self) -> str:
         return self._run("--version").stdout.strip()
