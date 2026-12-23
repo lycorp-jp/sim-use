@@ -227,6 +227,66 @@ struct PasteEditMenuTests {
         #expect(dismissalCount == 0)
     }
 
+    /// The modal edit menu on a Mac with macOS 27.2 (iPhone 17 Pro, iOS 27.2):
+    /// no group around the actions, and the keys of the keyboard below the screen.
+    private func ungroupedModal(backdrop: String = "Dismiss context menu", extra: String = "") throws -> [AccessibilityElement] {
+        try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","AXLabel":"SimUsePlayground","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"Paste","traits":["Button","Scrollable"],"frame":{"x":144,"y":270.33,"width":234,"height":77}},
+          {"type":"Button","AXLabel":"AutoFill","traits":["Button","Scrollable"],"frame":{"x":136,"y":358.33,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"q","traits":["PlaysSound","KeyboardKey","Scrollable"],"frame":{"x":4.67,"y":898,"width":39.33,"height":54}},
+          {"type":"Button","AXLabel":"return","AXUniqueId":"Return","traits":["Scrollable","PlaysSound","Button","KeyboardKey"],"frame":{"x":300.67,"y":1060,"width":99,"height":54}}\(extra),
+          {"type":"Button","AXLabel":"\(backdrop)","traits":["Button","Scrollable"],"frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+    }
+
+    @Test("A modal menu without a group around its actions is a menu")
+    func ungroupedModalMenu() throws {
+        let roots = try ungroupedModal()
+        try PasteEditMenu.validatePresentation(in: roots)
+        #expect(PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.label) == ["Paste", "AutoFill"])
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: roots, excluding: [])?.frame.minX == 144)
+        let dismissal = try #require(PasteEditMenu.dismissalTarget(in: roots))
+        #expect(!CGRect(x: 136, y: 270, width: 250, height: 131).contains(CGPoint(x: dismissal.frame.midX, y: dismissal.frame.midY)))
+    }
+
+    @Test("Actions without a group need the native backdrop")
+    func ungroupedModalNeedsNativeBackdrop() throws {
+        let roots = try ungroupedModal(backdrop: "Preview")
+        #expect(!PasteEditMenu.isPresented(in: roots))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+    }
+
+    @Test("A control of the app next to actions without a group is not an action")
+    func ungroupedModalExcludesAppControls() throws {
+        let identified = """
+        ,{"type":"Button","AXLabel":"Paste","AXUniqueId":"app-paste-button","frame":{"x":20,"y":60,"width":70,"height":40}}
+        """
+        let roots = try ungroupedModal(extra: identified)
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).map(\.frame.minX) == [144, 136])
+        // A control of the app without an identifier is in the baseline that was read before the menu.
+        let unidentified = """
+        ,{"type":"Button","AXLabel":"Paste","frame":{"x":20,"y":60,"width":70,"height":40}}
+        """
+        let withApp = try ungroupedModal(extra: unidentified)
+        let baseline = [PasteEditMenu.Item(label: "Paste", frame: CGRect(x: 20, y: 60, width: 70, height: 40))]
+        #expect(PasteEditMenu.item(labels: PasteEditMenu.pasteLabels, in: withApp, excluding: baseline)?.frame.minX == 144)
+    }
+
+    @Test("Buttons without an editing action next to the native backdrop are not a menu")
+    func ungroupedModalNeedsEditingAction() throws {
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[
+          {"type":"Button","AXLabel":"AutoFill","frame":{"x":136,"y":358,"width":250,"height":42}},
+          {"type":"Button","AXLabel":"Dismiss context menu","frame":{"x":0,"y":0,"width":402,"height":874}}
+        ]}]
+        """.utf8))
+        #expect(PasteEditMenu.actionItems(in: roots, excluding: []).isEmpty)
+        #expect(PasteEditMenu.dismissalTarget(in: roots) == nil)
+    }
+
     @Test("Localized native dismissal controls preserve Copy-only menus", arguments: [
         "Dismiss context menu", "Fechar menu contextual", "Закрыть контекстное меню",
         "コンテクストメニューを閉じる", "关闭关联菜单", "關閉特色選單",

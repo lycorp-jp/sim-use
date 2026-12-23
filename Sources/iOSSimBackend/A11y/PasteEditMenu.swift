@@ -31,6 +31,8 @@ enum PasteEditMenu {
     private struct ModalMenu {
         let frame: CGRect
         let groups: [AccessibilityElement]
+        /// The actions when the tree has no group around them.
+        let ungrouped: [AccessibilityElement]
         let verifiedBackdrop: Bool
         let exposesEditor: Bool
     }
@@ -187,7 +189,7 @@ enum PasteEditMenu {
             candidates = items(in: menus)
         } else {
             switch presentation(in: roots, web: web) {
-            case .modal(let menu): candidates = items(in: menu.groups)
+            case .modal(let menu): candidates = items(in: menu.groups.isEmpty ? menu.ungrouped : menu.groups)
             case .callout(let actions): candidates = items(in: actions)
             case .absent, .typed, .ambiguous: candidates = []
             }
@@ -322,6 +324,24 @@ enum PasteEditMenu {
         }
     }
 
+    /// The actions of a modal menu that has no group around them: on a Mac
+    /// with macOS 27.2 the buttons of the menu are children of the
+    /// application, next to the backdrop and the keys of the keyboard. Only a
+    /// verified native backdrop makes them a menu, and the baseline still
+    /// removes a control of the app with the same label.
+    private static func ungroupedModalActions(in children: [AccessibilityElement], screen: AccessibilityElement.Frame) -> [AccessibilityElement] {
+        let bounds = CGRect(x: screen.x, y: screen.y, width: screen.width, height: screen.height)
+        let actions = children.filter { element in
+            guard ["Button", "MenuItem"].contains(element.type ?? ""), element.enabled != false,
+                  element.normalizedUniqueId?.isEmpty != false,
+                  element.traits?.contains("KeyboardKey") != true,
+                  let frame = element.frame, frame.width > 0, frame.height > 0 else { return false }
+            let rect = CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+            return rect != bounds && bounds.contains(rect)
+        }
+        return items(in: actions).contains { editingLabels.contains($0.label) } ? actions : []
+    }
+
     private static func presentation(in roots: [AccessibilityElement], web: Bool = false) -> Presentation {
         let flat = roots.flatMap { $0.flattened() }
         if flat.contains(where: { $0.type == "Menu" || $0.type == "MenuItem" }) { return .typed }
@@ -347,7 +367,9 @@ enum PasteEditMenu {
             if exposesEditor && nativeBackdrops.isEmpty { continue }
             candidates.append(ModalMenu(
                 frame: CGRect(x: screen.x, y: screen.y, width: screen.width, height: screen.height),
-                groups: groups, verifiedBackdrop: backdrops.count == 1 && nativeBackdrops.count == 1,
+                groups: groups,
+                ungrouped: groups.isEmpty ? ungroupedModalActions(in: children, screen: screen) : [],
+                verifiedBackdrop: backdrops.count == 1 && nativeBackdrops.count == 1,
                 exposesEditor: exposesEditor
             ))
         }
@@ -357,7 +379,8 @@ enum PasteEditMenu {
             return callouts.isEmpty ? .absent : callouts.count == 1 ? .callout(callouts[0]) : .ambiguous
         }
         guard candidates.count == 1, let menu = candidates.first,
-              menu.verifiedBackdrop, !menu.exposesEditor, menu.groups.count == 1,
+              menu.verifiedBackdrop, !menu.exposesEditor,
+              menu.groups.count == 1 || (menu.groups.isEmpty && !menu.ungrouped.isEmpty),
               modalActionGroups(in: roots).isEmpty else { return .ambiguous }
         return .modal(menu)
     }
