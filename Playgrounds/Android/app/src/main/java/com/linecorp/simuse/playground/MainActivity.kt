@@ -86,6 +86,12 @@ class MainActivity : Activity() {
 
     private fun render(intent: Intent?) {
         val requested = intent?.getStringExtra(EXTRA_SCREEN)
+        if (requested == "baseline-capture") {
+            currentScreen = requested
+            container.removeAllViews()
+            container.addView(CaptureGrid(this, intent.getIntExtra("run", 0)))
+            return
+        }
         val launch = intent?.getStringExtra("launch")
         if (requested != null && requested.startsWith("baseline-") && launch != null) {
             currentScreen = requested
