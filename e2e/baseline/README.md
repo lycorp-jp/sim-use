@@ -37,7 +37,14 @@ Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `
 
 A scene is a screen of the Playground plus an entry in `scenes.json`. The app writes the answers, and it must not take them from accessibility: use layout (UIKit frames, `getBoundingClientRect`) and touch handlers. If it did, a bug in the accessibility path would also change the answers.
 
-For a new iOS scene, subclass `BaselineSceneController` (`Playgrounds/iOS/SimUsePlayground/Baseline/`), call `register` for each element, add the screen `baseline-<scene>` to `ContentView.swift` and add the entry to `scenes.json`.
+For a new iOS scene, subclass `BaselineSceneController` (`Playgrounds/iOS/SimUsePlayground/Baseline/`), call `register` for each element, add the screen `baseline-<scene>` to `BaselineScreen.swift` and add the entry to `scenes.json`. A scene has one state. For another state, such as the same content after a scroll, add another scene that opens in that state.
+
+An entry in `scenes.json` has `id`, `platform`, `screen`, `known` and these optional fields:
+
+| Field | Meaning |
+| --- | --- |
+| `orientation` | The interface orientation, with the names of `sim-use ios rotate`. The runner turns the device before it opens the scene. Default: `portrait`. |
+| `devices` | The beginnings of the simulator types that the scene is for, for example `["iPad"]`. The runner says which scenes it skips. |
 
 The runner deletes the files of the last run, starts the app on the screen and waits for the answers. On iOS they are in the app's data container, in `Documents/baseline/<scene>/`.
 
@@ -61,9 +68,9 @@ The runner deletes the files of the last run, starts the app on the screen and w
 ```
 
 - Frames are `[x, y, width, height]` in the coordinates that the user sees, after rotation. `unit` is `pt` on iOS and `px` on Android.
-- `area` is the part of the screen that belongs to the scene. The runner ignores elements outside it, in the answers and in the readings.
+- `area` is the part of the screen that belongs to the scene. The runner ignores elements outside it, in the answers and in the readings. The app gives those the tag `offscreen`.
 - `frame` is the area that accepts touches. `visible` is the drawn part when that is smaller, and a tool can report either one.
-- `expect` is `listed`, `absent` (hidden from accessibility on purpose) or `optional` (reported, not scored).
+- `expect` is `listed`, `absent` (hidden from accessibility on purpose) or `optional` (counted, not scored). Use `optional` when the app does not tell accessibility what it shows, so a tool is right with and without the element.
 - `id` is unique in the scene. The app also sets it as the accessibility identifier when the platform has one.
 
 `events.jsonl` has one line for each touch, `{"id": "plain-8", "time": 1782144000.123}`. `id` is absent when no element received the touch. A line with a `value` is the new text of a field and not a touch. `time` is seconds since 1970 on the clock of the host.
@@ -85,7 +92,9 @@ The page knows only its own viewport. It draws a square of one color at its top 
 
 In both cases the scene must publish its answers again. A tool that finds the element again is right. A tool that refuses gets `tap-failed`, and one that taps the old place gets `wrong-target`, which is worse because the caller does not know.
 
-A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. With `"ref"`, the entry is only for taps with that kind of reference (`TapResult.ref`): `alias` or `id` for sim-use.
+A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. Add `"runtime": "iOS-26"` when the problem occurs only on the runtimes that begin with it, and `"sometimes": true` when it does not occur in every run. With `"ref"`, the entry is only for taps with that kind of reference (`TapResult.ref`): `alias` or `id` for sim-use.
+
+`baseline/rotate.py` turns a simulator and waits until the app reports the new orientation. Other tests can use it without a scene.
 
 ## Score another tool
 
