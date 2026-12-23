@@ -14,6 +14,8 @@ python3 e2e/baseline/run.py run --device <UDID> --bin .build/debug/sim-use --out
 python3 e2e/baseline/run.py compare /tmp/old.json /tmp/new.json
 ```
 
+Use a simulator in English: `type` presses keys, and an input method for another language changes them. For the Safari scene, open Safari once by hand and close its tips.
+
 `run` exits with 1 when an element has a problem that `scenes.json` does not list as known. `compare` exits with 1 when something is worse. Times are comparable only between runs with no other load. `compare` does not compare them when the machine, the device or the size of the screen is different.
 
 | Problem | Meaning |
@@ -23,10 +25,13 @@ python3 e2e/baseline/run.py compare /tmp/old.json /tmp/new.json
 | `misnamed` | The place is correct and the name is not. |
 | `unwanted` | The scene hides the element from accessibility, but the tool reported it. |
 | `false-tap` | The tool reported a tap that no element received. |
+| `untested` | The tap that had to change the scene first did not arrive, so there was nothing to test. |
 | `wrong-target` | A different element received the tap. A touch on the background is a `false-tap` or `tap-failed`. |
 | `tap-failed` | The tool reported an error and no element received the tap. |
+| `wrong-text` | The tool reported that it entered the text, but the field has another value. |
+| `input-failed` | The tool reported an error, and the field does not have the text. |
 
-Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `tap` the duration of the tap command, and `tap_arrival` the time from its start until the app received the touch.
+Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `tap` the duration of the tap command, and `tap_arrival` the time from its start until the app received the touch. `fill` is the time to focus a field and enter the text.
 
 ## Scenes
 
@@ -68,9 +73,26 @@ The runner deletes the files of the last run, starts the app on the screen and w
 - `expect` is `listed`, `absent` (hidden from accessibility on purpose) or `optional` (counted, not scored). Use `optional` when the app does not tell accessibility what it shows, so a tool is right with and without the element.
 - `id` is unique in the scene. The app also sets it as the accessibility identifier when the platform has one.
 
-`events.jsonl` has one line for each touch, `{"id": "plain-8", "time": 1782144000.123}`. `id` is absent when no element received the touch. `time` is seconds since 1970 on the clock of the host.
+`events.jsonl` has one line for each touch, `{"id": "plain-8", "time": 1782144000.123}`. `id` is absent when no element received the touch. A line with a `value` is the new text of a field and not a touch. `time` is seconds since 1970 on the clock of the host.
 
-A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. Add `"runtime": "iOS-26"` when the problem occurs only on the runtimes that begin with it, and `"sometimes": true` when it does not occur in every run.
+### Web scenes
+
+An entry with `"web": true` shows `web/page.html`, in Safari (`"screen": "safari"`) or in a web view of the Playground. The runner serves the page and the page sends its answers back, so a native part has nothing to record. The same page must work everywhere.
+
+The page knows only its own viewport. It draws a square of one color at its top left corner, and the runner finds that square in a screenshot to know where the page is on the screen. Elements take their attributes from `data-id`, `data-role`, `data-expect` and `data-input`.
+
+`data-input` (`input` in the answers) is a text to enter after the taps. Each field gets a new page, because the keyboard of the field before can move the page. The page numbers and sends each new value of the field, and the last one must be equal to the text.
+
+### A scene that changes after the reading
+
+`"before_taps"` in `scenes.json` changes the scene between the reading and the tap, so the tap uses a reference that is out of date. Each element gets a new scene and a new reading, because a tool can drop its references at its first tap:
+
+- `"trigger"`: the runner posts a notification and the app changes by itself. The tool cannot know about it. The scene passes the action to `onTrigger`.
+- `"tap:<id>"`: the tool taps an element of the scene first. A tool can use that to refuse older references.
+
+In both cases the scene must publish its answers again. A tool that finds the element again is right. A tool that refuses gets `tap-failed`, and one that taps the old place gets `wrong-target`, which is worse because the caller does not know.
+
+A known problem stays in the scene. Add the element to `known` in `scenes.json` with the problem codes and the issue or limit that explains them, `{"sheet-cancel": {"problems": ["missing"], "why": "#187"}}`. Another code on the same element is still an error, and the runner says `FIXED` when a listed code no longer occurs. Add `"runtime": "iOS-26"` when the problem occurs only on the runtimes that begin with it, and `"sometimes": true` when it does not occur in every run. With `"ref"`, the entry is only for taps with that kind of reference (`TapResult.ref`): `alias` or `id` for sim-use.
 
 `baseline/rotate.py` turns a simulator and waits until the app reports the new orientation. Other tests can use it without a scene.
 
@@ -98,6 +120,8 @@ python3 e2e/baseline/run.py run --device <UDID> --tool other_tool.py --tool-opti
 - `self.device` is the UDID and `self.options` has the values of `--tool-option`.
 - `read` returns every element that the tool shows to an agent, in the unit of the scene. Convert pixels before you return them. Do not remove elements or correct names.
 - `handle` is for the adapter only. Put the reference there that the tool gives to an agent, and use it in `tap`, so that the score covers the tool's own way to find the element again.
+- `fill(element, text)` is optional and enters a text in a field. Without it, fields get `input-failed`.
+- `ref` in the result is optional. It names the kind of reference that the tool used, if it has more than one.
 - `ok` is what the tool said. The runner gets the real result from the app.
 - The runner times `read` and `tap`. Keep a server or a session open in the object if the tool is used that way, and close it in `close`. `reset` must drop such state, or `read_cold` has no meaning.
-- `baseline/sim_use.py` is a complete example.
+- `baseline/sim_use.py` is a complete example. Its option `refs=id` taps `#<id>` instead of `@N`.

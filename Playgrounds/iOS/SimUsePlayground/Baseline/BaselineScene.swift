@@ -9,6 +9,7 @@
 //  so the answers do not depend on the interface under test. The file format
 //  is in e2e/baseline/README.md.
 
+import notify
 import UIKit
 
 enum BaselineExpectation: String, Encodable {
@@ -60,8 +61,11 @@ final class BaselineRecorder {
     func publish(screen: CGSize, area: CGRect, elements: [Element]) {
         let truth = Truth(
             scene: scene, screen: [screen.width, screen.height], area: area.values, elements: elements)
+        let encoder = JSONEncoder()
+        // The runner compares the files to see if the answers changed.
+        encoder.outputFormatting = .sortedKeys
         do {
-            try JSONEncoder().encode(truth).write(to: directory.appending(path: "truth.json"), options: .atomic)
+            try encoder.encode(truth).write(to: directory.appending(path: "truth.json"), options: .atomic)
         } catch {
             fatalError("Cannot write the answers of \(scene): \(error)")
         }
@@ -97,6 +101,7 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     private let recorder: BaselineRecorder
+    private var triggerToken: Int32?
     private var registrations: [Registration] = []
 
     init(scene: String) {
@@ -153,6 +158,19 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
 
     func recordTouch(_ id: String) { recorder.record(id: id) }
 
+    /// Runs `action` when the runner posts the scene's trigger, so that the
+    /// screen changes without a touch that the tool under test can notice.
+    /// The action must publish the new answers.
+    func onTrigger(_ action: @escaping () -> Void) {
+        var token: Int32 = 0
+        notify_register_dispatch("com.cameroncooke.SimUsePlayground.baseline", &token, .main) { _ in action() }
+        triggerToken = token
+    }
+
+    deinit {
+        if let triggerToken { notify_cancel(triggerToken) }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         publish()
@@ -164,7 +182,7 @@ class BaselineSceneController: UIViewController, UIGestureRecognizerDelegate {
         if view.window != nil, transitionCoordinator == nil { publish() }
     }
 
-    private func publish() {
+    func publish() {
         guard let screen = view.window?.windowScene?.screen else { return }
         let space = screen.coordinateSpace
         let area = view.convert(view.bounds.inset(by: view.safeAreaInsets), to: space)
