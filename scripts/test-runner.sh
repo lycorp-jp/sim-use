@@ -357,7 +357,18 @@ run_tests() {
         fi
 
         print_info "Test command: $cmd"
-        eval "$cmd"
+        # `swift test` exits 0 when the filter matches nothing, so a
+        # mistyped filter would be reported as a pass.
+        local output
+        output="$(mktemp)"
+        eval "$cmd" 2>&1 | tee "$output"
+        local status=${PIPESTATUS[0]}
+        if [[ $status -eq 0 ]] && grep -q "No matching test cases were run" "$output"; then
+            print_error "Filter '$filter' matched no test. Use a suite name or a test function name, e.g. TypeTests/basicTextTyping."
+            status=1
+        fi
+        rm -f "$output"
+        return $status
     }
 
     local suites=()
