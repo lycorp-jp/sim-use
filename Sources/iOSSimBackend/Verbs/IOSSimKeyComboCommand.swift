@@ -116,7 +116,7 @@ public struct IOSSimKeyComboCommand: SimUseExecutableCommand {
         let comboEvent = FBSimulatorHIDEvent.composite(events)
 
         let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
-        await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
+        try await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
         try await HIDInteractor.performHIDEvent(comboEvent, in: session, logger: logger)
 
         logger.info().log("Key combo completed successfully")

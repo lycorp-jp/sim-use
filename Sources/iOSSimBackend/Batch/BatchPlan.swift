@@ -29,6 +29,21 @@ public struct BatchHostAction {
     }
 }
 
+extension BatchPrimitive {
+    static let hardwareKeyboardLabel = "connect hardware keyboard if the software keyboard is shown"
+
+    /// First primitive of a `type` or `key-combo` step: those send
+    /// modified keys, which need the hardware keyboard (see the callee).
+    /// Plain `key` and `key-sequence` steps do not get it, as the
+    /// standalone commands do not: hiding the software keyboard there
+    /// would move what a later coordinate tap hits.
+    static var connectHardwareKeyboard: BatchPrimitive {
+        .hostAction(BatchHostAction(label: hardwareKeyboardLabel) { session, logger in
+            try await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
+        })
+    }
+}
+
 public struct BatchPlan {
     public let primitives: [BatchPrimitive]
 

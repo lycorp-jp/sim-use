@@ -14,19 +14,10 @@ public struct BatchPlanRunner {
 
     public func run(_ plan: BatchPlan) async throws {
         var pendingMergeable: [FBSimulatorHIDEvent] = []
-        // Once per plan, before its first key event (see the callee).
-        var keyboardPrepared = false
-
-        func prepareKeyboard(for event: FBSimulatorHIDEvent) async throws {
-            guard !keyboardPrepared, event.containsKeyboard else { return }
-            keyboardPrepared = true
-            await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
-        }
 
         func flushPending() async throws {
             guard !pendingMergeable.isEmpty else { return }
             let event = pendingMergeable.count == 1 ? pendingMergeable[0] : FBSimulatorHIDEvent.composite(pendingMergeable)
-            try await prepareKeyboard(for: event)
             try await HIDInteractor.performHIDEvent(event, in: session, logger: logger)
             pendingMergeable.removeAll(keepingCapacity: true)
         }
@@ -37,7 +28,6 @@ public struct BatchPlanRunner {
                 pendingMergeable.append(event)
             case .hidBarrier(let event):
                 try await flushPending()
-                try await prepareKeyboard(for: event)
                 try await HIDInteractor.performHIDEvent(event, in: session, logger: logger)
             case .hostSleep(let seconds):
                 try await flushPending()

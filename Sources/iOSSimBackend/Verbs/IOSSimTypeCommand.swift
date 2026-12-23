@@ -161,7 +161,7 @@ public struct IOSSimTypeCommand: SimUseExecutableCommand {
         // construction) on every call, which multiplies per character
         // typed. Only the HID connection inside is cached.
         let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
-        await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
+        try await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
         // One send per character, not per key event: every send ends with
         // the stabilization delay, so per key event is several times
         // slower. The whole text in one send is faster still, but the

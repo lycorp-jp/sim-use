@@ -39,11 +39,4 @@ struct TypeKeystrokeTests {
         #expect(try TextToHIDEvents.keystrokes(for: "").isEmpty)
         #expect(throws: (any Error).self) { try TextToHIDEvents.keystrokes(for: "猫") }
     }
-
-    @Test("A composite holding a key event counts as keyboard input")
-    func containsKeyboard() {
-        let keys: [FBSimulatorHIDEvent] = [.keyboard(direction: .down, keyCode: 4), .keyboard(direction: .up, keyCode: 4)]
-        #expect(FBSimulatorHIDEvent.composite(keys).containsKeyboard)
-        #expect(!FBSimulatorHIDEvent.delay(0.1).containsKeyboard)
-    }
 }
