@@ -59,7 +59,8 @@ public final class AndroidDeviceController {
     public func describeUI(
         serial: String,
         options: AndroidOutlineRenderer.RendererOptions = .default,
-        includeRaw: Bool = true
+        includeRaw: Bool = true,
+        writeCache: Bool = true
     ) throws -> DescribeUIResult {
         let client = bridge(serial: serial)
         _ = try client.ping()
@@ -94,7 +95,7 @@ public final class AndroidDeviceController {
         let rawJSON: JSONValue? = includeRaw ? try JSONValue.decode(from: rawBytes) : nil
 
         do {
-            try OutlineCache.write(outline: outline, udid: serial)
+            if writeCache { try OutlineCache.write(outline: outline, udid: serial) }
         } catch {
             // Best-effort: a cache write failure is non-fatal, but
             // log to stderr so a permissions / full-disk regression

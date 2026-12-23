@@ -400,6 +400,7 @@ run_tests() {
             "TouchTests"
             "TypeTests"
             "UICoordinateDefaultTests"
+            "WaitTests"
         )
     fi
 

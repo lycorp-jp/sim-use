@@ -38,6 +38,7 @@ ALL_SUITES=(
     "AndroidMultiTouchTests"
     "AndroidButtonTests"
     "AndroidDescribeUITests"
+    "AndroidWaitTests"
 )
 
 print_info()    { echo -e "${BLUE}ℹ️  $1${NC}"; }

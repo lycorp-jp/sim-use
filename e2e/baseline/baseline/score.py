@@ -135,6 +135,7 @@ def triage(codes: list[str], known: dict | None) -> tuple[list[str], list[str], 
 def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:
     listed = [e for e in elements if e["expect"] == "listed"]
     tapped = [e for e in listed if e["tappable"]]
+    optional = [e for e in elements if e["expect"] == "optional"]
     errors = [e["frame_error"] for e in listed if e["found"]]
     return {
         "expected": len(listed),
@@ -144,6 +145,8 @@ def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[fl
         "extras": len(extras),
         "duplicates": sum(e["duplicates"] for e in elements),
         "unwanted": sum(e["found"] for e in elements if e["expect"] == "absent"),
+        "optional": len(optional),
+        "optional_found": sum(e["found"] for e in optional),
         "frame_error_max": max(errors, default=None),
         "tappable": len(tapped),
         "tap_hits": sum(bool(e["tap"] and e["tap"]["hit"]) for e in tapped),

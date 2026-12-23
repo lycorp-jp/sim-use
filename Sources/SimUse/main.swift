@@ -123,6 +123,7 @@ struct SimUse: AsyncParsableCommand {
             Type.self,
             Paste.self,
             KeyboardState.self,
+            Wait.self,
             Swipe.self,
             Button.self,
             Touch.self,

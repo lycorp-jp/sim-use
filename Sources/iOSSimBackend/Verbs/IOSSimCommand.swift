@@ -46,6 +46,7 @@ public struct IOSSimCommand: ParsableCommand {
             IOSSimDescribeUICommand.self,
             IOSSimScreenshotCommand.self,
             IOSSimKeyboardStateCommand.self,
+            IOSSimWaitCommand.self,
             IOSSimGestureCommand.self,
             IOSSimMultiTouchCommand.self,
             IOSSimRecordVideoCommand.self,
