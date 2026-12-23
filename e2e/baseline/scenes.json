@@ -220,24 +220,14 @@
     "platform": "ios",
     "screen": "baseline-reorder",
     "before_taps": "trigger",
-    "known": {
-      "save-first": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "save-second": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "archive": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "delete": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"}
-    }
+    "known": {}
   },
   {
     "id": "ios-reorder-by-tap",
     "platform": "ios",
     "screen": "baseline-reorder",
     "before_taps": "tap:reorder",
-    "known": {
-      "save-first": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "save-second": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "archive": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"},
-      "delete": {"problems": ["wrong-target"], "ref": "alias", "why": "by design: @N is the coordinate of the last ui"}
-    }
+    "known": {}
   },
   {
     "id": "ios-web-view",
