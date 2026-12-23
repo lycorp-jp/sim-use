@@ -10,7 +10,7 @@ struct BaselineScorerTests {
     func pythonTests() async throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["python3", "e2e/baseline/tests/test_baseline.py"]
+        process.arguments = ["python3", "-m", "unittest", "discover", "-s", "e2e/baseline/tests"]
         process.currentDirectoryURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
         process.environment = ProcessInfo.processInfo.environment
