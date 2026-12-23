@@ -28,12 +28,17 @@ from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import SCHEMA, Adapter, ReadElement, Truth, TruthElement  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
 from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
-from baseline.score import SAME_ELEMENT, applicable, element_result, match, problems, summarize, triage  # noqa: E402
+from baseline.score import SAME_ELEMENT, applicable, element_result, match, problems, summarize, triage, untested_codes  # noqa: E402
 from baseline.sim_use import SimUse  # noqa: E402
 from baseline.web import WebPage  # noqa: E402
 
-#: How long a touch can take to arrive after the tool returned.
-TAP_ARRIVAL = 1.5
+#: How long a touch can take to arrive after the tool returned. A touch that
+#: arrives later counts for the next tap, so this is long enough for a busy
+#: machine. Only a tap that nothing receives waits this long.
+TAP_ARRIVAL = 8
+#: The same for the text of a field. Each field has a new scene, so a late text
+#: cannot count for the next one.
+INPUT_ARRIVAL = 1.5
 #: How long the correct text must stay in a field.
 VALUE_SETTLES = 0.5
 
@@ -170,7 +175,7 @@ def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
 
     result = timed(lambda: tool.fill(read, element.input), samples)
     since = time.monotonic()
-    arrival, last = since + TAP_ARRIVAL, value()
+    arrival, last = since + INPUT_ARRIVAL, value()
     # The expected text has to stay, also when it arrives at the last moment.
     while time.monotonic() < (since + VALUE_SETTLES if last == element.input else arrival):
         time.sleep(0.02)
@@ -179,7 +184,9 @@ def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
     return {"reported": result.ok, "expected": element.input, "value": last, "message": result.message}
 
 
-def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
+def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int, *, typing: bool = True) -> dict:
+    """`typing` is False when the input method of the device changes the text
+    of key presses. Fields with an ASCII text are then not filled."""
     android = scene.get("platform") == "android"
     orientation = scene.get("orientation", "portrait")
     if not android:
@@ -220,7 +227,10 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
             if item.truth.input is not None:
                 element["tap"]["field_found"] = found.get(item.truth.id) is not None
         for item, element in zip(matches, elements):
-            if item.truth.input is not None and item.read is not None:
+            if item.truth.input is None:
+                continue
+            element["input_skipped"] = item.truth.input.isascii() and not typing
+            if item.read is not None and not element["input_skipped"]:
                 found = fresh_reading(scene, device, tool)
                 field = found.get(item.truth.id)
                 element["input"] = fill(device, tool, field, item.truth, timing["fill"])
@@ -249,7 +259,7 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
     clean = True
     for element in scene["elements"]:
         entry = applicable(known.get(element["id"]), element)
-        new, expected, fixed = triage(problems(element), entry)
+        new, expected, fixed = triage(problems(element), entry, untested_codes(element))
         why = (entry or {}).get("why")
         if expected:
             print(f"  known    {element['id']}: {', '.join(expected)} ({why})")
@@ -263,6 +273,12 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
     if len(scene["extras"]) > 10:
         print(f"  extra    and {len(scene['extras']) - 10} more, see --output")
     return clean
+
+
+def types_exactly(platform_name: str, language: str) -> bool:
+    """False when an input method can change the text that a tool types. On iOS
+    typing presses keys. On Android sim-use sets the text of the field."""
+    return platform_name != "ios" or language.startswith("en")
 
 
 def host() -> dict[str, str]:
@@ -295,14 +311,16 @@ def command_run(args: argparse.Namespace) -> int:
         "device": about, "host": host(), "load_average": round(os.getloadavg()[0], 1), "scenes": [],
     }
     print(f"{tool.name} {result['tool']['version']} on {result['device']}, load {result['load_average']}")
-    if not result["device"]["language"].startswith("en"):
-        print("note: the device is not in English; its input method can change the text that a tool types")
+    typing = types_exactly(args.platform, about["language"])
+    if not typing:
+        print("note: the device is not in English, so its input method can change typed text; "
+              "fields with an ASCII text are skipped")
     clean = True
     try:
         for scene in scenes:
             source = WebPage(device, scene["web"]) if "web" in scene else device
             try:
-                outcome = run_scene(scene, source, tool, args.reads, args.cold_reads)
+                outcome = run_scene(scene, source, tool, args.reads, args.cold_reads, typing=typing)
             finally:
                 if source is not device:
                     source.close()
