@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 import Testing
 import Foundation
+import SimUseCore
 
 @Suite("Tap Command Tests", .serialized, .enabled(if: isE2EEnabled))
 struct TapTests {
+    @Test("Numbered tap uses the public snapshot and leaves its numbering intact")
+    func numberedTap() async throws {
+        let udid = try #require(defaultSimulatorUDID)
+        try await TestHelpers.launchPlaygroundApp(to: "tap-test")
+        let read = try await TestHelpers.runSimUseCommand("ui --json --no-raw", simulatorUDID: udid)
+        let cached = try OutlineCache.read(udid: udid)
+        let id = try #require(cached.snapshotId)
+        #expect(read.output.contains(id))
+        let back = try #require(cached.entries.first { $0.uniqueId == "BackButton" })
+        try await TestHelpers.runSimUseCommand("tap @\(back.aliases.at)", simulatorUDID: udid)
+        #expect(try OutlineCache.read(udid: udid) == cached)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let state = try await TestHelpers.getUIState()
+        #expect(UIStateParser.findElementContainingLabel(in: state, containing: "Tap Count:") == nil)
+    }
+
     @Test("Basic tap registers on screen")
     func basicTap() async throws {
         // Arrange

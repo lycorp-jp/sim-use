@@ -75,10 +75,10 @@ struct OutlineCachePayloadTests {
         let text = String(decoding: data, as: UTF8.self)
         // aliases.list is omitted — no `"list"` key for the v1 at-only entries.
         #expect(!text.contains("\"list\""))
-        // Region labels that are non-nil are serialised normally; the
-        // alias cache does not surface region on entries, so absence of
-        // a `region` key is fine too.
-        #expect(!text.contains("\"region\""))
+        // Headers can distinguish otherwise identical controls.
+        let decoded = try JSONDecoder().decode(OutlineCache.Payload.self, from: data)
+        #expect(decoded.entries[0].region == Outline.Region(kind: "Top"))
+        #expect(decoded.entries[1].region == Outline.Region(kind: "Group", label: "TabBar"))
     }
 
     @Test("nested ListAlias serialises as { scope, index }")

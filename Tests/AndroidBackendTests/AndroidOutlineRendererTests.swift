@@ -4,6 +4,26 @@ import XCTest
 import SimUseCore
 
 final class AndroidOutlineRendererTests: XCTestCase {
+    func testSourceOrderSurvivesVisualSort() {
+        let buttons = [500, 100].map { x in
+            ElementNode(
+                resourceId: "app:id/save", package: "app", className: "android.widget.Button",
+                text: "Save", contentDescription: "",
+                boundsInScreen: .init(left: x, top: 300, right: x + 120, bottom: 400), clickable: true
+            )
+        }
+        let root = ElementNode(
+            resourceId: "", package: "app", className: "android.widget.FrameLayout",
+            text: "", contentDescription: "", boundsInScreen: .init(left: 0, top: 0, right: 1080, bottom: 2400),
+            children: buttons
+        )
+        let outline = AndroidOutlineRenderer.render(root: root, display: nil)
+        let entries = OutlineCache.makePayload(outline: outline, udid: "test").entries
+        XCTAssertEqual(entries.map(\.x), [160, 560])
+        XCTAssertEqual(entries.map(\.sourceIndex), [1, 0])
+        XCTAssertEqual(entries.map(\.resourceId), ["save", "save"])
+    }
+
 
     /// Builds a minimal LINE-like a11y tree:
     ///   root window

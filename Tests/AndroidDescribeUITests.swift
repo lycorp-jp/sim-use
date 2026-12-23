@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SimUseCore
 import Testing
 
 @Suite("Android Describe-UI Tests", .serialized, .enabled(if: isAndroidE2EEnabled))
@@ -15,7 +16,11 @@ struct AndroidDescribeUITests {
         #expect(firstCell.label == "Row 1")
 
         // The `#N` alias must resolve end-to-end through the CLI selector.
+        let serial = try AndroidE2E.requireSerial()
+        let before = try OutlineCache.read(udid: serial)
+        #expect(before.snapshotId != nil)
         let tap = try await AndroidE2E.run("tap '#1'", allowFailure: true)
+        #expect(try OutlineCache.read(udid: serial) == before)
         #expect(tap.exitCode == 0, "tap '#1' should resolve the first list cell. Output: \(tap.output)")
     }
 

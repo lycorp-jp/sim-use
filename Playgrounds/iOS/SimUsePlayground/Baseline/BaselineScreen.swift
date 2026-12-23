@@ -17,8 +17,11 @@ struct BaselineScreen: View {
         ("baseline-dense-controls-scrolled", "Dense Controls, Scrolled", "The same controls at the end of the scroll view"),
         ("baseline-images", "Images", "Images with and without a name, alone and in cards"),
         ("baseline-images-scrolled", "Images, Scrolled", "The same images at the end of the scroll view"),
-        ("baseline-reorder", "Reorder", "Buttons that trade places after the reading")
-    ]
+        ("baseline-reorder", "Reorder", "Buttons that trade places after the reading"),
+        ("baseline-keypad", "Keypad", "A keypad that the app draws in the window of the keyboard")
+    ] + BaselineOverlay.allCases.map { overlay in
+        ("baseline-\(overlay.rawValue)", "Overlay: \(overlay.rawValue)", "Buttons in an overlay and behind it")
+    }
 
     let name: String
 
@@ -46,7 +49,11 @@ struct BaselineScreen: View {
         case "baseline-images-scrolled": { ImagesSceneController(scrolled: true) }
         case "baseline-reorder": { ReorderSceneController() }
         case "baseline-capture": { CaptureSceneController(scene: "capture") }
-        default: nil
+        case "baseline-keypad": { KeypadSceneController() }
+        default:
+            BaselineOverlay(rawValue: name.replacingOccurrences(of: "baseline-", with: "")).map { overlay in
+                { OverlaySceneController(overlay) }
+            }
         }
     }
 }

@@ -54,14 +54,9 @@ public final class AndroidDeviceController {
         BridgeClientRegistry.shared(for: serial, adb: adb)
     }
 
-    /// End-to-end describe-ui pipeline: ensure connection, fetch tree,
-    /// normalize, render, and write the outline cache.
-    public func describeUI(
-        serial: String,
-        options: AndroidOutlineRenderer.RendererOptions = .default,
-        includeRaw: Bool = true,
-        writeCache: Bool = true
-    ) throws -> DescribeUIResult {
+    func observe(
+        serial: String, options: AndroidOutlineRenderer.RendererOptions = .default
+    ) throws -> (root: ElementNode, outline: Outline, raw: Data) {
         let client = bridge(serial: serial)
         _ = try client.ping()
 
@@ -73,6 +68,18 @@ public final class AndroidDeviceController {
 
         let outline = AndroidOutlineRenderer.render(root: root, display: decoded.display, options: options)
 
+        return (root, outline, rawBytes)
+    }
+
+    /// End-to-end describe-ui pipeline: ensure connection, fetch tree,
+    /// normalize, render, and write the outline cache.
+    public func describeUI(
+        serial: String,
+        options: AndroidOutlineRenderer.RendererOptions = .default,
+        includeRaw: Bool = true,
+        writeCache: Bool = true
+    ) throws -> DescribeUIResult {
+        let (root, outline, rawBytes) = try observe(serial: serial, options: options)
         // Timing-insensitive crash detection: if the system crash dialog
         // ("<app> keeps stopping") is on screen, surface it as a banner
         // above the outline (so the default text surface can't miss it)
@@ -94,17 +101,18 @@ public final class AndroidDeviceController {
         // for `--json` output (the only consumer of `raw`).
         let rawJSON: JSONValue? = includeRaw ? try JSONValue.decode(from: rawBytes) : nil
 
-        do {
-            if writeCache { try OutlineCache.write(outline: outline, udid: serial) }
-        } catch {
-            // Best-effort: a cache write failure is non-fatal, but
-            // log to stderr so a permissions / full-disk regression
-            // is debuggable. iOS describe-ui uses the same shape
-            // via `SimUseLogger`; we don't have a logger here yet,
-            // so write directly to standardError.
-            FileHandle.standardError.write(
-                Data("warning: failed to write outline cache for \(serial): \(error.localizedDescription)\n".utf8)
-            )
+        var snapshotId: String?
+        if writeCache {
+            let payload = OutlineCache.makePayload(outline: outline, udid: serial, appPackage: root.package)
+            do {
+                try OutlineCache.writePayload(payload, udid: serial)
+                snapshotId = payload.snapshotId
+            } catch {
+                OutlineCache.invalidate(udid: serial)
+                FileHandle.standardError.write(
+                    Data("warning: failed to write outline cache for \(serial): \(error.localizedDescription)\n".utf8)
+                )
+            }
         }
 
         return DescribeUIResult(
@@ -116,6 +124,7 @@ public final class AndroidDeviceController {
             screen: outline.screen,
             appLabel: outline.appLabel,
             appPackage: root.package,
+            snapshotId: snapshotId,
             crashDialog: crashDialog
         )
     }

@@ -33,6 +33,7 @@ public struct DescribeUIResult: Codable, Equatable, Sendable {
     public let appLabel: String
     /// iOS = `CFBundleIdentifier`; Android = a11y tree root `package`.
     public let appPackage: String
+    public let snapshotId: String?
     /// Android-only, app-agnostic crash-dialog signal (issue: timing-
     /// insensitive crash detection). Non-nil when the system "<app> keeps
     /// stopping" dialog is on screen; the same fact is rendered as a banner
@@ -49,6 +50,7 @@ public struct DescribeUIResult: Codable, Equatable, Sendable {
         screen: Outline.Frame,
         appLabel: String,
         appPackage: String,
+        snapshotId: String? = nil,
         crashDialog: CrashDialogSignal? = nil
     ) {
         self.platform = platform
@@ -59,6 +61,7 @@ public struct DescribeUIResult: Codable, Equatable, Sendable {
         self.screen = screen
         self.appLabel = appLabel
         self.appPackage = appPackage
+        self.snapshotId = snapshotId
         self.crashDialog = crashDialog
     }
 }

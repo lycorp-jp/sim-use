@@ -144,10 +144,11 @@ def tap_after_change(how: str, scene: dict, device, tool: Adapter, elements: lis
         element["tap"] = tap_found(device, tool, found, element["id"], timing)
 
 
-def tap_found(device, tool: Adapter, found: dict, target: str, timing: dict[str, list[float]]) -> dict:
+def tap_found(device, tool: Adapter, found: dict, target: str, timing: dict[str, list[float]],
+              *, transition: TruthElement | None = None) -> dict:
     if (read := found.get(target)) is None:
         return {"reported": False, "hit": False, "received": [], "ref": "", "message": "not in this reading"}
-    return tap(device, tool, read, target, timing)
+    return tap(device, tool, read, target, timing, transition=transition)
 
 
 def fresh_reading(scene: dict, device, tool: Adapter) -> dict:
@@ -183,6 +184,8 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
     orientation = scene.get("orientation", "portrait")
     if not android:
         device.turn(orientation)
+        if scene.get("software_keyboard"):
+            device.allow_software_keyboard()
     truth = device.open(scene["screen"])
     if android:
         # Android scenes keep the rotation that the caller set.
@@ -209,13 +212,11 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
         tap_after_change(how, scene, device, tool, [element for _, element in pending], timing)
     else:
         for item, element in pending:
-            if item.truth.input is None:
-                transition = item.truth if scene.get("read_after_tap") == item.truth.id else None
-                element["tap"] = tap(device, tool, item.read, item.truth.id, timing, transition=transition)
-            else:
-                # The keyboard of the field before can move the page.
-                found = fresh_reading(scene, device, tool)
-                element["tap"] = tap_found(device, tool, found, item.truth.id, timing)
+            # The keyboard of the field before can move the page.
+            reopen = scene.get("reopen") or item.truth.input is not None
+            found = fresh_reading(scene, device, tool) if reopen else {item.truth.id: item.read}
+            transition = item.truth if scene.get("read_after_tap") == item.truth.id else None
+            element["tap"] = tap_found(device, tool, found, item.truth.id, timing, transition=transition)
         for item, element in zip(matches, elements):
             if item.truth.input is not None and item.read is not None:
                 found = fresh_reading(scene, device, tool)
@@ -253,8 +254,10 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
         if new:
             clean = False
             print(f"  PROBLEM  {element['id']}: {', '.join(new)}")
-    for extra in scene["extras"]:
+    for extra in scene["extras"][:10]:
         print(f"  extra    {extra}")
+    if len(scene["extras"]) > 10:
+        print(f"  extra    and {len(scene['extras']) - 10} more, see --output")
     return clean
 
 

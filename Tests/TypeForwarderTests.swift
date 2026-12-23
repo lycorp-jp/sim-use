@@ -21,6 +21,7 @@ struct TypeForwarderTests {
         } catch {
             #expect(!error.localizedDescription.contains("猫"))
             #expect(error.localizedDescription.contains("keyboard"))
+            #expect(error.localizedDescription.contains("`paste`"))
         }
     }
 
