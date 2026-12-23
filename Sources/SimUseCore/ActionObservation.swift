@@ -205,8 +205,11 @@ public enum ActionSettle {
     /// result (`unknown`) and must not make the command fail or repeat.
     /// `baseline` is the last read the agent made, fixed before the action;
     /// nil when there is none.
+    /// `highest` is the highest `@N` given since the last `ui`; nil takes
+    /// the highest of `baseline`.
     public static func observe(
         baseline: [OutlineDiff.Item]?,
+        highest: Int? = nil,
         settings: Settings,
         now: () -> TimeInterval,
         sleep: (TimeInterval) async throws -> Void,
@@ -304,6 +307,7 @@ public enum ActionSettle {
         }
 
         let diff = OutlineDiff.between(old: baseline, new: last.entries.map(OutlineDiff.Item.init))
+        let highest = highest ?? baseline.compactMap(\.alias).max() ?? 0
         let emptied = settled && Self.emptied(from: baseline, to: last)
         let usable = settled && !settings.withholdText && !emptied
         // More than the limit changed: the lines would repeat the old
@@ -314,7 +318,7 @@ public enum ActionSettle {
         // screen changed, an element at the place of an old one is another
         // element and not the old one with a new text.
         let kept = whole ? diff.kept.filter { !diff.keptByPlace.contains($0.key) } : diff.kept
-        let numbers = usable ? Self.numbers(for: last.entries, above: baseline, kept: kept) : nil
+        let numbers = usable ? Self.numbers(for: last.entries, above: highest, kept: kept) : nil
         let plainLines = settings.withholdText ? [] : diff.lines(limit: settings.lineLimit, newNumbers: false)
         var observation = ActionObservation(
             outcome: settled ? (diff.isEmpty ? .noChange : .changed) : .notSettled,
@@ -338,12 +342,13 @@ public enum ActionSettle {
     }
 
     /// The `@N` of a read to the `@N` an action prints for it. A number
-    /// of the last read is never given to another element: an element
-    /// in `kept` has its old number, every other one a number above all
-    /// of the last read. So a number the agent remembers names the same
-    /// element or none, until the next `ui` counts from 1 again.
-    static func numbers(for entries: [Outline.Entry], above baseline: [OutlineDiff.Item], kept: [Int: Int] = [:]) -> [Int: Int] {
-        var next = (baseline.compactMap(\.alias).max() ?? 0) + 1
+    /// is never given to another element: an element in `kept` has its
+    /// old number, every other one a number above `highest`, the highest
+    /// number given since the last `ui`. So a number the agent remembers
+    /// names the same element or none, until the next `ui` counts from 1
+    /// again.
+    static func numbers(for entries: [Outline.Entry], above highest: Int, kept: [Int: Int] = [:]) -> [Int: Int] {
+        var next = highest + 1
         var numbers: [Int: Int] = [:]
         for entry in entries {
             if let old = kept[entry.aliases.at] {
@@ -382,12 +387,18 @@ extension ActionSettle {
         public let appPackage: String?
         /// The row aliases of the last read by `@N`.
         public let rows: [Int: Outline.ListAlias]
+        /// The highest `@N` given since the last `ui`.
+        public let highest: Int
 
-        public init(items: [OutlineDiff.Item]?, snapshotId: String?, appPackage: String?, rows: [Int: Outline.ListAlias] = [:]) {
+        public init(
+            items: [OutlineDiff.Item]?, snapshotId: String?, appPackage: String?,
+            rows: [Int: Outline.ListAlias] = [:], highest: Int = 0
+        ) {
             self.items = items
             self.snapshotId = snapshotId
             self.appPackage = appPackage
             self.rows = rows
+            self.highest = highest
         }
 
         public static func read(udid: String, home: URL = OutlineCache.homeDirectory) -> Baseline {
@@ -398,7 +409,8 @@ extension ActionSettle {
                 items: payload.entries.map(OutlineDiff.Item.init),
                 snapshotId: payload.snapshotId,
                 appPackage: payload.appPackage,
-                rows: payload.rows
+                rows: payload.rows,
+                highest: max(payload.highestNumber ?? 0, payload.entries.map(\.aliases.at).max() ?? 0)
             )
         }
     }
@@ -425,7 +437,7 @@ extension ActionSettle {
             // Nothing of another app's screen is an element of the last
             // read: every number is new.
             whole = true
-            numbers = result.settled.map { Self.numbers(for: $0.entries, above: baseline.items ?? []) }
+            numbers = result.settled.map { Self.numbers(for: $0.entries, above: baseline.highest) }
         }
         guard result.settled != nil, let payload else {
             if result.observation.appChange != nil { result.withdrawNumbers() }
@@ -437,7 +449,7 @@ extension ActionSettle {
             result.withdrawNumbers()
             return result.observation
         }
-        let table = payload.renumbered(numbers ?? [:])
+        let table = payload.renumbered(numbers ?? [:], highest: baseline.highest)
         do {
             try OutlineCache.writePayload(table, udid: udid, home: home)
             result.observation.snapshotId = table.snapshotId
@@ -483,7 +495,7 @@ extension OutlineCache.Payload {
 extension OutlineCache.Payload {
     /// The same read under the numbers an action printed. The row
     /// aliases stay those of the read: `#N` is the place in the list.
-    func renumbered(_ numbers: [Int: Int]) -> OutlineCache.Payload {
+    func renumbered(_ numbers: [Int: Int], highest: Int) -> OutlineCache.Payload {
         OutlineCache.Payload(
             version: version, udid: udid, capturedAt: capturedAt, screen: screen,
             entries: entries.map { entry in
@@ -494,7 +506,8 @@ extension OutlineCache.Payload {
                     states: entry.states, region: entry.region, valueDigest: entry.valueDigest
                 )
             },
-            orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID
+            orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID,
+            highestNumber: max(highest, numbers.values.max() ?? 0)
         )
     }
 }

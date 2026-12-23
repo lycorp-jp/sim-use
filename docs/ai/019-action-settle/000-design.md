@@ -71,8 +71,13 @@ snapshot id of the baseline and of the result.
 ### How two reads are compared
 
 `OutlineDiff` pairs the elements of two reads in four passes, each on what
-the earlier passes left: identical content; the same identifier and role; the
-same role and label, nearest first; the same role and frame. A pair from the
+the earlier passes left: identical content; the same identifier and role,
+when only one element on each side has it; the same role and label, nearest
+first; the same role and frame. The last two do not pair elements whose
+identifiers differ. A pair keeps its number (see Numbers), so a pair has to
+be the same element and not only a likely one: a button with another
+identifier at the place of an old one is another button, and rows that
+share an identifier are told apart by their text and not by their order. A pair from the
 first pass is unchanged, a pair from the later passes is `changed`, and what
 is left is `added` or `removed`. The identifier comes before the label so
 that a renamed button with a stable identifier is one change. Two buttons
@@ -101,7 +106,13 @@ before the reordering hit another button and reported success.
   names the same element or nothing, and a command that uses it fails
   instead of touching an element of the new screen.
 - When another app is in front, every element is new.
-- Only `ui` counts from 1 again.
+- Only `ui` counts from 1 again. The table an action writes carries the
+  highest number given since then (`highestNumber`), so that the number of
+  an element that went away is not given again by a later action, also after
+  another app was in front.
+- The tap verification of 017 compares the cached read with a fresh one
+  without `@N`: the cache has the numbers that were printed, and a fresh
+  read counts from 1.
 
 The table that is written is the last read under the printed numbers, and
 the printed screen is the text of `ui` with the numbers replaced at the start

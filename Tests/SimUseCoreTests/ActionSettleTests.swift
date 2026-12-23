@@ -19,9 +19,10 @@ private final class Stage: @unchecked Sendable {
 
     init(screen: @escaping (TimeInterval) -> [Outline.Entry]) { self.screen = screen }
 
-    func observe(baseline: [Outline.Entry]?, settings: ActionSettle.Settings) async -> ActionSettle.Result {
+    func observe(baseline: [Outline.Entry]?, highest: Int? = nil, settings: ActionSettle.Settings) async -> ActionSettle.Result {
         await ActionSettle.observe(
             baseline: baseline?.map(OutlineDiff.Item.init),
+            highest: highest,
             settings: settings,
             now: { self.time },
             sleep: { self.time += $0 },
@@ -371,6 +372,58 @@ struct ActionSettleTests {
         // The table has the number that was printed, not the one of the read.
         #expect(observation.lines.first == "+ @2  Button  \"Done\"  (0,100 100x40)")
         #expect(table.entries.map(\.aliases.at) == [2])
+    }
+
+    @Test("a number that went away is not given again by a later action")
+    func numbersAreNotReusedAcrossActions() async throws {
+        let home = try temporaryHome()
+        let first = [entry("A", at: 1), entry("B", at: 2, y: 50)]
+        try OutlineCache.writePayload(payload(first, app: "app.one"), udid: "u", home: home)
+
+        // The first action removes B, which had the highest number.
+        var baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        let second = [entry("A", at: 1)]
+        var result = await Stage { _ in second }.observe(baseline: first, highest: baseline.highest, settings: quick)
+        _ = ActionSettle.conclude(result, baseline: baseline, payload: payload(second, app: "app.one"), screen: "S", udid: "u", home: home)
+        #expect(try OutlineCache.read(udid: "u", home: home).highestNumber == 2)
+
+        // The second one adds Delete: it must not become @2.
+        baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        #expect(baseline.highest == 2)
+        let third = [entry("A", at: 1), entry("Delete", at: 2, y: 300)]
+        result = await Stage { _ in third }.observe(baseline: second, highest: baseline.highest, settings: quick)
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(third, app: "app.one"), screen: "S", udid: "u", home: home)
+        #expect(observation.lines == ["+ @3  Button  \"Delete\"  (0,300 100x40)"])
+        let table = try OutlineCache.read(udid: "u", home: home)
+        #expect(table.entries.map(\.aliases.at) == [1, 3])
+        #expect(table.highestNumber == 3)
+
+        // Another app in front does not start the numbers again either.
+        baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        let other = [entry("Other", at: 1)]
+        result = await Stage { _ in other }.observe(baseline: third, highest: baseline.highest, settings: quick)
+        _ = ActionSettle.conclude(result, baseline: baseline, payload: payload(other, app: "app.two"), screen: "S", udid: "u", home: home)
+        #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [4])
+    }
+
+    @Test("a button with another identifier at the place of an old one does not get its number")
+    func otherButtonAtTheSamePlace() async throws {
+        func button(_ label: String, id: String, at: Int) -> Outline.Entry {
+            Outline.Entry(
+                aliases: Outline.Aliases(at: at), role: "Button", label: label,
+                frame: Outline.Frame(x: 0, y: 50, width: 100, height: 40),
+                region: Outline.Region(kind: "content"), states: [], uniqueId: id
+            )
+        }
+        let home = try temporaryHome()
+        let before = [entry("Title", role: "Heading", at: 1), button("Save", id: "save", at: 2)]
+        try OutlineCache.writePayload(payload(before, app: "app.one"), udid: "u", home: home)
+        let baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        let after = [entry("Title", role: "Heading", at: 1), button("Delete", id: "delete", at: 2)]
+        let result = await Stage { _ in after }.observe(baseline: before, highest: baseline.highest, settings: quick)
+        let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(after, app: "app.one"), screen: "S", udid: "u", home: home)
+        #expect(observation.lines == ["+ @3  Button  \"Delete\"  (0,50 100x40)  #delete", "- was @2  Button  \"Save\""])
+        #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [1, 3])
     }
 
     @Test("another app in front: its whole screen is given, with the numbers of the read")

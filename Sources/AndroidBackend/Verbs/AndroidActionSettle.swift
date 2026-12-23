@@ -23,6 +23,7 @@ public enum AndroidActionSettle {
             let last = LastRead()
             let result = await ActionSettle.observe(
                 baseline: baseline.items,
+                highest: baseline.highest,
                 settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText),
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await Task.sleep(for: .seconds($0)) },

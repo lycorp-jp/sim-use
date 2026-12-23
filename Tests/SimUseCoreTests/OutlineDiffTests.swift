@@ -132,6 +132,33 @@ struct OutlineDiffTests {
         #expect(swapped.kept == [1: 2, 2: 1])
     }
 
+    @Test("an element with another identifier is another element, also at the same place or with the same text")
+    func otherIdentifierIsNotThePair() {
+        let atPlace = OutlineDiff.between(
+            old: [item("Save", alias: 1, id: "save")],
+            new: [item("Delete", alias: 1, id: "delete")]
+        )
+        #expect(atPlace.counts == "+1 -1")
+        #expect(atPlace.kept.isEmpty)
+
+        let sameText = OutlineDiff.between(
+            old: [item("Open", alias: 1, id: "first")],
+            new: [item("Open", alias: 1, y: 50, id: "second")]
+        )
+        #expect(sameText.counts == "+1 -1")
+        #expect(sameText.kept.isEmpty)
+    }
+
+    @Test("rows that share an identifier are paired by their text, not by their order")
+    func sharedIdentifier() {
+        let old = [item("Alice", alias: 1, id: "row"), item("Bob", alias: 2, y: 50, id: "row")]
+        let new = [item("Bob", alias: 1, id: "row"), item("Alice", alias: 2, y: 50, id: "row")]
+        let diff = OutlineDiff.between(old: old, new: new)
+        // Bob is first now and was @2.
+        #expect(diff.kept == [1: 2, 2: 1])
+        #expect(diff.counts == "~2")
+    }
+
     @Test("quotes and line breaks in a label stay on one line")
     func escaping() {
         let diff = OutlineDiff.between(old: [], new: [item("Say \"hi\"\nnow", alias: 1)])

@@ -323,15 +323,14 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 `tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
 
 ```
-✓ Tap at (83.0, 606.0) completed successfully
-sent, changed: +1 -1 ~1 compared with your last read, settled after 0.94s
-+ @33  StaticText  "4"  (316,195 32x57)
-~ @28  Button  "Selected"  "Down" -> "Selected", id arrow.down -> checkmark
-- was @13  StaticText  "・"
+✓ Tap at (319.0, 539.0) completed successfully
+sent, changed: +1 -1 compared with your last read, settled after 0.67s
++ @32  StaticText  "3"  (229,195 31x57)
+- was @12  StaticText  "・"
 Your earlier @N still name the same elements; new elements have new numbers.
 ```
 
-`+` is a new element, `-` one that is gone, `~` one that changed. When more than 20 lines changed, the new screen is printed instead, as `ui` prints it:
+`+` is a new element, `-` one that is gone, `~` one that changed (`~ @32 #2  CheckBox  "Haptic Feedback"  value now "1", unchecked -> selected`). When more than 20 lines changed, the new screen is printed instead, as `ui` prints it:
 
 ```
 ✓ Tap at (201.0, 822.0) completed successfully

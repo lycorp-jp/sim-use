@@ -26,6 +26,11 @@ public enum OutlineCache {
         public let snapshotId: String?
         public let appPackage: String?
         public let processID: Int?
+        /// The highest `@N` given since the last `ui`, when an action
+        /// wrote this table. A number is not given twice before the next
+        /// `ui`, also when the element that had it is gone. Nil in a
+        /// table that `ui` wrote: there it is the highest of the entries.
+        public let highestNumber: Int?
 
         public init(
             version: Int,
@@ -36,7 +41,8 @@ public enum OutlineCache {
             orientation: String? = nil,
             snapshotId: String? = nil,
             appPackage: String? = nil,
-            processID: Int? = nil
+            processID: Int? = nil,
+            highestNumber: Int? = nil
         ) {
             self.version = version
             self.udid = udid
@@ -47,6 +53,7 @@ public enum OutlineCache {
             self.snapshotId = snapshotId
             self.appPackage = appPackage
             self.processID = processID
+            self.highestNumber = highestNumber
         }
 
         public struct Size: Codable, Equatable, Sendable {
