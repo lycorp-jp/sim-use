@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from baseline.compare import compare, differences  # noqa: E402
 from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
+from baseline.device import IOSSimulator  # noqa: E402
 from baseline.rotate import RotationError, rotate  # noqa: E402
 from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
 from baseline.score import applicable, element_result, match, problems, summarize, triage  # noqa: E402
@@ -91,6 +92,32 @@ class MatchTests(unittest.TestCase):
             back = match(layers, [ReadElement("FRONT", Frame(10, 10, 12, 12)),
                                   ReadElement("BACK", Frame(10, 10, 12, 12), id=id)])[0][0]
             self.assertEqual(problems(element_result(back)), ["unwanted"])
+
+    def test_a_key_of_the_keyboard_is_not_the_hidden_element_behind_it(self):
+        [back], _ = match(truth(icon("back", expect="absent")), [ReadElement("I", Frame(10, 10, 12, 12))])
+        self.assertEqual(problems(element_result(back)), [])
+
+
+class SoftwareKeyboardTests(unittest.TestCase):
+    """The setting stays in the simulator, so only a scene that needs it changes it."""
+
+    def setting_changes(self, **scene) -> list[tuple]:
+        device = IOSSimulator("UDID")
+        tool = Adapter("", {})
+        with patch.object(tool, "read", return_value=[]), \
+                patch.object(device, "_simctl") as simctl, patch.object(device, "turn"), \
+                patch.object(device, "_container", return_value=Path("/nonexistent")), \
+                patch.object(device, "_answers", return_value=truth()), patch.object(device, "events", return_value=[]):
+            run.run_scene({"id": "s", "screen": "s", **scene}, device, tool, reads=0, cold_reads=0)
+        self.assertIn("launch", [call.args[0] for call in simctl.call_args_list])
+        return [call.args[-3:] for call in simctl.call_args_list if "defaults" in call.args]
+
+    def test_a_scene_with_the_software_keyboard_turns_it_on(self):
+        self.assertEqual(self.setting_changes(software_keyboard=True),
+                         [("AutomaticMinimizationEnabled", "-bool", "false")])
+
+    def test_another_scene_leaves_the_setting_alone(self):
+        self.assertEqual(self.setting_changes(), [])
 
 
 class ProblemTests(unittest.TestCase):
@@ -374,9 +401,56 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(list(known_on(scene, self.PHONE)), ["a"])
         self.assertEqual(list(known_on(scene, self.PAD)), ["a", "b"])
 
+    def test_a_known_problem_can_be_limited_to_a_device(self):
+        scene = {"known": {"a": {"problems": ["unwanted"], "why": "x", "devices": ["iPad"]}}}
+        self.assertEqual(list(known_on(scene, self.PHONE)), [])
+        self.assertEqual(list(known_on(scene, self.PAD)), ["a"])
+
     def test_the_ids_in_scenes_json_are_unique(self):
         ids = [scene["id"] for scene in load_scenes()]
         self.assertEqual(len(set(ids)), len(ids))
+
+
+class MenuDevice:
+    """Three items that any touch closes."""
+
+    def turn(self, _: str) -> None:
+        pass
+
+    def open(self, _: str) -> Truth:
+        self.is_open, self.log = True, []
+        return truth(*(icon(id, 10 + 20 * n, tappable=True) for n, id in enumerate("abc")))
+
+    def events(self) -> list[dict]:
+        return self.log
+
+    def touch(self, id: str | None) -> None:
+        self.log.append({"id": id, "time": 0} if self.is_open and id else {"time": 0})
+        self.is_open = False
+
+
+class ReopenTests(unittest.TestCase):
+    def score(self, **scene) -> dict[str, list[str]]:
+        """A tool that misses the first item and hits the others."""
+        device = MenuDevice()
+
+        class Tool(Adapter):
+            def read(self):
+                return [ReadElement(id.upper(), Frame(10 + 20 * n, 10, 12, 12), id=id)
+                        for n, id in enumerate("abc") if device.is_open]
+
+            def tap(self, element):
+                device.touch(None if element.id == "a" else element.id)
+                return TapResult(ok=True)
+
+        result = run.run_scene({"id": "s", "screen": "s", **scene}, device, Tool("", {}), reads=1, cold_reads=1)
+        return {e["id"]: problems(e) for e in result["elements"]}
+
+    def test_a_missed_tap_does_not_change_the_next_result(self):
+        self.assertEqual(self.score(reopen=True), {"a": ["false-tap"], "b": [], "c": []})
+
+    def test_without_reopen_the_first_touch_closes_the_menu_for_the_others(self):
+        self.assertEqual(self.score(), {"a": ["false-tap"], "b": ["false-tap"], "c": ["false-tap"]})
 
 
 class RotateTests(unittest.TestCase):

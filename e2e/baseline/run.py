@@ -131,6 +131,8 @@ def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
 
 def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -> dict:
     device.turn(scene.get("orientation", "portrait"))
+    if scene.get("software_keyboard"):
+        device.allow_software_keyboard()
     truth = device.open(scene["screen"])
     timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []}
     for _ in range(cold_reads):
@@ -154,12 +156,10 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int) -
         tap_after_change(how, scene, device, tool, [element for _, element in pending], timing)
     else:
         for item, element in pending:
-            if item.truth.input is None:
-                element["tap"] = tap(device, tool, item.read, item.truth.id, timing["tap"], timing["tap_arrival"])
-            else:
-                # The keyboard of the field before can move the page.
-                found = fresh_reading(scene, device, tool)
-                element["tap"] = tap_found(device, tool, found, item.truth.id, timing)
+            # The keyboard of the field before can move the page.
+            reopen = scene.get("reopen") or item.truth.input is not None
+            found = fresh_reading(scene, device, tool) if reopen else {item.truth.id: item.read}
+            element["tap"] = tap_found(device, tool, found, item.truth.id, timing)
         for item, element in zip(matches, elements):
             if item.truth.input is not None and item.read is not None:
                 found = fresh_reading(scene, device, tool)
@@ -197,8 +197,10 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
         if new:
             clean = False
             print(f"  PROBLEM  {element['id']}: {', '.join(new)}")
-    for extra in scene["extras"]:
+    for extra in scene["extras"][:10]:
         print(f"  extra    {extra}")
+    if len(scene["extras"]) > 10:
+        print(f"  extra    and {len(scene['extras']) - 10} more, see --output")
     return clean
 
 
