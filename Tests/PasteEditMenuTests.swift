@@ -535,6 +535,16 @@ struct PasteEditMenuTests {
         #expect(throws: (any Error).self) { try PasteEditMenu.validatePresentation(in: roots, web: true) }
     }
 
+    @Test("A web editor without a verified frame must not fall back to the native menu key")
+    func unplacedWebEditor() throws {
+        let missing = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"TextField","traits":["TextEntry","IsEditing","WebContent"]}]
+        """.utf8))
+        #expect(throws: (any Error).self) { try PasteEditMenu.resolvedWebFrame(in: missing) }
+        #expect(try PasteEditMenu.resolvedWebFrame(in: []) == nil)
+        #expect(try PasteEditMenu.resolvedWebFrame(in: callout()) != nil)
+    }
+
     @Test("Only one focused field of a web page is a web field")
     func focusedWebField() throws {
         let web = try callout()

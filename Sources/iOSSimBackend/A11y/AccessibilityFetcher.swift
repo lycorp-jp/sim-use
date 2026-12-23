@@ -91,7 +91,8 @@ public struct AccessibilityFetcher {
         maxProbes: Int = 300,
         minCellSize: Double = 14,
         seedCellWidth: Double = 160,
-        seedCellHeight: Double = 80
+        seedCellHeight: Double = 80,
+        verifyWebFocus: Bool = false
     ) async throws -> FetchResult {
         let perf = PerfLog.start()
 
@@ -255,6 +256,7 @@ public struct AccessibilityFetcher {
         let recovered = try await RemoteFrameCorrector.recover(
             in: info,
             display: rawDisplayFrame(in: rawRoots(of: info)),
+            verifyWebFocus: verifyWebFocus,
             probe: recoveryProbe
         ) { info, probe in
             try await CollapsedChildrenRecovery.recover(
@@ -366,9 +368,10 @@ public struct AccessibilityFetcher {
 
     public static func fetchAccessibilityElementsWithCalibration(
         for simulatorUDID: String,
-        logger: SimUseLogger
+        logger: SimUseLogger,
+        verifyWebFocus: Bool = false
     ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
-        let result = try await fetchAccessibilityInfo(for: simulatorUDID, point: nil, logger: logger)
+        let result = try await fetchAccessibilityInfo(for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus)
         let decoder = JSONDecoder()
 
         // The root shape is normally an array of elements (nested-format output

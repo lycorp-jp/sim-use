@@ -333,6 +333,15 @@ enum PasteEditMenu {
         return CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
     }
 
+    static func resolvedWebFrame(in roots: [AccessibilityElement]) throws -> CGRect? {
+        if let frame = focusedWebField(in: roots) { return frame }
+        // A missing frame does not make an editing web field a native field.
+        if editingTargets(in: roots).contains(where: { $0.traits?.contains("WebContent") == true }) {
+            throw CLIError(errorDescription: "Could not verify the position of the focused web field. No paste action was sent. Check the field and its position before trying again.")
+        }
+        return nil
+    }
+
     /// Where to touch the focused web field. When a press on an explicit
     /// target leaves the focus in a field somewhere else, that field can be
     /// the wrong one, so it must not get another touch.

@@ -226,3 +226,64 @@ struct RemoteFrameCorrectorTests {
         return await RemoteFrameCorrector.correct(hit, at: point, tree: screen.tree, display: FakeScreen.display) { screen.hit($0) }
     }
 }
+
+@Suite("Paste in a remote page with unknown placement")
+@MainActor
+struct UnplacedWebFieldTests {
+    private let field = CGRect(x: 31, y: 238, width: 162, height: 32)
+
+    private func read(forPaste: Bool, change: String = "") async throws -> (frame: CGRect?, probes: [CGPoint]) {
+        let screen = FakeScreen()
+        let sample = CGPoint(x: 80, y: 240)
+        var editor = FakeScreen.node(.init(pid: 2, label: "Message", area: field, frame: field, role: "AXTextField"))
+        editor["traits"] = ["WebContent", "TextEntry", "IsEditing"]
+        // A different control in the same process fails the placement check.
+        let wrong = FakeScreen.node(.init(pid: 2, label: "Other", area: .zero, frame: CGRect(x: 240, y: 300, width: 50, height: 20)))
+        var points: [CGPoint] = []
+        let result = try await RemoteFrameCorrector.recover(in: screen.tree, display: FakeScreen.display, verifyWebFocus: forPaste, probe: { point in
+            points.append(point)
+            if point == CGPoint(x: 40, y: 40) { return wrong }
+            guard self.field.contains(point) else { return nil }
+            var hit = editor
+            if point == CGPoint(x: self.field.midX, y: self.field.midY) {
+                switch change {
+                case "pid": hit["pid"] = 3
+                case "focus": hit["traits"] = ["WebContent", "TextEntry"]
+                case "label": hit["AXLabel"] = "Search"
+                case "covered": return nil
+                case "value": hit["AXValue"] = "Edited"
+                case "id": hit["AXUniqueId"] = "Search"
+                case "moved": hit["frame"] = ["x": 31, "y": 390, "width": 162, "height": 32]
+                default: break
+                }
+            }
+            return hit
+        }) { _, probe in
+            let other = try await probe(CGPoint(x: 40, y: 40))
+            let current = try await probe(sample)
+            var nodes = [try #require(other), try #require(current)]
+            if change == "multiple" { nodes.append(editor) }
+            return nodes as NSArray
+        }
+        let nodes = try #require(result.tree as? [[String: Any]])
+        #expect(result.advisory?.kind == .remoteFramesUnknown)
+        #expect(nodes[0]["frame"] == nil)
+        return (CollapsedChildrenRecovery.rect(of: nodes[1]), points)
+    }
+
+    @Test("Only Paste verifies the current web field, with three additional point queries")
+    func currentFrame() async throws {
+        let normal = try await read(forPaste: false)
+        let paste = try await read(forPaste: true)
+        #expect(normal.frame == nil)
+        #expect(paste.frame == field)
+        #expect(paste.probes.count == normal.probes.count + 3)
+        #expect(paste.probes.last == CGPoint(x: field.midX, y: field.midY))
+    }
+
+    @Test("Do not use a field that changed or cannot be identified", arguments: ["pid", "focus", "label", "covered", "multiple", "value", "id", "moved"])
+    func unverifiable(_ change: String) async throws {
+        let result = try await read(forPaste: true, change: change)
+        #expect(result.frame == nil)
+    }
+}

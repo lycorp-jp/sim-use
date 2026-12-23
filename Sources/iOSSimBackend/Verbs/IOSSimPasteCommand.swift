@@ -340,7 +340,9 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         // The tree without probes has no web content. A native field that has
         // the focus is in it, so only the other cases need the slower read.
         guard !PasteEditMenu.hasEditingTarget(in: lightweight) else { return nil }
-        let roots = try await AccessibilityFetcher.fetchAccessibilityElements(for: device.resolved, logger: logger)
+        let roots = try await AccessibilityFetcher.fetchAccessibilityElementsWithCalibration(
+            for: device.resolved, logger: logger, verifyWebFocus: true
+        ).roots
         var field = roots
         if PasteEditMenu.focusedWebField(in: field) == nil {
             // An open callout can hide the field from the tree, but not from a
@@ -353,7 +355,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
                 break
             }
         }
-        guard let frame = PasteEditMenu.focusedWebField(in: field) else { return nil }
+        guard let frame = try PasteEditMenu.resolvedWebFrame(in: field) else { return nil }
         let calibration = await OrientationCalibrator.calibrate(udid: device.resolved, roots: roots, logger: logger)
         let corners = [calibration.hidPoint(x: frame.minX, y: frame.minY), calibration.hidPoint(x: frame.maxX, y: frame.maxY)]
         let area = CGRect(x: corners[0].x, y: corners[0].y, width: corners[1].x - corners[0].x, height: corners[1].y - corners[0].y).standardized

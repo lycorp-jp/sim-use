@@ -56,6 +56,7 @@ final class RemoteFrameCorrector {
     private var samples: [Int: [Sample]] = [:]
     private var scenes: [Int: Scene] = [:]
     private var unplaced: Set<Int> = []
+    private var verifiedEditor: Sample?
 
     private init(tree: AnyObject, display: CGRect, probe: @escaping PointProbe) {
         appPid = (tree as? [[String: Any]])?.first.flatMap(Self.pid(of:))
@@ -68,6 +69,7 @@ final class RemoteFrameCorrector {
     static func recover(
         in tree: AnyObject,
         display: CGRect?,
+        verifyWebFocus: Bool = false,
         probe: @escaping PointProbe,
         recovery: (AnyObject, @escaping PointProbe) async throws -> AnyObject
     ) async throws -> Result {
@@ -80,6 +82,9 @@ final class RemoteFrameCorrector {
         }
         guard !corrector.unplaced.isEmpty, let roots = recovered as? [[String: Any]] else {
             return Result(tree: recovered, advisory: nil)
+        }
+        if verifyWebFocus {
+            corrector.verifiedEditor = await corrector.verifyEditor(in: roots)
         }
         return Result(tree: roots.map(corrector.withoutUnknownFrames) as NSArray, advisory: unknownPlaceAdvisory)
     }
@@ -279,6 +284,47 @@ final class RemoteFrameCorrector {
         return roots as NSArray
     }
 
+    // MARK: - Paste
+
+    /// A hit outside a field can return the nearest editor. Use the frame of
+    /// the hit from this read, not the probed point or a pre-keyboard frame.
+    private func verifyEditor(in roots: [[String: Any]]) async -> Sample? {
+        var stack = roots
+        var editor: [String: Any]?
+        while let node = stack.popLast() {
+            stack += node["children"] as? [[String: Any]] ?? []
+            guard Self.isWebEditor(node) else { continue }
+            guard editor == nil else { return nil }
+            editor = node
+        }
+        guard let editor, let pid = Self.pid(of: editor), unplaced.contains(pid),
+              let sample = samples[pid]?.first(where: { Self.matchesEditor(editor, $0.hit) }),
+              display.contains(sample.frame) else { return nil }
+
+        let frame = sample.frame
+        let inner = frame.insetBy(dx: min(4, frame.width / 4), dy: min(4, frame.height / 4))
+        let points = [CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.maxY), Self.middle(of: frame)]
+        for point in points {
+            guard let hit = try? await rawProbe(point), Self.matchesEditor(editor, hit) else { return nil }
+        }
+        SimUseLogger().debug().log("Verified web editor from probe \(sample.point) at \(frame)")
+        return sample
+    }
+
+    private static func isWebEditor(_ node: [String: Any]) -> Bool {
+        guard let traits = node["traits"] as? [String] else { return false }
+        return traits.contains("WebContent") && traits.contains("TextEntry") && traits.contains("IsEditing")
+    }
+
+    private static func matchesEditor(_ editor: [String: Any], _ hit: [String: Any]) -> Bool {
+        guard let key = CollapsedChildrenRecovery.identityKey(for: editor) else { return false }
+        return isWebEditor(hit) && pid(of: editor) == pid(of: hit)
+            && key == CollapsedChildrenRecovery.identityKey(for: hit)
+            && CollapsedChildrenRecovery.rect(of: editor) == CollapsedChildrenRecovery.rect(of: hit)
+            && (editor["AXUniqueId"] as? String) == (hit["AXUniqueId"] as? String)
+            && (editor["AXValue"] as? String) == (hit["AXValue"] as? String)
+    }
+
     // MARK: - Nodes
 
     private static func pid(of node: [String: Any]) -> Int? {
@@ -295,7 +341,8 @@ final class RemoteFrameCorrector {
 
     private func withoutUnknownFrames(_ node: [String: Any]) -> [String: Any] {
         var node = node
-        if let pid = Self.pid(of: node), unplaced.contains(pid) {
+        if let pid = Self.pid(of: node), unplaced.contains(pid),
+           verifiedEditor.map({ Self.matchesEditor($0.hit, node) }) != true {
             node["AXFrame"] = nil
             node["frame"] = nil
         }
