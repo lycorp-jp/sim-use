@@ -275,7 +275,8 @@ class WebTests(unittest.TestCase):
 class FormDevice:
     """Two fields without identifiers. The keyboard moves the page."""
 
-    def __init__(self, events=None):
+    def __init__(self, events=None, texts="éé"):
+        self.texts = texts
         self.events_of_fill = events or (lambda id, text: [{"id": id, "value": text, "seq": 1, "time": 0}])
 
     def turn(self, _: str) -> None:
@@ -283,7 +284,7 @@ class FormDevice:
 
     def open(self, _: str) -> Truth:
         self.shift, self.log = 0, []
-        return truth(*(icon(id, 10 + 60 * n, tappable=True, input="é") for n, id in enumerate("ab")))
+        return truth(*(icon(id, 10 + 60 * n, tappable=True, input=self.texts[n]) for n, id in enumerate("ab")))
 
     def events(self) -> list[dict]:
         return self.log
@@ -335,6 +336,14 @@ class InputTests(unittest.TestCase):
             device.events_of_fill = events
             with unittest.mock.patch.multiple(run, TAP_ARRIVAL=0.2, VALUE_SETTLES=0.25):
                 self.assertEqual(self.score(device), {"a": code, "b": code})
+
+    def test_an_ascii_text_is_skipped_when_the_input_method_can_change_it(self):
+        tool = unittest.mock.Mock(spec=Adapter)
+        tool.read.return_value = [ReadElement("A", Frame(10, 10, 12, 12)), ReadElement("B", Frame(70, 10, 12, 12))]
+        tool.tap.return_value = tool.fill.return_value = TapResult(ok=True)
+        result = run_scene({"id": "s", "screen": "s"}, FormDevice(texts="éb"), tool, reads=1, cold_reads=1, typing=False)
+        self.assertEqual([call.args[1] for call in tool.fill.call_args_list], ["é"])
+        self.assertIsNone(result["elements"][1]["input"])
 
     def test_a_result_from_before_the_inputs_can_be_compared(self):
         element = element_result(match(truth(icon()), [ReadElement("A", Frame(10, 10, 12, 12))])[0][0])
