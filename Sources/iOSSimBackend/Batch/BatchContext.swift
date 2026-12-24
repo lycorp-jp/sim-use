@@ -26,6 +26,8 @@ public final class BatchContext {
     public let typeChunkSize: Int
     public let waitTimeout: TimeInterval
     public let pollInterval: TimeInterval
+    /// How long a target must stay at one place before a step taps it (see `TargetRest`).
+    let quiet: TimeInterval
 
     /// Computes the orientation calibration for a fetched tree.
     /// Injectable so batch calibration semantics (once per run) can be
@@ -35,6 +37,10 @@ public final class BatchContext {
     private let fetchElements: ElementFetcher
     private let calibrator: Calibrator
     private var cachedRoots: [AccessibilityElement]?
+    /// Reads of the screen so far. A step that used the cached snapshot leaves it unchanged.
+    private(set) var readCount = 0
+    /// Whether a step of this batch has sent input, so the screen can be moving.
+    private(set) var hasSentInput = false
     /// One calibration per batch run: a batch is a single command
     /// execution, and per-command is the calibration cache boundary.
     private var cachedCalibration: OrientationCalibration?
@@ -55,6 +61,7 @@ public final class BatchContext {
         typeChunkSize: Int,
         waitTimeout: TimeInterval = 0,
         pollInterval: TimeInterval = 0.25,
+        quiet: TimeInterval = IOSSimWaitCommand.defaultQuiet,
         fetchElements: @escaping ElementFetcher = { udid, logger in
             try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger)
         },
@@ -68,6 +75,7 @@ public final class BatchContext {
         self.typeChunkSize = typeChunkSize
         self.waitTimeout = waitTimeout
         self.pollInterval = pollInterval
+        self.quiet = quiet
         self.fetchElements = fetchElements
         self.calibrator = calibrator
     }
@@ -80,6 +88,12 @@ public final class BatchContext {
         if axCachePolicy == .perStep {
             cachedRoots = nil
         }
+    }
+
+    /// Call before the primitives of a step run: a step that fails can have sent a part of them.
+    public func willRun(_ primitives: [BatchPrimitive]) {
+        let isOnlySleep = primitives.allSatisfy { if case .hostSleep = $0 { true } else { false } }
+        if !isOnlySleep { hasSentInput = true }
     }
 
     /// Record a per-command advisory raised while converting the current
@@ -98,11 +112,13 @@ public final class BatchContext {
     public func accessibilityRoots(logger: SimUseLogger, forceRefresh: Bool = false) async throws -> [AccessibilityElement] {
         switch axCachePolicy {
         case .none:
+            readCount += 1
             return try await fetchElements(simulatorUDID, logger)
         case .perStep, .perBatch:
             if !forceRefresh, let cachedRoots {
                 return cachedRoots
             }
+            readCount += 1
             let roots = try await fetchElements(simulatorUDID, logger)
             cachedRoots = roots
             return roots

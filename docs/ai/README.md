@@ -56,6 +56,7 @@ docs/ai/NNN-<slug>/
 | 018 | [wait-verb](018-wait-verb/000-design.md) | 2026-12-23 | `wait`: read the screen until an element appears or goes away, or until the screen stops changing; one matcher and one loop for both platforms, no bridge change. |
 | 019 | [action-settle](019-action-settle/000-design.md) | 2026-12-23 | Actions wait until the screen stops changing and print what differs from the last `ui`; five outcomes tell sent, seen and unknown apart; `--no-wait` for the old behaviour. |
 | 020 | [tap-activation-point](020-tap-activation-point/000-investigation.md) | 2026-12-23 | A tap touches the activation point of an element and holds for 30 ms, so that a switch row turns its switch. |
+| 022 | [batch-target-rest](022-batch-target-rest/000-investigation.md) | 2026-12-24 | A batch tap by name waits until its target stays at one place, so it does not hit the old page or a sheet that takes no touch yet. |
 
 ## History
 

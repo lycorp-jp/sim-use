@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+@testable import iOSSimBackend
+import FBSimulatorControl
+import Foundation
+import SimUseCore
+import Testing
+
+/// A tap by name after an earlier step waits until its target stays at one place.
+@Suite("Batch — a target must rest before the tap")
+@MainActor
+struct BatchTargetRestTests {
+    /// Reads with a fake clock: each entry is what one read finds, nil for no target.
+    private final class Screen {
+        var time: TimeInterval = 0
+        var reads: [Double?]
+        private(set) var readTimes: [TimeInterval] = []
+
+        init(_ reads: [Double?]) { self.reads = reads }
+
+        func wait(from first: Double, limit: TimeInterval = 3) async throws -> Double {
+            try await TargetRest.wait(
+                for: first, quiet: 0.5, limit: limit,
+                place: { (x: $0, y: 100) },
+                now: { self.time },
+                sleep: { self.time += $0 },
+                read: {
+                    self.time += 0.2
+                    self.readTimes.append(self.time)
+                    let found = self.reads.count > 1 ? self.reads.removeFirst() : self.reads[0]
+                    guard let found else { throw ElementResolutionError.notFound(kind: "label", value: "Target", candidates: [], candidateKind: "labels", suggestedAlternative: nil) }
+                    return found
+                }
+            )
+        }
+    }
+
+    @Test("a target that is still needs one more read")
+    func still() async throws {
+        let screen = Screen([50])
+        #expect(try await screen.wait(from: 50) == 50)
+        #expect(screen.readTimes == [0.7])
+    }
+
+    @Test("a target that moved is tapped where it stopped")
+    func stops() async throws {
+        let screen = Screen([20, 5, 5.4])
+        #expect(try await screen.wait(from: 53) == 5.4)
+        #expect(screen.readTimes.count == 3)
+    }
+
+    @Test("a target that was gone in between has to rest again")
+    func gone() async throws {
+        let screen = Screen([nil, 50, 50])
+        #expect(try await screen.wait(from: 50) == 50)
+        #expect(screen.readTimes.count == 3)
+    }
+
+    @Test("a target that never stops fails, and the message says what to do")
+    func neverStops() async throws {
+        let screen = Screen((1...40).map { Double($0 * 10) })
+        let error = await #expect(throws: TargetRest.NotAtRest.self) { try await screen.wait(from: 0) }
+        let text = try #require(error?.errorDescription)
+        #expect(text.contains("kept moving for 3 s"))
+        #expect(text.contains("--wait-timeout"))
+        #expect(text.contains("separate commands"))
+    }
+
+    @Test("a target that went away and did not come back is not found")
+    func staysAway() async throws {
+        let screen = Screen([nil])
+        await #expect(throws: ElementResolutionError.self) { try await screen.wait(from: 50) }
+    }
+
+    // MARK: - Which steps wait
+
+    private func reads(
+        policy: AXCachePolicy, firstReadBeforeInput: Bool = false, sent: [BatchPrimitive]
+    ) async throws -> Int {
+        var count = 0
+        let tree = try JSONDecoder().decode([AccessibilityElement].self, from: Data(#"""
+        [{"type": "Button", "frame": {"x": 0, "y": 0, "width": 100, "height": 40}, "AXLabel": "Target", "enabled": true}]
+        """#.utf8))
+        let context = BatchContext(
+            simulatorUDID: "FAKE-UDID", axCachePolicy: policy, typeSubmissionMode: .chunked, typeChunkSize: 200,
+            quiet: 0.01,
+            fetchElements: { _, _ in count += 1; return tree },
+            calibrator: { _, _, _ in .identity() }
+        )
+        func tap() async throws {
+            context.beginStep()
+            _ = try await BatchStepParser.parseStepTokens(
+                ["tap", "--label", "Target"], globalUDID: "FAKE-UDID", context: context,
+                logger: SimUseLogger(writeToStdErr: false)
+            )
+        }
+        if firstReadBeforeInput { try await tap() }
+        let before = count
+        context.willRun(sent)
+        try await tap()
+        return count - before
+    }
+
+    private var touch: [BatchPrimitive] { [.hidMergeable(.tapAt(x: 1, y: 1))] }
+
+    @Test("a tap that reads after input waits, also without --wait-timeout", arguments: AXCachePolicy.allCases)
+    func readsAfterInput(policy: AXCachePolicy) async throws {
+        #expect(try await reads(policy: policy, sent: touch) == 2)
+    }
+
+    @Test("a tap without input before it does not wait")
+    func noInput() async throws {
+        #expect(try await reads(policy: .none, sent: []) == 1)
+        #expect(try await reads(policy: .none, sent: [.hostSleep(0)]) == 1)
+    }
+
+    @Test("a target of the reused snapshot does not wait")
+    func cached() async throws {
+        #expect(try await reads(policy: .perBatch, firstReadBeforeInput: true, sent: touch) == 0)
+    }
+}
