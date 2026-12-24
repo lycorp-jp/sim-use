@@ -1,5 +1,5 @@
 diff --git a/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift b/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift
-index 514d2d6..c0007d4 100644
+index 514d2d6..6cf00a7 100644
 --- a/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift
 +++ b/FBSimulatorControl/Commands/FBSimulatorAccessibilitySerializer.swift
 @@ -5,6 +5,7 @@
@@ -10,7 +10,7 @@ index 514d2d6..c0007d4 100644
  import AppKit
  import FBControlCore
  import Foundation
-@@ -42,6 +43,31 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -42,6 +43,32 @@ enum FBSimulatorAccessibilitySerializer {
      return String(describing: object)
    }
 
@@ -19,12 +19,13 @@ index 514d2d6..c0007d4 100644
 +  private static func batch(
 +    _ element: FBAXPlatformElement, token: String, keys: Set<FBAXKeys>, children: Bool
 +  ) -> [String: Any]? {
-+    guard keys.contains(.activationPoint), let ax = element as? AXPMacPlatformElement,
++    guard let ax = element as? AXPMacPlatformElement,
 +          ax.responds(to: #selector(AXPMacPlatformElement.accessibilityMultipleAttributes(_:))) else {
 +      return nil
 +    }
-+    var names = ["AXFrame", "AXRole", "AXDescription", "AXIdentifier", "AXValue", "AXEnabled", "AXTraits", "AXActivationPoint"]
++    var names = ["AXFrame", "AXRole", "AXDescription", "AXIdentifier", "AXValue", "AXEnabled", "AXTraits"]
 +    if children { names.append("AXChildren") }
++    if keys.contains(.activationPoint) { names.append("AXActivationPoint") }
 +    if keys.contains(.help) { names.append("AXHelp") }
 +    if keys.contains(.roleDescription) { names.append("AXRoleDescription") }
 +    if keys.contains(.subrole) { names.append("AXSubrole") }
@@ -42,13 +43,23 @@ index 514d2d6..c0007d4 100644
    // MARK: - Entry points
 
    static func recursiveDescription(
-@@ -84,11 +110,16 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -72,7 +99,8 @@ enum FBSimulatorAccessibilitySerializer {
+     if nestedFormat {
+       return nestedRecursiveDescription(fromElement: element, token: token, keys: keys, collector: collector, coverageGrid: coverageGrid, seenPids: nil)
+     }
+-    return accessibilityDictionary(forElement: element, token: token, keys: keys, collector: collector, coverageGrid: coverageGrid, seenPids: nil, discoveryMethod: discoveryMethodRecursive)
++    let attributes = batch(element, token: token, keys: keys, children: false)
++    return accessibilityDictionary(forElement: element, token: token, keys: keys, collector: collector, coverageGrid: coverageGrid, seenPids: nil, discoveryMethod: discoveryMethodRecursive, elementAttributes: attributes)
+   }
+
+   // The values here mirror the old SimulatorBridge implementation for downstream
+@@ -84,11 +112,16 @@ enum FBSimulatorAccessibilitySerializer {
      collector: FBAccessibilityProfilingCollector?,
      coverageGrid: FBAccessibilityCoverageGrid?,
      seenPids: SeenPIDs?,
 -    discoveryMethod: String
 +    discoveryMethod: String,
-+    treeAttributes: [String: Any]? = nil
++    elementAttributes: [String: Any]? = nil
    ) -> [String: Any] {
      // The token must always be set so that the right callback is called.
      element.axSetBridgeDelegateToken(token)
@@ -56,11 +67,11 @@ index 514d2d6..c0007d4 100644
 +    // Remote grid hits have already passed frame deduplication. Do not walk
 +    // their subtrees or fetch attributes for rejected hits.
 +    let attributes = discoveryMethod == discoveryMethodPointGrid
-+      ? batch(element, token: token, keys: keys, children: false) : treeAttributes
++      ? batch(element, token: token, keys: keys, children: false) : elementAttributes
      let elementPid = element.axTranslationPid
      seenPids?.insert(elementPid)
 
-@@ -109,7 +140,7 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -109,7 +142,7 @@ enum FBSimulatorAccessibilitySerializer {
 
      // Frame is always computed since it is used by multiple keys and the coverage grid.
      collector?.incrementAttributeFetchCount(forKey: FBAXKeys.frame.rawValue)
@@ -69,7 +80,7 @@ index 514d2d6..c0007d4 100644
 
      // Role is used by multiple keys and needs processing. Check Role first to
      // assign rawRole, then Type can derive from it.
-@@ -117,7 +148,7 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -117,7 +150,7 @@ enum FBSimulatorAccessibilitySerializer {
      var rawRole: String?
      if keys.contains(.role) {
        collector?.incrementAttributeFetchCount(forKey: FBAXKeys.role.rawValue)
@@ -78,7 +89,7 @@ index 514d2d6..c0007d4 100644
        values[FBAXKeys.role.rawValue] = ensureJSONSerializable(rawRole)
      }
      if keys.contains(.type) {
-@@ -147,12 +178,12 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -147,12 +180,12 @@ enum FBSimulatorAccessibilitySerializer {
      }
 
      // Legacy values that mirror SimulatorBridge.
@@ -94,7 +105,7 @@ index 514d2d6..c0007d4 100644
 
      // Synthetic values.
      if keys.contains(.type) {
-@@ -170,16 +201,20 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -170,16 +203,20 @@ enum FBSimulatorAccessibilitySerializer {
          "height": frame.size.height,
        ]
      }
@@ -120,7 +131,7 @@ index 514d2d6..c0007d4 100644
      }
      include(.expanded, element.axIsExpanded())
      include(.placeholder, element.axPlaceholderValue())
-@@ -188,7 +223,7 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -188,7 +225,7 @@ enum FBSimulatorAccessibilitySerializer {
      include(.isRemote, discoveryMethod)
      if keys.contains(.activationPoint) {
        collector?.incrementAttributeFetchCount(forKey: FBAXKeys.activationPoint.rawValue)
@@ -129,13 +140,13 @@ index 514d2d6..c0007d4 100644
        values[FBAXKeys.activationPoint.rawValue] = ["x": point.x, "y": point.y]
      }
 
-@@ -223,9 +258,11 @@ enum FBSimulatorAccessibilitySerializer {
+@@ -223,9 +260,11 @@ enum FBSimulatorAccessibilitySerializer {
      coverageGrid: FBAccessibilityCoverageGrid?,
      seenPids: SeenPIDs?
    ) -> [String: Any] {
 -    var values = accessibilityDictionary(forElement: element, token: token, keys: keys, collector: collector, coverageGrid: coverageGrid, seenPids: seenPids, discoveryMethod: discoveryMethodRecursive)
-+    let attributes = seenPids == nil ? nil : batch(element, token: token, keys: keys, children: true)
-+    var values = accessibilityDictionary(forElement: element, token: token, keys: keys, collector: collector, coverageGrid: coverageGrid, seenPids: seenPids, discoveryMethod: discoveryMethodRecursive, treeAttributes: attributes)
++    let attributes = batch(element, token: token, keys: keys, children: true)
++    var values = accessibilityDictionary(forElement: element, token: token, keys: keys, collector: collector, coverageGrid: coverageGrid, seenPids: seenPids, discoveryMethod: discoveryMethodRecursive, elementAttributes: attributes)
      var childrenValues: [[String: Any]] = []
 -    for child in element.axChildren() {
 +    let children = attributes?["AXChildren"] as? [FBAXPlatformElement] ?? element.axChildren()

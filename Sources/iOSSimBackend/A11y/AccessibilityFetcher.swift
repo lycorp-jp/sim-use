@@ -148,7 +148,7 @@ public struct AccessibilityFetcher {
                 // dropped because every probed hit is tagged synthesized and
                 // never re-walked into its children anyway. Cuts per-probe
                 // XPC cost significantly on WebView-heavy pages.
-                let raw: AnyObject = try await target.legacyAccessibilityElement(at: point, nestedFormat: false, displayId: displayId)
+                let raw: AnyObject = try await target.legacyAccessibilityElement(at: point, nestedFormat: false, displayId: displayId, includeRaw: includeRaw)
                 let durationMs = Double(DispatchTime.now().uptimeNanoseconds &- start.uptimeNanoseconds) / 1_000_000
                 perf.recordProbe(durationMs: durationMs, phase: "objectAtPoint")
                 return raw as? [String: Any]
@@ -254,7 +254,8 @@ public struct AccessibilityFetcher {
             let hit = try await target.legacyAccessibilityElement(
                 at: calibration.probeCGPoint(point.cgPoint),
                 nestedFormat: true,
-                displayId: routing.accessibilityDisplayID
+                displayId: routing.accessibilityDisplayID,
+                includeRaw: includeRaw
             )
             perf.stage("point XPC (routed)")
             var result = hit
