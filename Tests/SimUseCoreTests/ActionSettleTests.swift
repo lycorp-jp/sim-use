@@ -18,6 +18,8 @@ private final class Stage: @unchecked Sendable {
     let screen: (TimeInterval) -> [Outline.Entry]
     /// For each read of a screen with elements that only a deep read finds: whether it was one.
     var deepReads: [Bool] = []
+    /// The numbers of the deep reads that do not succeed, counted from 1.
+    var failedDeepReads: ClosedRange<Int>?
 
     init(screen: @escaping (TimeInterval) -> [Outline.Entry]) { self.screen = screen }
 
@@ -38,6 +40,7 @@ private final class Stage: @unchecked Sendable {
                 }
                 self.deepReads.append(complete)
                 self.time += complete ? 0.3 : 0
+                let complete = complete && self.failedDeepReads?.contains(self.deepReads.count { $0 }) != true
                 return WaitSnapshot(
                     appLabel: "Fixture", entries: complete ? entries : entries.filter { $0.deep != true },
                     comparesDeepElements: false, isPartial: !complete)
@@ -252,6 +255,23 @@ struct ActionSettleTests {
         #expect(stage.deepReads.last == false)
         #expect(result.observation.outcome == .notSettled)
         #expect(result.observation.removed == 0)
+    }
+
+    @Test("the look after the idle time does not count as at rest when its deep read did not succeed")
+    func partialReadAfterIdle() async {
+        let screen = [entry("Save", at: 1), entry("Open", at: 2, y: 50), entry("Day", at: 3, y: 100, deep: true)]
+        let back = Stage { _ in screen }
+        back.failedDeepReads = 2...2
+        let recovered = await back.observe(baseline: screen, settings: quick)
+        #expect(back.deepReads.count { $0 } > 2)
+        #expect(recovered.observation.outcome == .noChange && recovered.observation.aliasesUsable)
+        #expect(recovered.settled?.entries.count == 3)
+
+        let never = Stage { _ in screen }
+        never.failedDeepReads = 2...99
+        let timedOut = await never.observe(baseline: screen, settings: quick)
+        #expect(timedOut.observation.outcome == .notSettled && !timedOut.observation.aliasesUsable)
+        #expect(timedOut.settled == nil && timedOut.observation.removed == 0)
     }
 
     @Test("a few elements that went away, as a closed popup, are a settled change at once")

@@ -270,10 +270,10 @@ public enum ActionSettle {
                 try await sleep(remaining)
                 let later = try await read()
                 let left = settings.timeout - (now() - start)
-                if later.signature == first.signature {
+                if later.signature == first.signature, !later.isPartial {
                     last = later
                 } else if left <= 0 {
-                    // It moved, and there is no time left to see it rest.
+                    // It moved or its deep read did not succeed, and there is no time left to see it rest.
                     (settled, last) = (false, later)
                 } else {
                     (settled, last) = Self.state(try await WaitEngine.observe(follow(left), now: now, sleep: sleep, fetch: read))

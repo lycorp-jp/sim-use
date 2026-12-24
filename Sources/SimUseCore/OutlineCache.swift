@@ -318,14 +318,3 @@ public enum OutlineCache {
         return formatter
     }()
 }
-
-extension OutlineCache.Payload {
-    /// What a normal read of the same screen would have given.
-    package var withoutDeepElements: Self {
-        Self(
-            version: version, udid: udid, capturedAt: capturedAt, screen: screen, entries: entries.filter { $0.deep != true },
-            orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID,
-            highestNumber: highestNumber, deepRead: deepRead
-        )
-    }
-}
