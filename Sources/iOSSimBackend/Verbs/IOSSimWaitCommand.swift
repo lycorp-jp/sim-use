@@ -22,6 +22,8 @@ public struct IOSSimWaitCommand: SimUseExecutableCommand {
 
     @OptionGroup public var wait: WaitOptions
 
+    @OptionGroup public var deepRead: DeepReadOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     public var jsonOutput: Bool { json.enabled }
@@ -50,6 +52,7 @@ public struct IOSSimWaitCommand: SimUseExecutableCommand {
         try await performGlobalSetup(logger: logger)
 
         let udid = device.resolved
+        let deepReadMode = deepRead.mode(afterLastReadOf: udid)
         let clock = ContinuousClock()
         let start = clock.now
         var result = try await WaitEngine.run(
@@ -60,7 +63,7 @@ public struct IOSSimWaitCommand: SimUseExecutableCommand {
                 // The same read as `ui`. The alias cache is not written:
                 // `wait` must not renumber the caller's `@N`.
                 let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
-                    for: udid, logger: logger, includeRaw: false)
+                    for: udid, logger: logger, includeRaw: false, deepRead: deepReadMode)
                 let decoder = JSONDecoder()
                 let tree: [AccessibilityElement]
                 if let roots = try? decoder.decode([AccessibilityElement].self, from: fetched.data) {

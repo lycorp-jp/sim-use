@@ -18,15 +18,17 @@ public enum IOSSimActionSettle {
             let clock = ContinuousClock()
             let start = clock.now
             let last = LastRead()
+            // Another way to read would show differences that the action did not make.
+            let deepRead = baseline.deepRead ?? .auto
             let result = await ActionSettle.observe(
                 baseline: baseline.items,
                 highest: baseline.highest,
                 settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, withholdText: withholdText),
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
-                fetch: {
+                fetch: { complete in
                     let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
-                        for: udid, logger: logger, includeRaw: false)
+                        for: udid, logger: logger, includeRaw: false, deepRead: complete ? deepRead : .off)
                     let (outline, appPackage, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid)
                     last.screen = outline.text
                     last.payload = OutlineCache.makePayload(
@@ -34,9 +36,12 @@ public enum IOSSimActionSettle {
                         udid: udid,
                         orientation: fetched.calibration?.orientation.rawValue,
                         appPackage: appPackage,
-                        processID: pid
+                        processID: pid,
+                        deepRead: deepRead
                     )
-                    return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
+                    return WaitSnapshot(
+                        appLabel: outline.appLabel, entries: outline.entries, comparesDeepElements: false,
+                        isPartial: fetched.deepRead?.isPartial(for: deepRead) == true)
                 }
             )
             return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)

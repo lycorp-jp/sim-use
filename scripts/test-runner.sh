@@ -384,6 +384,7 @@ run_tests() {
         suites=(
             "BatchTests"
             "ButtonTests"
+            "DeepReadTests"
             "DescribeUITests"
             "FoldTests"
             "GestureTests"

@@ -27,7 +27,7 @@ public enum AndroidActionSettle {
                 settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText),
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
-                fetch: {
+                fetch: { _ in
                     let (root, outline, _) = try controller.observe(serial: udid)
                     last.screen = outline.text
                     last.payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: root.package)

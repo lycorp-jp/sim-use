@@ -143,6 +143,7 @@ Quick symptom index — see `references/pitfalls.md` for detailed recipes.
 |---|---|---|
 | `tap --label` hits wrong element | Label collision (e.g. header and tab bar share text) | Add `--frame minY=0.7r` or `--element-type` to narrow |
 | `tap @N` fails after navigation | Alias cache is stale | Re-run `ui` before tapping |
+| iOS simulator: you can see a control that `ui` does not list (a place on a map, a link in a text) | The app gives it only to a test client. `ui` reads that deeper tree by itself when it sees a sign of it, and then prints `Deep read: …` | `sim-use ui --deep-read on` when `sim-use ui --help` lists the option (releases after 0.16.2). Later commands keep the value until the next `ui` |
 | `App:` line shows wrong app | System layer (alert, share sheet) is on top | Dismiss it first, then re-run `ui` |
 | `multipleMatches` error | Several elements share the selector | Use `--frame`, `--element-type`, or a more specific selector |
 | Tap lands but nothing happens | Animation in progress, or element not yet interactive | Add `--pre-delay 0.3` or `--wait-timeout 3` |

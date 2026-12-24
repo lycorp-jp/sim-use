@@ -118,7 +118,7 @@ struct OperationStatsTests {
                 var clock = 0.0, reads = 0
                 _ = await ActionSettle.observe(
                     baseline: nil, settings: .init(quiet: 0.5), now: { clock }, sleep: { clock += max($0, 0.01) },
-                    fetch: {
+                    fetch: { _ in
                         reads += 1
                         OperationStats.count { $0.treeReads += 1 }
                         if fails { throw Failure() }

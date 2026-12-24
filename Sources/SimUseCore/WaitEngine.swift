@@ -116,17 +116,25 @@ public struct WaitRequest: Sendable, Equatable {
 public struct WaitSnapshot: Sendable {
     public let appLabel: String
     public let entries: [Outline.Entry]
+    /// Whether the elements that only a deep read finds count when two reads are compared.
+    let comparesDeepElements: Bool
+    /// A deep read of this screen can have more elements. The screen then does not count as stable yet.
+    let isPartial: Bool
 
-    public init(appLabel: String, entries: [Outline.Entry]) {
+    public init(
+        appLabel: String, entries: [Outline.Entry], comparesDeepElements: Bool = true, isPartial: Bool = false
+    ) {
         self.appLabel = appLabel
         self.entries = entries
+        self.comparesDeepElements = comparesDeepElements
+        self.isPartial = isPartial
     }
 
     /// What must be equal for two reads to show the same screen. The `@N`
     /// numbers are left out: they are positions in the list, and the list
     /// order is already compared.
     var signature: [Signature] {
-        entries.map {
+        entries.filter { comparesDeepElements || $0.deep != true }.map {
             Signature(
                 role: $0.role, label: $0.label, value: $0.value, frame: $0.frame,
                 states: $0.states, uniqueId: $0.uniqueId, resourceId: $0.resourceId
@@ -349,7 +357,7 @@ public enum WaitEngine {
 
                 let signature = snapshot.signature
                 if let watched = quietSignature, watched == signature {
-                    if readAt - quietSince >= request.quiet { return .met(result(), last: snapshot) }
+                    if readAt - quietSince >= request.quiet, !snapshot.isPartial { return .met(result(), last: snapshot) }
                 } else {
                     if quietSignature != nil { changes += 1 }
                     quietSignature = signature

@@ -35,6 +35,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
     @OptionGroup public var multiTouch: MultiTouchOptions
 
+    @OptionGroup public var deepRead: DeepReadOptions
+
     @OptionGroup public var settle: SettleOptions
 
     @OptionGroup public var device: DeviceOptions
@@ -163,6 +165,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
+            deepRead: deepRead.mode,
             touch: .activation
         )
     }
@@ -174,6 +177,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     /// backend command instance is ever hand-built and the
     /// wrapper-definition trap (#41/#42) cannot occur on this path.
     /// Callers are expected to have run the shared validators first.
+    /// `deepRead` is nil when the caller did not name a mode.
     public static func performTap(
         alias: String?,
         targeting: TapTargetingOptions,
@@ -183,11 +187,13 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         device: DeviceOptions,
         json: JSONOutputOptions,
         settle: SettleOptions,
+        deepRead: DeepReadMode?,
         touch: AccessibilityTargetResolver.TouchPolicy
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
         // The caller's last read, before anything is sent.
         let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
+        let deepReadMode = deepRead ?? .ofLastRead(udid: device.resolved)
         let jsonOutput = json.enabled
         let frameFilter = Self.frameFilter(from: targeting)
         try await performEssentialSetup(logger: logger)
@@ -225,7 +231,10 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
                     delayedBeforeVerification = true
-                    let (match, observation) = try await verifiedTarget(entry, cached: payload, touch: touch, logger: logger)
+                    let (match, observation) = try await verifiedTarget(entry, cached: payload, touch: touch) { point in
+                        try await AccessibilityFetcher.fetchAccessibilityInfo(
+                            for: payload.udid, point: point, logger: logger, includeRaw: false, deepRead: deepReadMode)
+                    }
                     let point = touch == .activation ? (x: match.touchX, y: match.touchY) : (x: match.x, y: match.y)
                     resolvedPoint = (Double(point.x), Double(point.y))
                     resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(point.x), \(point.y))"
@@ -254,6 +263,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                         pollInterval: timing.pollInterval,
                         elementType: targeting.elementType,
                         frameFilter: frameFilter,
+                        deepRead: deepReadMode,
                         touch: touch,
                         logger: logger
                     )
@@ -309,6 +319,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     pollInterval: timing.pollInterval,
                     elementType: targeting.elementType,
                     frameFilter: frameFilter,
+                    deepRead: deepReadMode,
                     touch: touch,
                     logger: logger
                 )
@@ -450,14 +461,14 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         return duration > 0 ? .split(duration) : .combined
     }
 
-    private static func verifiedTarget(
-        _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload,
-        touch: AccessibilityTargetResolver.TouchPolicy, logger: SimUseLogger
+    /// `read` gives the element at a point, or the whole screen for nil.
+    static func verifiedTarget(
+        _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload, touch: AccessibilityTargetResolver.TouchPolicy,
+        read: (AccessibilityPoint?) async throws -> AccessibilityFetcher.FetchResult
     ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult) {
         let verification = AliasVerification(target: entry, cached: cached, touchesActivationPoint: touch == .activation)
         func observe(_ point: AccessibilityPoint?) async throws -> (OutlineCache.Payload, AccessibilityFetcher.FetchResult) {
-            let result = try await AccessibilityFetcher.fetchAccessibilityInfo(
-                for: cached.udid, point: point, logger: logger, includeRaw: false)
+            let result = try await read(point)
             let (outline, app, pid) = IOSSimDescribeUICommand.render(result, udid: cached.udid)
             let snapshot = OutlineCache.makePayload(outline: outline, udid: cached.udid, appPackage: app, processID: pid)
             return (snapshot, result)
@@ -465,6 +476,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
         // A point query can miss entirely after a move. Only the full
         // observation may authorize following a target to another position.
+        // With a deep read, because only that one can find a second element
+        // with the same name.
         if verification.shouldProbe,
            let (hit, result) = try? await observe(AccessibilityPoint(x: Double(entry.x), y: Double(entry.y))),
            verification.matchesPoint(hit) {
@@ -476,6 +489,10 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             (live, result) = try await observe(nil)
         } catch {
             throw AliasVerification.Failure("live read failed: \(error.localizedDescription)")
+        }
+        // Such a read has only the normal tree, so a second element with the same name can be missing.
+        guard result.deepRead?.outcome != .screenChanged else {
+            throw AliasVerification.Failure("the screen changed during the live read")
         }
         return (try verification.resolve(in: live), result)
     }

@@ -207,13 +207,15 @@ public enum ActionSettle {
     /// nil when there is none.
     /// `highest` is the highest `@N` given since the last `ui`; nil takes
     /// the highest of `baseline`.
+    /// `fetch` gets true when it has to give a complete snapshot. A deep read
+    /// costs much more than a normal one, so the other snapshots can be partial.
     public static func observe(
         baseline: [OutlineDiff.Item]?,
         highest: Int? = nil,
         settings: Settings,
         now: () -> TimeInterval,
         sleep: (TimeInterval) async throws -> Void,
-        fetch: () async throws -> WaitSnapshot
+        fetch: (_ complete: Bool) async throws -> WaitSnapshot
     ) async -> Result {
         await OperationStats.settle(end: { $0.observation.settleEnd }) {
             await watch(baseline: baseline, highest: highest, settings: settings, now: now, sleep: sleep, fetch: fetch)
@@ -226,7 +228,7 @@ public enum ActionSettle {
         settings: Settings,
         now: () -> TimeInterval,
         sleep: (TimeInterval) async throws -> Void,
-        fetch: () async throws -> WaitSnapshot
+        fetch: (_ complete: Bool) async throws -> WaitSnapshot
     ) async -> Result {
         let start = now()
         let request = WaitRequest(
@@ -241,9 +243,17 @@ public enum ActionSettle {
         }
         // Every read is counted here, over all rounds of watching.
         var reads = 0
+        // A snapshot must be complete to end the watch. The second read is
+        // the last one when the screen does not move. After a movement,
+        // two equal reads come before the next complete one.
+        var previous: [WaitSnapshot.Signature]?
+        var isAtRest = false
         func read() async throws -> WaitSnapshot {
             reads += 1
-            return try await fetch()
+            let snapshot = try await fetch(reads == 2 || isAtRest)
+            isAtRest = snapshot.signature == previous
+            previous = snapshot.signature
+            return snapshot
         }
         var settled: Bool
         var last: WaitSnapshot
@@ -260,10 +270,10 @@ public enum ActionSettle {
                 try await sleep(remaining)
                 let later = try await read()
                 let left = settings.timeout - (now() - start)
-                if later.signature == first.signature {
+                if later.signature == first.signature, !later.isPartial {
                     last = later
                 } else if left <= 0 {
-                    // It moved, and there is no time left to see it rest.
+                    // It moved or its deep read did not succeed, and there is no time left to see it rest.
                     (settled, last) = (false, later)
                 } else {
                     (settled, last) = Self.state(try await WaitEngine.observe(follow(left), now: now, sleep: sleep, fetch: read))
@@ -319,7 +329,9 @@ public enum ActionSettle {
             )
         }
 
-        let diff = OutlineDiff.between(old: baseline, new: last.entries.map(OutlineDiff.Item.init))
+        // A partial read cannot tell whether the elements of a deep read are gone.
+        let diff = OutlineDiff.between(
+            old: last.isPartial ? baseline.filter { !$0.isDeep } : baseline, new: last.entries.map(OutlineDiff.Item.init))
         let highest = highest ?? baseline.compactMap(\.alias).max() ?? 0
         let emptied = settled && Self.emptied(from: baseline, to: last)
         let usable = settled && !settings.withholdText && !emptied
@@ -402,16 +414,19 @@ extension ActionSettle {
         public let rows: [Int: Outline.ListAlias]
         /// The highest `@N` given since the last `ui`.
         public let highest: Int
+        /// The `--deep-read` of the last `ui`.
+        public let deepRead: DeepReadMode?
 
         public init(
             items: [OutlineDiff.Item]?, snapshotId: String?, appPackage: String?,
-            rows: [Int: Outline.ListAlias] = [:], highest: Int = 0
+            rows: [Int: Outline.ListAlias] = [:], highest: Int = 0, deepRead: DeepReadMode? = nil
         ) {
             self.items = items
             self.snapshotId = snapshotId
             self.appPackage = appPackage
             self.rows = rows
             self.highest = highest
+            self.deepRead = deepRead
         }
 
         public static func read(udid: String, home: URL = OutlineCache.homeDirectory) -> Baseline {
@@ -423,7 +438,8 @@ extension ActionSettle {
                 snapshotId: payload.snapshotId,
                 appPackage: payload.appPackage,
                 rows: payload.rows,
-                highest: max(payload.highestNumber ?? 0, payload.entries.map(\.aliases.at).max() ?? 0)
+                highest: max(payload.highestNumber ?? 0, payload.entries.map(\.aliases.at).max() ?? 0),
+                deepRead: payload.deepRead
             )
         }
     }
@@ -516,11 +532,12 @@ extension OutlineCache.Payload {
                     aliases: Outline.Aliases(at: numbers[entry.aliases.at] ?? entry.aliases.at, list: entry.aliases.list),
                     role: entry.role, label: entry.label, x: entry.x, y: entry.y, w: entry.w, h: entry.h,
                     uniqueId: entry.uniqueId, resourceId: entry.resourceId, sourceIndex: entry.sourceIndex,
-                    states: entry.states, region: entry.region, valueDigest: entry.valueDigest, touch: entry.touch
+                    states: entry.states, region: entry.region, valueDigest: entry.valueDigest, touch: entry.touch,
+                    deep: entry.deep
                 )
             },
             orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID,
-            highestNumber: max(highest, numbers.values.max() ?? 0)
+            highestNumber: max(highest, numbers.values.max() ?? 0), deepRead: deepRead
         )
     }
 }

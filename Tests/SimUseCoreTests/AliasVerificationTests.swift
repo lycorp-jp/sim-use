@@ -33,6 +33,17 @@ struct AliasVerificationTests {
         }
     }
 
+    @Test("a target that moved is refused when only the deep read finds a second one with its name")
+    func movedTargetWithDeepTwin() throws {
+        let old = entry(20), moved = entry(80)
+        let twin = Entry(aliases: .init(at: 180), role: "Button", label: "Save", x: 180, y: 10, w: 10, h: 10, deep: true)
+        let check = AliasVerification(target: old, cached: snapshot([old]))
+        #expect(!check.matchesPoint(snapshot([entry(20, "Other")])))
+        // The normal tree alone would send the tap to 80.
+        #expect(try check.resolve(in: snapshot([moved])) == moved)
+        #expect(throws: AliasVerification.Failure.self) { try check.resolve(in: snapshot([moved, twin])) }
+    }
+
     @Test("An off-centre touch from the cache takes the full read, not the point probe")
     func staleActivationPoint() throws {
         // A row with a switch: centre 201, width 330, touched at 337. It became

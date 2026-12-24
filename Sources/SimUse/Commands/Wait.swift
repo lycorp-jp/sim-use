@@ -21,6 +21,8 @@ struct Wait: SimUseExecutableCommand {
 
     @OptionGroup var wait: WaitOptions
 
+    @OptionGroup var deepRead: DeepReadOptions
+
     @OptionGroup var json: JSONOutputOptions
 
     var jsonOutput: Bool { json.enabled }
@@ -62,6 +64,7 @@ struct Wait: SimUseExecutableCommand {
         var sub = IOSSimWaitCommand()
         sub.device = device
         sub.wait = wait
+        sub.deepRead = deepRead
         sub.json = json
         return sub
     }

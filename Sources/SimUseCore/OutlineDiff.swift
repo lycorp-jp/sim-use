@@ -24,6 +24,8 @@ public struct OutlineDiff: Equatable, Sendable {
         public let states: [String]
         public let uniqueId: String?
         public let resourceId: String?
+        /// Only a deep read finds the element. Not compared.
+        let isDeep: Bool
 
         public init(
             alias: Int?,
@@ -35,7 +37,8 @@ public struct OutlineDiff: Equatable, Sendable {
             uniqueId: String?,
             resourceId: String?,
             valueDigest: String? = nil,
-            list: Outline.ListAlias? = nil
+            list: Outline.ListAlias? = nil,
+            isDeep: Bool = false
         ) {
             self.alias = alias
             self.list = list
@@ -49,6 +52,7 @@ public struct OutlineDiff: Equatable, Sendable {
             self.states = states.filter { !$0.hasPrefix("value=") }
             self.uniqueId = uniqueId
             self.resourceId = resourceId
+            self.isDeep = isDeep
         }
 
         public init(_ entry: Outline.Entry) {
@@ -61,7 +65,8 @@ public struct OutlineDiff: Equatable, Sendable {
                 states: entry.states,
                 uniqueId: entry.uniqueId,
                 resourceId: entry.resourceId,
-                list: entry.aliases.list
+                list: entry.aliases.list,
+                isDeep: entry.deep == true
             )
         }
 
@@ -78,7 +83,8 @@ public struct OutlineDiff: Equatable, Sendable {
                 uniqueId: entry.uniqueId,
                 resourceId: entry.resourceId,
                 valueDigest: entry.valueDigest,
-                list: entry.aliases.list
+                list: entry.aliases.list,
+                isDeep: entry.deep == true
             )
         }
 

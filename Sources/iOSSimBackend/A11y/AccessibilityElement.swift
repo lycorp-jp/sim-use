@@ -42,6 +42,8 @@ public struct AccessibilityElement: Decodable {
     /// On the Application root this is the foreground app's pid; the
     /// `BundleIdentifierResolver` maps it back to `CFBundleIdentifier`.
     public let pid: Int?
+    /// Only a deep read finds the element (`DeepRead`).
+    public let deep: Bool?
 
     public let AXLabel: String?
     public let AXUniqueId: String?
@@ -62,6 +64,7 @@ public struct AccessibilityElement: Decodable {
         case enabled
         case traits
         case pid
+        case deep
         case AXLabel
         case AXUniqueId
         case AXValue
@@ -76,6 +79,7 @@ public struct AccessibilityElement: Decodable {
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
         traits = try container.decodeIfPresent([String].self, forKey: .traits)
         pid = try container.decodeIfPresent(Int.self, forKey: .pid)
+        deep = try container.decodeIfPresent(Bool.self, forKey: .deep)
         AXLabel = try container.decodeIfPresent(String.self, forKey: .AXLabel)
         AXUniqueId = try container.decodeIfPresent(String.self, forKey: .AXUniqueId)
         AXValue = Self.decodeFlexibleString(from: container, forKey: .AXValue)

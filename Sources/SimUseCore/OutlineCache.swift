@@ -31,6 +31,9 @@ public enum OutlineCache {
         /// `ui`, also when the element that had it is gone. Nil in a
         /// table that `ui` wrote: there it is the highest of the entries.
         public let highestNumber: Int?
+        /// The `--deep-read` of the last `ui`, on iOS simulators. Reads that are
+        /// compared with this one use it too.
+        public let deepRead: DeepReadMode?
 
         public init(
             version: Int,
@@ -42,7 +45,8 @@ public enum OutlineCache {
             snapshotId: String? = nil,
             appPackage: String? = nil,
             processID: Int? = nil,
-            highestNumber: Int? = nil
+            highestNumber: Int? = nil,
+            deepRead: DeepReadMode? = nil
         ) {
             self.version = version
             self.udid = udid
@@ -54,6 +58,7 @@ public enum OutlineCache {
             self.appPackage = appPackage
             self.processID = processID
             self.highestNumber = highestNumber
+            self.deepRead = deepRead
         }
 
         public struct Size: Codable, Equatable, Sendable {
@@ -87,6 +92,8 @@ public enum OutlineCache {
             public let h: Int
             /// The point to touch when it is not the centre (`x`, `y`).
             public let touch: Outline.Point?
+            /// True when only a deep read finds the element.
+            public let deep: Bool?
 
             /// Where a tap on this entry goes.
             public var touchX: Int { touch?.x ?? x }
@@ -106,7 +113,8 @@ public enum OutlineCache {
                 states: [String]? = nil,
                 region: Outline.Region? = nil,
                 valueDigest: String? = nil,
-                touch: Outline.Point? = nil
+                touch: Outline.Point? = nil,
+                deep: Bool? = nil
             ) {
                 self.aliases = aliases
                 self.role = role
@@ -122,6 +130,7 @@ public enum OutlineCache {
                 self.region = region
                 self.valueDigest = valueDigest
                 self.touch = touch
+                self.deep = deep
             }
         }
     }
@@ -157,7 +166,8 @@ public enum OutlineCache {
         capturedAt: Date = Date(),
         orientation: String? = nil,
         appPackage: String? = nil,
-        processID: Int? = nil
+        processID: Int? = nil,
+        deepRead: DeepReadMode? = nil
     ) -> Payload {
         let entries = outline.entries.enumerated().map { index, entry -> Payload.Entry in
             let cx = entry.frame.x + entry.frame.width / 2
@@ -176,7 +186,8 @@ public enum OutlineCache {
                 states: Self.cachedStates(entry.states),
                 region: entry.region,
                 valueDigest: entry.value.map(OutlineDiff.digest),
-                touch: entry.touch
+                touch: entry.touch,
+                deep: entry.deep
             )
         }
         return Payload(
@@ -188,7 +199,8 @@ public enum OutlineCache {
             orientation: orientation,
             snapshotId: UUID().uuidString,
             appPackage: appPackage,
-            processID: processID
+            processID: processID,
+            deepRead: deepRead
         )
     }
 

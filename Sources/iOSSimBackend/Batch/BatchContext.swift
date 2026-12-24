@@ -65,9 +65,8 @@ public final class BatchContext {
         pollInterval: TimeInterval = 0.25,
         quiet: TimeInterval = IOSSimWaitCommand.defaultQuiet,
         restLimit: TimeInterval? = nil,
-        fetchElements: @escaping ElementFetcher = { udid, logger in
-            try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger)
-        },
+        deepRead: DeepReadMode = .off,
+        fetchElements: ElementFetcher? = nil,
         calibrator: @escaping Calibrator = { udid, roots, logger in
             await OrientationCalibrator.calibrate(udid: udid, roots: roots, logger: logger)
         }
@@ -80,7 +79,9 @@ public final class BatchContext {
         self.pollInterval = pollInterval
         self.quiet = quiet
         self.restLimit = restLimit ?? max(TargetRest.defaultLimit, waitTimeout)
-        self.fetchElements = fetchElements
+        self.fetchElements = fetchElements ?? { udid, logger in
+            try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger, deepRead: deepRead)
+        }
         self.calibrator = calibrator
     }
 

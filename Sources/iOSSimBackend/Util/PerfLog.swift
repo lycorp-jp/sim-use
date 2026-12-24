@@ -47,6 +47,11 @@ public final class PerfLog {
         emit("[PERF] \(paddedName) +\(fmt(sinceLast)) ms  (total \(fmt(sinceStart)) ms)")
     }
 
+    func note(_ line: @autoclosure () -> String) {
+        guard PerfLog.isEnabled else { return }
+        emit("[PERF] \(line())")
+    }
+
     func recordProbe(durationMs: Double, phase: String) {
         guard PerfLog.isEnabled else { return }
         probeDurations.append(durationMs)

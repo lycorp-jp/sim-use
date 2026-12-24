@@ -44,6 +44,18 @@ struct OutlineFormatterSmokeTests {
         #expect(outline.entries.isEmpty)
     }
 
+    @Test("a note is a line below the header, before the elements")
+    func note() throws {
+        let tree = try decodeTree(#"""
+        [{"type":"Application","AXLabel":"Demo","frame":{"x":0,"y":0,"width":200,"height":400},"children":[
+          {"type":"Button","AXLabel":"Save","frame":{"x":90,"y":200,"width":40,"height":30}}
+        ]}]
+        """#)
+        let lines = OutlineFormatter.render(tree: tree, note: "Deep read: tab; 1 element confirmed").text.split(separator: "\n")
+        #expect(lines.prefix(2) == ["App: Demo  200x400", "Deep read: tab; 1 element confirmed"])
+        #expect(lines.last?.contains("Save") == true)
+    }
+
     @Test("app with no children emits only the header")
     func appHeaderOnly() throws {
         let outline = try render(#"""

@@ -83,7 +83,8 @@ public enum OutlineFormatter {
         foregroundBundleId: String? = nil,
         orientationTag: String? = nil,
         displayTag: String? = nil,
-        screenSize: (width: Double, height: Double)? = nil
+        screenSize: (width: Double, height: Double)? = nil,
+        note: String? = nil
     ) -> Outline {
         let root = pickRoot(tree)
         let isApplicationRoot = root?.type == "Application"
@@ -213,7 +214,8 @@ public enum OutlineFormatter {
                 resourceId: nil,
                 hint: nil,
                 depth: item.collected.depth,
-                touch: touch(of: element, in: item.frame)
+                touch: touch(of: element, in: item.frame),
+                deep: element.deep
             ))
         }
 
@@ -223,6 +225,7 @@ public enum OutlineFormatter {
             screen: screen,
             entries: entries,
             orientationTag: headerTag.isEmpty ? nil : headerTag,
+            note: note,
             sideBoundaries: Dictionary(bars.map { ($0.edge.rawValue, $0.boundary) }, uniquingKeysWith: { first, _ in first })
         )
         var outline = Outline(text: text, entries: entries, lists: lists, screen: screen, appLabel: appLabel)
@@ -481,6 +484,7 @@ public enum OutlineFormatter {
         screen: Outline.Frame,
         entries: [Outline.Entry],
         orientationTag: String? = nil,
+        note: String? = nil,
         sideBoundaries: [String: Int] = [:]
     ) -> String {
         var output = ""
@@ -494,6 +498,7 @@ public enum OutlineFormatter {
         } else {
             output.append("Subtree: \(appLabel)\n")
         }
+        if let note { output.append("\(note)\n") }
 
         guard !entries.isEmpty else {
             return output

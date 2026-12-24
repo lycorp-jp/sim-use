@@ -62,6 +62,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
     )
     public var seedCellHeight: Double = 80
 
+    @OptionGroup public var deepRead: DeepReadOptions
+
     @OptionGroup public var json: JSONOutputOptions
 
     @Flag(
@@ -119,6 +121,9 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         /// as the unfolded iPhone Duo inner screen). Codable omits the key
         /// on the main display, so single-display output is unchanged.
         public let display: RoutingDisplayInfo?
+        /// What the read did about the deeper tree of a test client. Only on
+        /// iOS simulators, and not with `--point`.
+        public let deepRead: DeepReadReport?
         /// Degraded-calibration warning (guessed orientation). Excluded
         /// from the encoded `data` payload via `CodingKeys` — the
         /// envelope hoists it to the top-level `advisory` key. See
@@ -139,6 +144,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             crashDialog: CrashDialogSignal? = nil,
             orientation: String? = nil,
             display: RoutingDisplayInfo? = nil,
+            deepRead: DeepReadReport? = nil,
             commandAdvisory: CommandAdvisory? = nil
         ) {
             self.platform = platform
@@ -154,6 +160,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             self.crashDialog = crashDialog
             self.orientation = orientation
             self.display = display
+            self.deepRead = deepRead
             self.commandAdvisory = commandAdvisory
         }
 
@@ -171,6 +178,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             case crashDialog
             case orientation
             case display
+            case deepRead
         }
     }
 
@@ -230,6 +238,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
 
         let parsedPoint = point.map { AccessibilityPoint(x: $0.x, y: $0.y) }
         let includeRaw = jsonOutput && !noRaw
+        let deepReadMode = deepRead.mode ?? .auto
         let fetchResult = try await AccessibilityFetcher.fetchAccessibilityInfo(
             for: device.resolved,
             point: parsedPoint,
@@ -238,7 +247,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             minCellSize: minCellSize,
             seedCellWidth: seedCellWidth,
             seedCellHeight: seedCellHeight,
-            includeRaw: includeRaw
+            includeRaw: includeRaw,
+            deepRead: deepReadMode
         )
         let jsonData = fetchResult.data
         // Only build the JSONValue tree when the client will actually
@@ -262,7 +272,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
                     udid: device.resolved,
                     orientation: orientation?.rawValue,
                     appPackage: appPackage,
-                    processID: pid
+                    processID: pid,
+                    deepRead: deepReadMode
                 )
                 try OutlineCache.writePayload(payload, udid: device.resolved)
                 snapshotId = payload.snapshotId
@@ -284,6 +295,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             snapshotId: snapshotId,
             orientation: orientation?.rawValue,
             display: routing.info,
+            deepRead: fetchResult.deepRead,
             // Degraded calibration (guessed orientation) and remote-content
             // recovery (issue #64) must both reach the caller: the outline
             // may be a guess-mapped or cross-process-recovered view rather
@@ -341,7 +353,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             // rotated screen earns the tag.
             orientationTag: orientation.flatMap { $0 == .portrait ? nil : $0.rawValue },
             displayTag: fetchResult.displayTag,
-            screenSize: screenSize
+            screenSize: screenSize,
+            note: fetchResult.deepRead?.line
         )
 
         return (outline, appPackage, typedTree.first?.pid)

@@ -66,6 +66,8 @@ public struct Outline: Equatable, Sendable {
         /// The point to touch when it is not the centre of `frame`: a row
         /// that hosts a switch answers only on the switch. Nil on Android.
         public let touch: Point?
+        /// True when only a deep read finds the element, see `DeepReadMode`. Nil otherwise.
+        public let deep: Bool?
 
         public init(
             aliases: Aliases,
@@ -79,7 +81,8 @@ public struct Outline: Equatable, Sendable {
             resourceId: String? = nil,
             hint: String? = nil,
             depth: Int = 0,
-            touch: Point? = nil
+            touch: Point? = nil,
+            deep: Bool? = nil
         ) {
             self.aliases = aliases
             self.role = role
@@ -93,12 +96,13 @@ public struct Outline: Equatable, Sendable {
             self.hint = hint
             self.depth = depth
             self.touch = touch
+            self.deep = deep
         }
 
         enum CodingKeys: String, CodingKey {
             case aliases, role, label, frame, region, states, uniqueId, value
             case resourceId = "resource_id"
-            case hint, depth, touch
+            case hint, depth, touch, deep
         }
 
         public init(from decoder: Decoder) throws {
@@ -115,6 +119,7 @@ public struct Outline: Equatable, Sendable {
             hint = try container.decodeIfPresent(String.self, forKey: .hint)
             depth = try container.decodeIfPresent(Int.self, forKey: .depth) ?? 0
             touch = try container.decodeIfPresent(Point.self, forKey: .touch)
+            deep = try container.decodeIfPresent(Bool.self, forKey: .deep)
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -131,6 +136,7 @@ public struct Outline: Equatable, Sendable {
             if let hint { try container.encode(hint, forKey: .hint) }
             if depth != 0 { try container.encode(depth, forKey: .depth) }
             if let touch { try container.encode(touch, forKey: .touch) }
+            if let deep { try container.encode(deep, forKey: .deep) }
         }
     }
 

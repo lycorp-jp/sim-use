@@ -35,6 +35,11 @@ private func buildDelayedEvent(
 
 extension IOSSimTapCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
+        // Steps can share one snapshot, so they cannot each read in their own way.
+        guard deepRead.mode == nil else {
+            // A batch prints the localized description, which `ValidationError` does not have.
+            throw CLIError(errorDescription: "--deep-read is not supported in batch steps. Set it on `ios batch`.")
+        }
         // Dispatch coordinates: framebuffer space for AX-resolved
         // selectors (issue #34) and for explicit --point/-x/-y through the
         // batch-wide calibration, unless `--coordinate-space native` keeps

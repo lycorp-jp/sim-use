@@ -68,6 +68,8 @@ struct DescribeUI: SimUseExecutableCommand {
     )
     var seedCellHeight: Double = 80
 
+    @OptionGroup var deepRead: DeepReadOptions
+
     @OptionGroup var json: JSONOutputOptions
 
     @Flag(
@@ -132,6 +134,7 @@ struct DescribeUI: SimUseExecutableCommand {
         sub.seedCellWidth = seedCellWidth
         sub.seedCellHeight = seedCellHeight
         sub.device = device
+        sub.deepRead = deepRead
         sub.json = json
         sub.noRaw = noRaw
         return sub
