@@ -88,7 +88,7 @@ is_suite() {
 ios_verb() {
     local verb="$1" extra=""
     case "$verb" in
-        DescribeUI) extra="SideBarOutlineTests" ;;
+        DescribeUI) extra="DeepReadTests SideBarOutlineTests" ;;
         MultiTouch) extra="TouchTests UICoordinateDefaultTests" ;;
         Rotate) extra="OrientationTests UICoordinateDefaultTests" ;;
         Tap|Swipe|Touch|Gesture) extra="UICoordinateDefaultTests" ;;
@@ -186,6 +186,8 @@ plan_for_file() {
         # The wait loop and its flags are shared by both platforms.
         Sources/SimUseCore/WaitEngine.swift|Sources/SimUseCore/Options/WaitOptions.swift)
             add_ios WaitTests; add_android AndroidWaitTests; note "$file" "wait suites" ;;
+        Sources/SimUseCore/DeepRead.swift|Sources/SimUseCore/Options/DeepReadOptions.swift)
+            add_ios DeepReadTests; note "$file" "iOS: deep read" ;;
         # Shared options, output and daemon code.
         Sources/SimUseCore/*|Sources/SimUse/*)
             add_ios $IOS_SMOKE; add_android $ANDROID_SMOKE; note "$file" "smoke" ;;

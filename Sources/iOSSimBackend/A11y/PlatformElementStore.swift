@@ -26,12 +26,14 @@ enum PlatformElementStore {
 
     /// Runs one read. No element of an earlier read is visible to it, and the
     /// elements it makes are released after it. A read inside another one, such
-    /// as a hit-test that completes a tree, uses the store of the outer read.
+    /// as a hit-test that completes a tree, uses the store of the outer read,
+    /// unless `isNew` asks for one of its own.
     static func withStore<T>(
+        isNew: Bool = false,
         isolation: isolated (any Actor)? = #isolation,
         _ read: () async throws -> T
     ) async rethrows -> T {
-        guard isInstalled, current == nil else { return try await read() }
+        guard isInstalled, isNew || current == nil else { return try await read() }
         return try await $current.withValue(Elements(), operation: read)
     }
 

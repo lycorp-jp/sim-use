@@ -90,13 +90,14 @@ public struct AccessibilityPoller {
         elementType: String? = nil,
         frameFilter: AccessibilityTargetResolver.FrameFilter? = nil,
         rootsProvider: CalibratedRootsProvider? = nil,
+        deepRead: DeepReadMode = .off,
         touch: AccessibilityTargetResolver.TouchPolicy = .center,
         logger: SimUseLogger
     ) async throws -> ResolvedHIDTarget {
         // Non-batch callers pass no provider and keep the historical
         // fetch-every-time behaviour; batch passes the BatchContext cache.
         let fetchRoots: CalibratedRootsProvider = rootsProvider ?? { _ in
-            try await AccessibilityFetcher.fetchAccessibilityElementsWithCalibration(for: simulatorUDID, logger: logger)
+            try await AccessibilityFetcher.fetchAccessibilityElementsWithCalibration(for: simulatorUDID, logger: logger, deepRead: deepRead)
         }
 
         let (roots, calibration) = try await fetchRoots(false)

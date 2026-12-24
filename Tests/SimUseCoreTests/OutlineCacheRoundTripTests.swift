@@ -41,6 +41,40 @@ final class OutlineCacheRoundTripTests: XCTestCase {
         XCTAssertEqual(payload.screen.width, 1080)
     }
 
+    /// Later commands read the screen as the last `ui` did, also after an
+    /// action gave new numbers. Otherwise they report elements as new or gone
+    /// that only the other way to read has.
+    func testLaterCommandsInheritTheDeepReadMode() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sim-use-core-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let outline = Outline(
+            text: "", entries: [], lists: [], screen: .init(x: 0, y: 0, width: 400, height: 800), appLabel: "App")
+        let noFlag = try DeepReadOptions.parse([])
+        XCTAssertEqual(noFlag.mode(afterLastReadOf: "device", home: home), .auto)
+
+        for mode in DeepReadMode.allCases {
+            let payload = OutlineCache.makePayload(outline: outline, udid: "device", deepRead: mode)
+            try OutlineCache.writePayload(payload.renumbered([:], highest: 7), udid: "device", home: home)
+            XCTAssertEqual(noFlag.mode(afterLastReadOf: "device", home: home), mode)
+            XCTAssertEqual(ActionSettle.Baseline.read(udid: "device", home: home).deepRead, mode)
+        }
+        XCTAssertEqual(try DeepReadOptions.parse(["--deep-read", "on"]).mode(afterLastReadOf: "device", home: home), .on)
+        XCTAssertThrowsError(try DeepReadOptions.parse(["--deep-read", "always"]))
+    }
+
+    func testDeepReadLine() {
+        func line(_ mode: DeepReadMode, _ signals: [String], _ outcome: DeepReadReport.Outcome, _ confirmed: Int = 0) -> String? {
+            DeepReadReport(mode: mode, signals: signals, outcome: outcome, confirmed: confirmed).line
+        }
+        XCTAssertNil(line(.auto, [], .notRead))
+        XCTAssertNil(line(.off, ["map"], .notRead))
+        XCTAssertEqual(line(.auto, ["map", "fallback"], .read, 18), "Deep read: map, fallback; 18 elements confirmed")
+        XCTAssertEqual(line(.on, ["tab"], .read, 1), "Deep read: on; 1 element confirmed")
+        XCTAssertEqual(line(.auto, ["tab"], .screenChanged), "Deep read: tab; nothing added, the screen changed during the read")
+        XCTAssertEqual(line(.on, [], .failed), "Deep read: on; failed, this is the normal read")
+    }
+
     /// Every `ui` after the first overwrites an existing cache file, so the
     /// replace path must hold alongside the first-write path above.
     func testSecondWriteReplacesFirst() throws {

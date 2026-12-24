@@ -585,9 +585,12 @@ sim-use ui --device $UDID                      # compact outline (default)
 sim-use ui --json --device $UDID               # structured envelope
 sim-use ui --json --no-raw --device $UDID      # envelope without the raw tree (much smaller)
 sim-use ui --point 100,200 --device $UDID      # specific point (same UI space as outline frames)
+sim-use ui --deep-read on --device $UDID       # also the elements that apps give only to test clients
 ```
 
 The `--json` envelope carries the raw accessibility tree under `data.raw` by default; `--no-raw` drops it while keeping `outline` / `entries` / `lists` intact — prefer it in agent loops where the raw tree is only debugging ballast.
+
+**Deep read (iOS simulator).** An app gives a test client more elements than it gives other clients: places on a map, segments, links in a text, parts of a date picker. `ui` reads that deeper tree too when the screen shows a sign of such elements, adds those that a hit-test finds on the screen, and prints a line such as `Deep read: tab; 5 elements confirmed`. This takes some hundred milliseconds more. `--deep-read on` reads it on each screen, for when you can see a control that `ui` does not list; `--deep-read off` never reads it. `wait`, `tap` and `ios batch` have the same option and use the value of your last `ui` by default. With `--json` the details are in `data.deepRead`.
 
 The outline uses region banding (`[Top]` / `[Content]` / `[Bottom]` / declared `Group` regions; on an iPhone Duo, `[Trailing  x>=N]` / `[Leading  x<=N]` for the vertical bar of an iOS 27.1 SDK app) and `@N` / `#N` / `#N@M` / `#<id>` alias addressing. When the device is rotated, the `App:` header carries an orientation tag (e.g. `(landscape-right)`) and the `--json` envelope an `orientation` field.
 

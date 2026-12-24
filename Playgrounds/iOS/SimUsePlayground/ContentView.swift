@@ -80,6 +80,8 @@ struct ContentView: View {
             PermissionsTestView()
         case "share-sheet-test":
             ShareSheetTestView()
+        case "deep-read-date", "deep-read-group":
+            DeepReadTestView(content: DeepReadTestView.Content(rawValue: screen)!)
 
         // Hardware
         case "button-test":
@@ -123,7 +125,9 @@ struct MainMenuView: View {
         ]),
         ("System", [
             ("permissions-test", "Permissions Test", "System permission prompt dismissal"),
-            ("share-sheet-test", "Share Sheet Test", "Controls that another process draws")
+            ("share-sheet-test", "Share Sheet Test", "Controls that another process draws"),
+            ("deep-read-date", "Deep Read: Date", "The month grid of a date picker"),
+            ("deep-read-group", "Deep Read: Group", "A named element with a button in it")
         ]),
         ("Hardware", [
             ("button-test", "Button Test", "Hardware button press detection")

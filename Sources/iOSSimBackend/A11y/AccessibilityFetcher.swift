@@ -42,6 +42,8 @@ public struct AccessibilityFetcher {
         public let routing: RoutingDisplay
         /// Presentation-only header tag; structured display fields keep raw names.
         public let displayTag: String?
+        /// Nil for a point query.
+        public let deepRead: DeepReadReport?
 
         /// The active Resize Mode session, when `routing` is one.
         public var resizableSession: ResizableAppSession? {
@@ -54,13 +56,15 @@ public struct AccessibilityFetcher {
             calibration: OrientationCalibration?,
             advisory: CommandAdvisory? = nil,
             routing: RoutingDisplay = .main,
-            displayTag: String? = nil
+            displayTag: String? = nil,
+            deepRead: DeepReadReport? = nil
         ) {
             self.data = data
             self.calibration = calibration
             self.advisory = advisory
             self.routing = routing
             self.displayTag = displayTag ?? routing.headerTag
+            self.deepRead = deepRead
         }
     }
 
@@ -93,7 +97,8 @@ public struct AccessibilityFetcher {
         seedCellWidth: Double = 160,
         seedCellHeight: Double = 80,
         verifyWebFocus: Bool = false,
-        includeRaw: Bool = true
+        includeRaw: Bool = true,
+        deepRead: DeepReadMode = .off
     ) async throws -> FetchResult {
         // The tree and its hit-tests ask one time only for the role of an element they share.
         try await PlatformElementStore.withStore {
@@ -106,7 +111,8 @@ public struct AccessibilityFetcher {
                 seedCellWidth: seedCellWidth,
                 seedCellHeight: seedCellHeight,
                 verifyWebFocus: verifyWebFocus,
-                includeRaw: includeRaw
+                includeRaw: includeRaw,
+                deepRead: deepRead
             )
         }
     }
@@ -120,7 +126,8 @@ public struct AccessibilityFetcher {
         seedCellWidth: Double,
         seedCellHeight: Double,
         verifyWebFocus: Bool,
-        includeRaw: Bool
+        includeRaw: Bool,
+        deepRead: DeepReadMode
     ) async throws -> FetchResult {
         let perf = PerfLog.start()
 
@@ -163,6 +170,11 @@ public struct AccessibilityFetcher {
         // answer alone could describe the main display's SpringBoard.
         var info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
         perf.stage("tree fetch XPC")
+        // The signs are those of the tree as the app gave it, so this comes before all hit-tests.
+        var deepReport = point == nil
+            ? DeepReadReport(mode: deepRead, signals: DeepReadTrigger.signals(in: rawRoots(of: info)).map(\.rawValue)) : nil
+        // An empty shell has the remote-content retry instead: the elements belong to another process.
+        let readsDeep = deepReport.map { deepRead == .on || deepRead == .auto && !$0.signals.isEmpty } == true && !isEmptyShellTree(info)
 
         // Which display hosts the app. The tree fetch follows the
         // frontmost app on any display; the point hit-test addresses one
@@ -283,6 +295,29 @@ public struct AccessibilityFetcher {
         // keeps the exact pre-fix closure.
         let recoveryProbe = calibration.wrappedProbe(probe)
 
+        var confirmed: [DeepRead.Node] = []
+        if readsDeep, let display = rawDisplayFrame(in: rawRoots(of: info)) {
+            do {
+                let result = try await readDeeperTree(
+                    of: target, base: info, display: display, includeRaw: includeRaw, maxProbes: maxProbes, probe: recoveryProbe,
+                    nestedProbe: calibration.wrappedProbe { point in
+                        try await target.legacyAccessibilityElement(
+                            at: point, nestedFormat: true, displayId: routing.accessibilityDisplayID) as? [String: Any]
+                    }
+                )
+                info = result.base
+                confirmed = result.confirmed
+                deepReport?.outcome = result.screenChanged ? .screenChanged : .read
+                deepReport?.confirmed = confirmed.count
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                logger.info().log("Could not read the deeper tree, keeping the normal one: \(error.localizedDescription)")
+                deepReport?.outcome = .failed
+            }
+            perf.stage("deep read")
+        }
+
         let recovered = try await RemoteFrameCorrector.recover(
             in: info,
             display: rawDisplayFrame(in: rawRoots(of: info)),
@@ -302,10 +337,56 @@ public struct AccessibilityFetcher {
         }
         perf.stage("recover walk")
 
-        let data = try serializeAccessibilityInfo(recovered.tree)
+        var tree = recovered.tree
+        if !confirmed.isEmpty, let base = tree as? [[String: Any]] {
+            tree = DeepRead.append(confirmed, to: base) as NSArray
+        }
+        let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
+        if let report = deepReport {
+            perf.note("deep read mode=\(report.mode.rawValue) signals=\(report.signals.isEmpty ? "none" : report.signals.joined(separator: ","))"
+                + " outcome=\(report.outcome.rawValue) confirmed=\(report.confirmed)")
+        }
         perf.finish()
-        return FetchResult(data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory, routing: routing, displayTag: displayTag)
+        return FetchResult(
+            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory, routing: routing,
+            displayTag: displayTag, deepRead: deepReport
+        )
+    }
+
+    /// Reads the tree that the app gives to a test client, finds the elements to
+    /// add, and reads the normal tree again to see whether the screen changed.
+    ///
+    /// The trees are read one after the other. The hit-tests start when the
+    /// deeper tree is complete, because until then they can return covered elements.
+    private static func readDeeperTree(
+        of target: FBSimulator,
+        base info: AnyObject,
+        display: CGRect,
+        includeRaw: Bool,
+        maxProbes: Int,
+        probe: CollapsedChildrenRecovery.PointProbe,
+        nestedProbe: CollapsedChildrenRecovery.PointProbe
+    ) async throws -> (base: AnyObject, confirmed: [DeepRead.Node], screenChanged: Bool) {
+        let outcome = try await DeepRead.asTestClient {
+            let deeper = try await PlatformElementStore.withStore(isNew: true) {
+                try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
+            }
+            return await DeepRead.confirm(
+                base: rawRoots(of: info), extra: rawRoots(of: deeper), display: display,
+                maxProbes: maxProbes, probe: probe, nestedProbe: nestedProbe
+            )
+        }
+        guard !outcome.added.isEmpty else { return (info, [], outcome.screenChanged) }
+        let again = try await PlatformElementStore.withStore(isNew: true) {
+            try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
+        }
+        let hasChanged = DeepRead.hasScreenChanged(
+            adding: outcome.added, from: rawRoots(of: info), to: rawRoots(of: again), display: display)
+        // The hit-tests that follow fit the new tree better, also when the screen changed. The
+        // calibration is that of the old display frame, so a tree with another one does not fit it.
+        let isUsable = !isEmptyShellTree(again) && rawDisplayFrame(in: rawRoots(of: again)) == display
+        return (isUsable ? again : info, hasChanged ? [] : outcome.added, hasChanged)
     }
 
     /// Whether a fetched tree payload is an "empty shell" warranting the
@@ -391,18 +472,20 @@ public struct AccessibilityFetcher {
 
     public static func fetchAccessibilityElements(
         for simulatorUDID: String,
-        logger: SimUseLogger
+        logger: SimUseLogger,
+        deepRead: DeepReadMode = .off
     ) async throws -> [AccessibilityElement] {
-        try await fetchAccessibilityElementsWithCalibration(for: simulatorUDID, logger: logger).roots
+        try await fetchAccessibilityElementsWithCalibration(for: simulatorUDID, logger: logger, deepRead: deepRead).roots
     }
 
     public static func fetchAccessibilityElementsWithCalibration(
         for simulatorUDID: String,
         logger: SimUseLogger,
-        verifyWebFocus: Bool = false
+        verifyWebFocus: Bool = false,
+        deepRead: DeepReadMode = .off
     ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
         let result = try await fetchAccessibilityInfo(
-            for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false)
+            for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false, deepRead: deepRead)
         let decoder = JSONDecoder()
 
         // The root shape is normally an array of elements (nested-format output

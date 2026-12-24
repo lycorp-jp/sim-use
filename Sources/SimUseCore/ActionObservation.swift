@@ -402,16 +402,19 @@ extension ActionSettle {
         public let rows: [Int: Outline.ListAlias]
         /// The highest `@N` given since the last `ui`.
         public let highest: Int
+        /// The `--deep-read` of the last `ui`.
+        public let deepRead: DeepReadMode?
 
         public init(
             items: [OutlineDiff.Item]?, snapshotId: String?, appPackage: String?,
-            rows: [Int: Outline.ListAlias] = [:], highest: Int = 0
+            rows: [Int: Outline.ListAlias] = [:], highest: Int = 0, deepRead: DeepReadMode? = nil
         ) {
             self.items = items
             self.snapshotId = snapshotId
             self.appPackage = appPackage
             self.rows = rows
             self.highest = highest
+            self.deepRead = deepRead
         }
 
         public static func read(udid: String, home: URL = OutlineCache.homeDirectory) -> Baseline {
@@ -423,7 +426,8 @@ extension ActionSettle {
                 snapshotId: payload.snapshotId,
                 appPackage: payload.appPackage,
                 rows: payload.rows,
-                highest: max(payload.highestNumber ?? 0, payload.entries.map(\.aliases.at).max() ?? 0)
+                highest: max(payload.highestNumber ?? 0, payload.entries.map(\.aliases.at).max() ?? 0),
+                deepRead: payload.deepRead
             )
         }
     }
@@ -520,7 +524,7 @@ extension OutlineCache.Payload {
                 )
             },
             orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID,
-            highestNumber: max(highest, numbers.values.max() ?? 0)
+            highestNumber: max(highest, numbers.values.max() ?? 0), deepRead: deepRead
         )
     }
 }

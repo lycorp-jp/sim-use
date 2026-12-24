@@ -34,6 +34,11 @@ struct E2EChangedPlanTests {
             android: "AndroidDescribeUITests AndroidSwipeScrollTests AndroidTapTests AndroidTypeTests"
         ),
         (
+            files: "Sources/SimUseCore/DeepRead.swift",
+            ios: "DeepReadTests",
+            android: "nothing to run"
+        ),
+        (
             files: "Sources/SimUseCore/WaitEngine.swift",
             ios: "WaitTests",
             android: "AndroidWaitTests"

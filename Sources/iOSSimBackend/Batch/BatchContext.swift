@@ -55,9 +55,8 @@ public final class BatchContext {
         typeChunkSize: Int,
         waitTimeout: TimeInterval = 0,
         pollInterval: TimeInterval = 0.25,
-        fetchElements: @escaping ElementFetcher = { udid, logger in
-            try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger)
-        },
+        deepRead: DeepReadMode = .off,
+        fetchElements: ElementFetcher? = nil,
         calibrator: @escaping Calibrator = { udid, roots, logger in
             await OrientationCalibrator.calibrate(udid: udid, roots: roots, logger: logger)
         }
@@ -68,7 +67,9 @@ public final class BatchContext {
         self.typeChunkSize = typeChunkSize
         self.waitTimeout = waitTimeout
         self.pollInterval = pollInterval
-        self.fetchElements = fetchElements
+        self.fetchElements = fetchElements ?? { udid, logger in
+            try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger, deepRead: deepRead)
+        }
         self.calibrator = calibrator
     }
 

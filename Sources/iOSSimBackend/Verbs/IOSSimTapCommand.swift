@@ -35,6 +35,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
     @OptionGroup public var multiTouch: MultiTouchOptions
 
+    @OptionGroup public var deepRead: DeepReadOptions
+
     @OptionGroup public var settle: SettleOptions
 
     @OptionGroup public var device: DeviceOptions
@@ -163,6 +165,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
+            deepRead: deepRead,
             touch: .activation
         )
     }
@@ -183,11 +186,13 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         device: DeviceOptions,
         json: JSONOutputOptions,
         settle: SettleOptions,
+        deepRead: DeepReadOptions = DeepReadOptions(),
         touch: AccessibilityTargetResolver.TouchPolicy
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
         // The caller's last read, before anything is sent.
         let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
+        let deepReadMode = deepRead.mode(afterLastReadOf: device.resolved)
         let jsonOutput = json.enabled
         let frameFilter = Self.frameFilter(from: targeting)
         try await performEssentialSetup(logger: logger)
@@ -225,7 +230,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
                     delayedBeforeVerification = true
-                    let (match, observation) = try await verifiedTarget(entry, cached: payload, touch: touch, logger: logger)
+                    let (match, observation) = try await verifiedTarget(entry, cached: payload, deepRead: deepReadMode, touch: touch, logger: logger)
                     let point = touch == .activation ? (x: match.touchX, y: match.touchY) : (x: match.x, y: match.y)
                     resolvedPoint = (Double(point.x), Double(point.y))
                     resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(point.x), \(point.y))"
@@ -254,6 +259,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                         pollInterval: timing.pollInterval,
                         elementType: targeting.elementType,
                         frameFilter: frameFilter,
+                        deepRead: deepReadMode,
                         touch: touch,
                         logger: logger
                     )
@@ -309,6 +315,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     pollInterval: timing.pollInterval,
                     elementType: targeting.elementType,
                     frameFilter: frameFilter,
+                    deepRead: deepReadMode,
                     touch: touch,
                     logger: logger
                 )
@@ -452,12 +459,12 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
     private static func verifiedTarget(
         _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload,
-        touch: AccessibilityTargetResolver.TouchPolicy, logger: SimUseLogger
+        deepRead: DeepReadMode, touch: AccessibilityTargetResolver.TouchPolicy, logger: SimUseLogger
     ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult) {
         let verification = AliasVerification(target: entry, cached: cached, touchesActivationPoint: touch == .activation)
         func observe(_ point: AccessibilityPoint?) async throws -> (OutlineCache.Payload, AccessibilityFetcher.FetchResult) {
             let result = try await AccessibilityFetcher.fetchAccessibilityInfo(
-                for: cached.udid, point: point, logger: logger, includeRaw: false)
+                for: cached.udid, point: point, logger: logger, includeRaw: false, deepRead: deepRead)
             let (outline, app, pid) = IOSSimDescribeUICommand.render(result, udid: cached.udid)
             let snapshot = OutlineCache.makePayload(outline: outline, udid: cached.udid, appPackage: app, processID: pid)
             return (snapshot, result)

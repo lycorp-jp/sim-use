@@ -62,6 +62,8 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
 
     @OptionGroup public var settle: SettleOptions
 
+    @OptionGroup public var deepRead: DeepReadOptions
+
     @Option(name: .customLong("step"), help: "Step to execute. Repeat for multiple steps.")
     public var steps: [String] = []
 
@@ -227,7 +229,8 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
                 typeSubmissionMode: typeSubmissionMode,
                 typeChunkSize: typeChunkSize,
                 waitTimeout: waitTimeout,
-                pollInterval: pollInterval
+                pollInterval: pollInterval,
+                deepRead: deepRead.mode(afterLastReadOf: device.resolved)
             )
         }
 

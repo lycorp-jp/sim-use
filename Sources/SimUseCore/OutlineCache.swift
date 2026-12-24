@@ -31,6 +31,9 @@ public enum OutlineCache {
         /// `ui`, also when the element that had it is gone. Nil in a
         /// table that `ui` wrote: there it is the highest of the entries.
         public let highestNumber: Int?
+        /// The `--deep-read` of the last `ui`, on iOS simulators. Reads that are
+        /// compared with this one use it too.
+        public let deepRead: DeepReadMode?
 
         public init(
             version: Int,
@@ -42,7 +45,8 @@ public enum OutlineCache {
             snapshotId: String? = nil,
             appPackage: String? = nil,
             processID: Int? = nil,
-            highestNumber: Int? = nil
+            highestNumber: Int? = nil,
+            deepRead: DeepReadMode? = nil
         ) {
             self.version = version
             self.udid = udid
@@ -54,6 +58,7 @@ public enum OutlineCache {
             self.appPackage = appPackage
             self.processID = processID
             self.highestNumber = highestNumber
+            self.deepRead = deepRead
         }
 
         public struct Size: Codable, Equatable, Sendable {
@@ -157,7 +162,8 @@ public enum OutlineCache {
         capturedAt: Date = Date(),
         orientation: String? = nil,
         appPackage: String? = nil,
-        processID: Int? = nil
+        processID: Int? = nil,
+        deepRead: DeepReadMode? = nil
     ) -> Payload {
         let entries = outline.entries.enumerated().map { index, entry -> Payload.Entry in
             let cx = entry.frame.x + entry.frame.width / 2
@@ -188,7 +194,8 @@ public enum OutlineCache {
             orientation: orientation,
             snapshotId: UUID().uuidString,
             appPackage: appPackage,
-            processID: processID
+            processID: processID,
+            deepRead: deepRead
         )
     }
 

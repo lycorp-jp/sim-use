@@ -17,6 +17,7 @@ Each sim-use command has its own dedicated test file:
 - `ButtonTests.swift` - Tests for `button` command
 - `GestureTests.swift` - Tests for `gesture` command
 - `OrientationTests.swift` - AX→HID orientation self-calibration (tap-by-id after rotation)
+- `DeepReadTests.swift` - the signs that start a deep read, and what it adds, on the pages that the rules are for (unit counterparts: `DeepReadTriggerTests.swift`, `DeepReadMergeTests.swift`)
 - `ShareSheetTests.swift` - system share sheet: a tap reaches a control that another process draws
 - `PermissionAlertTests.swift` - system permission alert dismissal (describe-ui sees the SpringBoard layer, `tap` allows/denies)
 - `BatchTests.swift` - E2E coverage for `batch` command variants
@@ -74,6 +75,12 @@ swift test --verbose
   without it they early-return with a logged reason and the `--via-menu`
   cases carry the coverage. First paste in an app session may raise the iOS
   "Allow Paste" prompt, which the suite dismisses automatically.
+- `DeepReadTests`: a new iOS version can change the tree of a system control, and
+  then `ui` starts a deep read where it did not before, or no longer starts one.
+  Run the suite on an iPhone and on an iPad before a release (it is part of the
+  full E2E run) and when the version of Xcode or of the iOS runtime changes. A
+  failure names the page with the old and the new signs; `docs/ai/023-deep-read`
+  tells what to do then.
 - `OrientationTests`: rotate the simulator and always restore portrait per
   test, so the shared device is left upright for sibling suites.
 - `PermissionAlertTests`: reset the location grant with `xcrun simctl privacy

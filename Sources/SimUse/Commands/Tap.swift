@@ -86,6 +86,8 @@ struct Tap: SimUseExecutableCommand {
 
     @OptionGroup var multiTouch: MultiTouchOptions
 
+    @OptionGroup var deepRead: DeepReadOptions
+
     @OptionGroup var settle: SettleOptions
 
     @OptionGroup var device: DeviceOptions
@@ -147,6 +149,7 @@ struct Tap: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
+            deepRead: deepRead,
             touch: .activation
         )
     }
