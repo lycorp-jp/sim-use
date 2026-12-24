@@ -123,6 +123,7 @@ struct DescribeUITests {
 
         #expect(open.exitCode == 0, "\(open.output)")
         let roots = try UIStateParser.parseDescribeUIRoots(open.output)
+        #expect(roots.contains { $0.children?.isEmpty == false }, "The screen has no elements")
         #expect(UIStateParser.findElement(in: roots, withIdentifier: "BackButton") == nil, "Control Center did not open")
         #expect(roots.reduce(0) { $0 + islands(in: $1) } <= 1)
     }

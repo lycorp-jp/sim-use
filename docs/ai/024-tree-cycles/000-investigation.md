@@ -49,10 +49,11 @@ This also ends a longer cycle, such as A, B, A.
 
 - The E2E test in `DescribeUITests` opens Control Center and reads the screen.
   It fails with the build of `main` and passes with this change.
-- On iOS 26.5 and iOS 27.2 the read gives 8 elements: the Dynamic Island one time, the two
-  buttons at the top and the status bar. Control Center of this simulator shows
-  no other controls.
+- On iOS 26.5 and iOS 27.2 the read gives 8 elements: the Dynamic Island one
+  time, the two buttons at the top and the status bar. Control Center of these
+  simulators shows no other controls.
 - In Settings, Calendar and Reminders, two reads of each build in turn on the
-  same screen gave the same raw tree.
+  same screen gave the same raw tree. The comparison leaves out the process id
+  and the order of the traits, which is different in each read.
 - `AccessibilityTreeCycleTests` checks an element that is its own child, a
   longer cycle, and an element with two parents.
