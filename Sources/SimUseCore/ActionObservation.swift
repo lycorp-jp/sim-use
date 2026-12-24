@@ -102,7 +102,8 @@ public struct ActionObservation: Codable, Equatable, Sendable {
             out.append("sent, changed: \(counts) compared with your last read, settled after \(after)s")
         case .noChange:
             out.append("sent, no change compared with your last read, settled after \(after)s. "
-                + "This does not prove that the action had no effect; if you expect a result, wait for it with `sim-use wait`.")
+                + "This does not prove that the action had no effect; if you expect a result, wait for it with `sim-use wait`. "
+                + "For a new page, wait until an element that only the old page has goes away (`--absent`), then run `sim-use ui`.")
         case .noBaseline:
             out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements. "
                 + "There was no earlier read to compare with: run `sim-use ui` to see the screen.")
