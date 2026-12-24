@@ -377,11 +377,11 @@ public struct AccessibilityFetcher {
                 maxProbes: maxProbes, probe: probe, nestedProbe: nestedProbe
             )
         }
-        guard !outcome.added.isEmpty else { return (info, [], outcome.screenChanged) }
+        guard !outcome.added.isEmpty || outcome.screenChanged else { return (info, [], false) }
         let again = try await PlatformElementStore.withStore(isNew: true) {
             try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
         }
-        let hasChanged = DeepRead.hasScreenChanged(
+        let hasChanged = outcome.screenChanged || DeepRead.hasScreenChanged(
             adding: outcome.added, from: rawRoots(of: info), to: rawRoots(of: again), display: display)
         // The hit-tests that follow fit the new tree better, also when the screen changed. The
         // calibration is that of the old display frame, so a tree with another one does not fit it.

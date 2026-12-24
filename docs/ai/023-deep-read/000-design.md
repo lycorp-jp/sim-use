@@ -98,6 +98,16 @@ lists them.
 | No deep read when the app gave an empty tree | Also there | The elements on such a screen belong to another process, and the recovery of remote content (#64) finds them. |
 | Keep the normal result when the deep read fails | Fail the command | The normal tree is complete and correct without it. |
 
+When the screen changed in step 4, the result is the tree of step 4: it shows
+the newer screen.
+
+An action reads the screen several times until it rests, and each of these
+reads is a complete one. It was also tried to watch the screen with normal
+reads and to make one deep read at the end. That was not faster (Settings on
+iPad, taps that change the screen: 0.35 to 0.45 s more than `off`, and 0.2 to
+0.3 s with complete reads), because the deep read is then one read more, and it
+needs a mark on each element to compare the two kinds of reads.
+
 ### Output
 
 `ui` prints a line below the header only when a deep read ran:
