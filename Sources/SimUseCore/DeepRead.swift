@@ -38,6 +38,16 @@ public struct DeepReadReport: Codable, Equatable, Sendable {
         self.confirmed = confirmed
     }
 
+    /// Whether a read with `wanted` can have more elements than this one. After
+    /// a deep read that failed, another one would most likely fail too.
+    public func isPartial(for wanted: DeepReadMode) -> Bool {
+        switch outcome {
+        case .read, .failed: return false
+        case .screenChanged: return true
+        case .notRead: return mode == .off && (wanted == .on || wanted == .auto && !signals.isEmpty)
+        }
+    }
+
     /// The line below the header of the outline. Nil when the read was a normal one.
     public var line: String? {
         let reason = mode == .on ? "on" : signals.joined(separator: ", ")

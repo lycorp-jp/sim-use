@@ -214,7 +214,8 @@ public enum OutlineFormatter {
                 resourceId: nil,
                 hint: nil,
                 depth: item.collected.depth,
-                touch: touch(of: element, in: item.frame)
+                touch: touch(of: element, in: item.frame),
+                deep: element.deep
             ))
         }
 

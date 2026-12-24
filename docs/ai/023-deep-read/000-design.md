@@ -108,12 +108,36 @@ lists them.
 When the screen changed in step 4, the result is the tree of step 4: it shows
 the newer screen.
 
-An action reads the screen several times until it rests, and each of these
-reads is a complete one. It was also tried to watch the screen with normal
-reads and to make one deep read at the end. That was not faster (Settings on
-iPad, taps that change the screen: 0.35 to 0.45 s more than `off`, and 0.2 to
-0.3 s with complete reads), because the deep read is then one read more, and it
-needs a mark on each element to compare the two kinds of reads.
+### After an action
+
+An action reads the screen until it rests, and compares it with the last `ui`.
+With a deep read in each round, a tap by name on a page with a sign took 0.9 s
+more than with `off` (Settings on iPad). So the rounds are not all the same:
+
+1. The first read is a normal one. A screen never counts as at rest after one
+   read.
+2. The second read is a deep one. When its normal elements equal those of the
+   first read, and the quiet time is over, the watch ends with it.
+3. When the screen moved, normal reads follow. After two equal ones comes the
+   next deep read. The last read of a screen at rest is always a deep one.
+
+Only the elements that a normal read finds decide whether the screen rests. When
+it does not come to rest, the last read can be a normal one, and the elements
+that only a deep read finds are then left out of the comparison. For this, they
+have the mark `deep` in the alias cache and in `data.entries`.
+
+It was also tried to make only normal reads and one deep read more at the end.
+That was slower, because it is one read more.
+
+### Before a tap
+
+- `tap @N`: a normal read checks the target, unless only a deep read finds the
+  target or an element with its name or identifier. When the normal read does
+  not confirm the target, a deep one decides.
+- `tap --label` and the other selectors, and `wait`: always complete reads. The
+  target can be an element that only a deep read finds. When a normal read finds
+  one match, a second one with the same name can be in the deeper tree, and the
+  tap must then fail as ambiguous.
 
 ### Output
 
@@ -130,7 +154,8 @@ When the screen changed in step 4 the line says "nothing added, the screen
 changed during the read".
 
 `--json` always has `data.deepRead` with `mode`, `signals`, `outcome`
-(`not_read`, `read`, `screen_changed` or `failed`) and `confirmed`. The signs
+(`not_read`, `read`, `screen_changed` or `failed`) and `confirmed`. An element
+that only the deep read found has `"deep": true` in `data.entries`. The signs
 are there with `off` too. `SIM_USE_PERF=1` prints the same as one line.
 
 ## When a sign changes

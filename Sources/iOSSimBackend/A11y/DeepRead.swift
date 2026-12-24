@@ -185,6 +185,7 @@ enum DeepRead {
             var raw = node.raw
             raw["children"] = [[String: Any]]()
             raw["synthesized"] = true
+            raw["deep"] = true
             return raw
         }
         guard !new.isEmpty, !tree.isEmpty else { return tree }

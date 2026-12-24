@@ -26,9 +26,9 @@ public enum IOSSimActionSettle {
                 settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, withholdText: withholdText),
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
-                fetch: {
+                fetch: { complete in
                     let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
-                        for: udid, logger: logger, includeRaw: false, deepRead: deepRead)
+                        for: udid, logger: logger, includeRaw: false, deepRead: complete ? deepRead : .off)
                     let (outline, appPackage, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid)
                     last.screen = outline.text
                     last.payload = OutlineCache.makePayload(
@@ -39,7 +39,9 @@ public enum IOSSimActionSettle {
                         processID: pid,
                         deepRead: deepRead
                     )
-                    return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
+                    return WaitSnapshot(
+                        appLabel: outline.appLabel, entries: outline.entries, comparesDeepElements: false,
+                        isPartial: fetched.deepRead?.isPartial(for: deepRead) == true)
                 }
             )
             return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)

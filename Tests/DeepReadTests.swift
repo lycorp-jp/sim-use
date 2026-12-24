@@ -34,6 +34,8 @@ struct DeepReadTests {
         let signals: [String]
         let outcome: String
         let elements: Set<String>
+        /// The elements that only the deep read found.
+        let marked: Set<String>
         let isPad: Bool
     }
 
@@ -57,11 +59,15 @@ struct DeepReadTests {
         let report = try #require(data["deepRead"] as? [String: Any])
         let entries = try #require(data["entries"] as? [[String: Any]])
         let screen = try #require(data["screen"] as? [String: Any])
+        func names(_ entries: [[String: Any]]) -> Set<String> {
+            Set(entries.map { "\($0["role"] ?? "") \($0["label"] ?? "")" })
+        }
         return Read(
             app: data["appPackage"] as? String,
             signals: try #require(report["signals"] as? [String]),
             outcome: try #require(report["outcome"] as? String),
-            elements: Set(entries.map { "\($0["role"] ?? "") \($0["label"] ?? "")" }),
+            elements: names(entries),
+            marked: names(entries.filter { $0["deep"] as? Bool == true }),
             isPad: min(try #require(screen["width"] as? Int), try #require(screen["height"] as? Int)) > 600
         )
     }
@@ -85,6 +91,7 @@ struct DeepReadTests {
         guard page.gains else { return }
         let deep = try await read("on", udid: udid)
         #expect(deep.outcome == "read", "\(page.name): on")
+        #expect(deep.marked == deep.elements.subtracting(normal.elements), "\(page.name): the elements with the mark `deep`")
         #expect(!deep.elements.subtracting(normal.elements).isEmpty,
                 "\(page.name): the deep read finds no more than the normal one, so the rule for \(expected) may not be needed any more")
         #expect(automatic.elements == deep.elements, "\(page.name): auto and on differ")

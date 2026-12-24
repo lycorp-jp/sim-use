@@ -92,6 +92,8 @@ public enum OutlineCache {
             public let h: Int
             /// The point to touch when it is not the centre (`x`, `y`).
             public let touch: Outline.Point?
+            /// True when only a deep read finds the element.
+            public let deep: Bool?
 
             /// Where a tap on this entry goes.
             public var touchX: Int { touch?.x ?? x }
@@ -111,7 +113,8 @@ public enum OutlineCache {
                 states: [String]? = nil,
                 region: Outline.Region? = nil,
                 valueDigest: String? = nil,
-                touch: Outline.Point? = nil
+                touch: Outline.Point? = nil,
+                deep: Bool? = nil
             ) {
                 self.aliases = aliases
                 self.role = role
@@ -127,6 +130,7 @@ public enum OutlineCache {
                 self.region = region
                 self.valueDigest = valueDigest
                 self.touch = touch
+                self.deep = deep
             }
         }
     }
@@ -182,7 +186,8 @@ public enum OutlineCache {
                 states: Self.cachedStates(entry.states),
                 region: entry.region,
                 valueDigest: entry.value.map(OutlineDiff.digest),
-                touch: entry.touch
+                touch: entry.touch,
+                deep: entry.deep
             )
         }
         return Payload(
@@ -312,4 +317,15 @@ public enum OutlineCache {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         return formatter
     }()
+}
+
+extension OutlineCache.Payload {
+    /// What a normal read of the same screen would have given.
+    package var withoutDeepElements: Self {
+        Self(
+            version: version, udid: udid, capturedAt: capturedAt, screen: screen, entries: entries.filter { $0.deep != true },
+            orientation: orientation, snapshotId: snapshotId, appPackage: appPackage, processID: processID,
+            highestNumber: highestNumber, deepRead: deepRead
+        )
+    }
 }

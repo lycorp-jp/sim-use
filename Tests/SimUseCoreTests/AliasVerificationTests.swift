@@ -33,6 +33,19 @@ struct AliasVerificationTests {
         }
     }
 
+    @Test("a numbered target needs a deep read only when an element of such a read is it or looks like it")
+    func deepReadForTheCheck() {
+        func deep(_ x: Int, _ label: String, id: String? = nil) -> Entry {
+            Entry(aliases: .init(at: x), role: "Button", label: label, x: x, y: 10, w: 10, h: 10, uniqueId: id, deep: true)
+        }
+        let save = entry(20, id: "save"), week = deep(40, "Week")
+        #expect(!AliasVerification.needsDeepRead(for: save, in: snapshot([save, week])))
+        #expect(AliasVerification.needsDeepRead(for: week, in: snapshot([save, week])))
+        #expect(AliasVerification.needsDeepRead(for: save, in: snapshot([save, deep(40, "Save")])))
+        #expect(AliasVerification.needsDeepRead(for: save, in: snapshot([save, deep(40, "Other", id: "save")])))
+        #expect(snapshot([save, week]).withoutDeepElements.entries == [save])
+    }
+
     @Test("An off-centre touch from the cache takes the full read, not the point probe")
     func staleActivationPoint() throws {
         // A row with a switch: centre 201, width 330, touched at 337. It became

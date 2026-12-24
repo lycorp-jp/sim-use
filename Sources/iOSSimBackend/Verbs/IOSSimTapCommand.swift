@@ -231,7 +231,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
                     delayedBeforeVerification = true
-                    let (match, observation) = try await verifiedTarget(entry, cached: payload, deepRead: deepReadMode, touch: touch, logger: logger)
+                    let (match, observation) = try await verifiedTarget(entry, in: payload, deepRead: deepReadMode, touch: touch, logger: logger)
                     let point = touch == .activation ? (x: match.touchX, y: match.touchY) : (x: match.x, y: match.y)
                     resolvedPoint = (Double(point.x), Double(point.y))
                     resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(point.x), \(point.y))"
@@ -456,6 +456,20 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     static func dispatch(for duration: Double?) -> Dispatch {
         guard let duration else { return .held(defaultHold) }
         return duration > 0 ? .split(duration) : .combined
+    }
+
+    /// Checks a target that a normal read can find with such a read, because a
+    /// deep one costs much more. When that does not confirm it, the deep one decides.
+    private static func verifiedTarget(
+        _ entry: OutlineCache.Payload.Entry, in cached: OutlineCache.Payload,
+        deepRead: DeepReadMode, touch: AccessibilityTargetResolver.TouchPolicy, logger: SimUseLogger
+    ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult) {
+        if deepRead != .off, !AliasVerification.needsDeepRead(for: entry, in: cached),
+           let result = try? await verifiedTarget(
+               entry, cached: cached.withoutDeepElements, deepRead: .off, touch: touch, logger: logger) {
+            return result
+        }
+        return try await verifiedTarget(entry, cached: cached, deepRead: deepRead, touch: touch, logger: logger)
     }
 
     private static func verifiedTarget(

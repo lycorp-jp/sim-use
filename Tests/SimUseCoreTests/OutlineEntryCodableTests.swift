@@ -15,7 +15,10 @@ final class OutlineEntryCodableTests: XCTestCase {
             uniqueId: "submit_btn",
             value: "active",
             resourceId: "submit_button",
-            hint: "Tap to submit"
+            hint: "Tap to submit",
+            depth: 2,
+            touch: .init(x: 90, y: 40),
+            deep: true
         )
         let data = try JSONEncoder().encode(entry)
         let decoded = try JSONDecoder().decode(Outline.Entry.self, from: data)

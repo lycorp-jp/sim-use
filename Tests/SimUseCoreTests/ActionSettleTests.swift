@@ -16,6 +16,8 @@ private final class Stage: @unchecked Sendable {
     /// Reads fail from this time on.
     var failFrom: TimeInterval?
     let screen: (TimeInterval) -> [Outline.Entry]
+    /// For each read of a screen with elements that only a deep read finds: whether it was one.
+    var deepReads: [Bool] = []
 
     init(screen: @escaping (TimeInterval) -> [Outline.Entry]) { self.screen = screen }
 
@@ -26,22 +28,29 @@ private final class Stage: @unchecked Sendable {
             settings: settings,
             now: { self.time },
             sleep: { self.time += $0 },
-            fetch: {
+            fetch: { complete in
                 self.reads += 1
                 if self.failReads || self.failFrom.map({ self.time >= $0 }) == true { throw ReadFailed() }
                 let entries = self.screen(self.time)
                 self.time += 0.1
-                return WaitSnapshot(appLabel: "Fixture", entries: entries)
+                guard entries.contains(where: { $0.deep == true }) else {
+                    return WaitSnapshot(appLabel: "Fixture", entries: entries)
+                }
+                self.deepReads.append(complete)
+                self.time += complete ? 0.3 : 0
+                return WaitSnapshot(
+                    appLabel: "Fixture", entries: complete ? entries : entries.filter { $0.deep != true },
+                    comparesDeepElements: false, isPartial: !complete)
             }
         )
     }
 }
 
-private func entry(_ label: String, role: String = "Button", at: Int, y: Int = 0, value: String? = nil) -> Outline.Entry {
+private func entry(_ label: String, role: String = "Button", at: Int, y: Int = 0, value: String? = nil, deep: Bool? = nil) -> Outline.Entry {
     Outline.Entry(
         aliases: Outline.Aliases(at: at), role: role, label: label,
         frame: Outline.Frame(x: 0, y: y, width: 100, height: 40),
-        region: Outline.Region(kind: "content"), states: [], value: value
+        region: Outline.Region(kind: "content"), states: [], value: value, deep: deep
     )
 }
 
@@ -205,6 +214,44 @@ struct ActionSettleTests {
         #expect(half.observation.seconds < 1.0)
         let more = await Stage { _ in Array(before.prefix(1)) }.observe(baseline: before, settings: quick)
         #expect(!more.observation.aliasesUsable && more.observation.emptied == true)
+    }
+
+    @Test("a screen at rest gets one deep read, which is also the check that it rests")
+    func deepReadAtRest() async {
+        let before = [entry("Save", at: 1), entry("Day", at: 2, y: 50, deep: true), entry("Week", at: 3, y: 100, deep: true)]
+        let after = [entry("Saved", at: 1), before[1], entry("Month", at: 3, y: 100, deep: true)]
+        let stage = Stage { _ in after }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(stage.deepReads == [false, true])
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.lines.contains { $0.contains("Month") })
+        #expect(!result.observation.lines.contains { $0.contains("Day") })
+        #expect(result.settled?.entries.count == 3)
+
+        let same = Stage { _ in before }
+        #expect(await same.observe(baseline: before, settings: quick).observation.outcome == .noChange)
+    }
+
+    @Test("a screen that moves gets normal reads until it rests, and its last read is a deep one")
+    func deepReadAfterMovement() async {
+        let button = entry("Day", at: 2, y: 500, deep: true)
+        let stage = Stage { time in [entry("Card", at: 1, y: Int(min(time, 1.2) * 100)), button] }
+        let result = await stage.observe(baseline: [entry("Card", at: 1), button], settings: quick)
+        #expect(result.observation.outcome == .changed)
+        #expect(result.observation.changed == 1 && result.observation.removed == 0)
+        #expect(result.settled?.entries.map(\.label) == ["Card", "Day"])
+        #expect(stage.deepReads.count { $0 } == 2)
+        #expect(stage.deepReads.last == true)
+    }
+
+    @Test("without a deep read at rest, its elements do not count as gone")
+    func partialReadOfMovingScreen() async {
+        let before = [entry("Card", at: 1)] + (2...4).map { entry("Day \($0)", at: $0, y: 50 * $0, deep: true) }
+        let stage = Stage { time in [entry("Card", at: 1, y: Int(time * 100))] + before.dropFirst() }
+        let result = await stage.observe(baseline: before, settings: quick)
+        #expect(stage.deepReads.last == false)
+        #expect(result.observation.outcome == .notSettled)
+        #expect(result.observation.removed == 0)
     }
 
     @Test("a few elements that went away, as a closed popup, are a settled change at once")

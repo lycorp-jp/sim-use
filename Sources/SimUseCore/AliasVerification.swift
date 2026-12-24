@@ -45,6 +45,15 @@ package struct AliasVerification {
         }
     }
 
+    /// Whether only a deep read can check the target: it is an element that
+    /// only such a read finds, or one of them has its name or its identifier.
+    package static func needsDeepRead(for target: Entry, in cached: OutlineCache.Payload) -> Bool {
+        cached.entries.contains { entry in
+            entry.deep == true && (entry == target || entry.role == target.role && entry.label == target.label
+                || entry.uniqueId != nil && entry.uniqueId == target.uniqueId)
+        }
+    }
+
     package var shouldProbe: Bool {
         // A point probe proves the centre only, and a point read has no
         // activation point. An off-centre touch that the cache holds can be
