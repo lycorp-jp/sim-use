@@ -87,4 +87,12 @@ public struct TextToHIDEvents {
         
         return events
     }
+
+    /// One event per character: its key press, with Shift when it needs
+    /// one, as a single composite. `type` sends these one at a time, so
+    /// a character's own events go together and the next character
+    /// follows after the per-send delay.
+    public static func keystrokes(for text: String) throws -> [FBSimulatorHIDEvent] {
+        try text.map { .composite(try eventsForCharacter($0)) }
+    }
 } 

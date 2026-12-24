@@ -291,6 +291,10 @@ A trailing LF sends Return on iOS and becomes part of the text sent to an Androi
 
 On iOS Simulators, `type` sends key presses and cannot tell whether a field received them. Run `sim-use ui` first: the field that receives the text has the `focused` tag.
 
+The key presses are those of a hardware keyboard. If the simulator shows its software keyboard, `type`, `ios key-combo` and the `type` and `key-combo` steps of `ios batch` connect the hardware keyboard first (Simulator's I/O > Keyboard > Connect Hardware Keyboard) and leave it connected, so the software keyboard hides. Without that, iOS takes Shift as the on-screen Shift key and capitals and symbols come out wrong.
+
+`type` sends one key press per character through whatever keyboard the simulator has active. With an input method that composes text (pinyin, kana), the keys go into the composition and the result is not the text you passed; use `paste` there.
+
 On Android, `sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
 
 ### Paste (IME-safe Unicode)

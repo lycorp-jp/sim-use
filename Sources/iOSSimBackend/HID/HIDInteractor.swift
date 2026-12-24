@@ -218,6 +218,61 @@ public struct HIDInteractor {
         }
     }
 
+    /// Key events are those of a hardware keyboard. While the simulator
+    /// shows its software keyboard (hardware keyboard not connected), iOS
+    /// still takes the letters but treats Shift as the on-screen Shift
+    /// key: `Hello World` arrives as `hello World`, `HELLO WORLD` or
+    /// `hello world`, and Shift+key combos lose the modifier. So a command
+    /// about to send modified keys calls this first: when the software
+    /// keyboard is shown, it connects the hardware keyboard, as Simulator's
+    /// I/O > Keyboard > Connect Hardware Keyboard does, and waits for the
+    /// software keyboard to leave, because keys sent while the switch is
+    /// in progress are still read the old way. The keyboard stays
+    /// connected afterwards: switching back is what leaves Shift ignored
+    /// for good.
+    ///
+    /// Throws only what the send of a key event would throw before it
+    /// sends (see `checkInputDelivery`), so a command that will be refused
+    /// does not change the device's keyboard setting first. Everything
+    /// after that is best effort: a failure is logged and the keys are sent.
+    public static func connectHardwareKeyboardIfSoftwareKeyboardShown(in session: Session, logger: SimUseLogger) async throws {
+        let udid = session.simulatorUDID
+        try await connectHardwareKeyboard(
+            udid: udid,
+            logger: logger,
+            checkDelivery: { try await checkInputDelivery(.shortKeyPress(0), in: session) },
+            softwareKeyboardShown: { try await SoftKeyboardDetector.detect(for: udid, logger: logger).visible },
+            connect: { try session.simulator.device.setHardwareKeyboardEnabled(true, keyboardType: 0) },
+            pause: { try await HostWait.poll(for: .milliseconds(100)) }
+        )
+    }
+
+    /// The steps of `connectHardwareKeyboardIfSoftwareKeyboardShown`, with
+    /// the device behind closures so the order can be tested.
+    static func connectHardwareKeyboard(
+        udid: String,
+        logger: SimUseLogger,
+        polls: Int = 30,
+        checkDelivery: () async throws -> Void,
+        softwareKeyboardShown: () async throws -> Bool,
+        connect: () throws -> Void,
+        pause: () async throws -> Void
+    ) async throws {
+        try await checkDelivery()
+        do {
+            guard try await softwareKeyboardShown() else { return }
+            logger.info().log("Software keyboard shown; connecting the hardware keyboard of \(udid) so modifier keys apply")
+            try connect()
+            for _ in 0..<polls {
+                try await pause()
+                if try await !softwareKeyboardShown() { return }
+            }
+            logger.error().log("The software keyboard of \(udid) is still shown after connecting the hardware keyboard. Shifted characters may be typed wrong.")
+        } catch {
+            logger.error().log("Could not connect the hardware keyboard of \(udid): \(error.localizedDescription). Shifted characters may be typed wrong while the software keyboard is shown.")
+        }
+    }
+
     /// Points the connection's touch input at the display that hosts the
     /// app (an unfolded iPhone Duo's inner display, a Resize Mode session),
     /// or back at the main display. Resolved per event from the daemon's

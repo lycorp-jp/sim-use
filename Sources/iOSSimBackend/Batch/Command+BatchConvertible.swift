@@ -298,7 +298,7 @@ extension IOSSimKeyComboCommand: BatchConvertible {
             events.append(.keyboard(direction: .up, keyCode: UInt32(modifier)))
         }
 
-        return [.hidMergeable(FBSimulatorHIDEvent.composite(events))]
+        return [.connectHardwareKeyboard, .hidMergeable(FBSimulatorHIDEvent.composite(events))]
     }
 }
 
@@ -360,10 +360,10 @@ extension IOSSimTypeCommand: BatchConvertible {
 
         switch context.typeSubmissionMode {
         case .composite:
-            return [.hidMergeable(FBSimulatorHIDEvent.composite(hidEvents))]
+            return [.connectHardwareKeyboard, .hidMergeable(FBSimulatorHIDEvent.composite(hidEvents))]
         case .chunked:
             let chunkSize = max(1, context.typeChunkSize)
-            var primitives: [BatchPrimitive] = []
+            var primitives: [BatchPrimitive] = [.connectHardwareKeyboard]
             var start = 0
             while start < hidEvents.count {
                 let end = min(start + chunkSize, hidEvents.count)
