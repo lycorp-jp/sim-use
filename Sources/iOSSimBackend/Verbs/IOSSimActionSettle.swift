@@ -25,7 +25,8 @@ public enum IOSSimActionSettle {
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
                 fetch: {
-                    let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(for: udid, logger: logger)
+                    let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
+                        for: udid, logger: logger, includeRaw: false)
                     let (outline, appPackage, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid)
                     last.screen = outline.text
                     last.payload = OutlineCache.makePayload(

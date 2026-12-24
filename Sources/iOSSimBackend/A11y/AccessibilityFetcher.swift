@@ -92,7 +92,35 @@ public struct AccessibilityFetcher {
         minCellSize: Double = 14,
         seedCellWidth: Double = 160,
         seedCellHeight: Double = 80,
-        verifyWebFocus: Bool = false
+        verifyWebFocus: Bool = false,
+        includeRaw: Bool = true
+    ) async throws -> FetchResult {
+        // The tree and its hit-tests ask one time only for the role of an element they share.
+        try await PlatformElementStore.withStore {
+            try await fetchInCurrentStore(
+                for: simulatorUDID,
+                point: point,
+                logger: logger,
+                maxProbes: maxProbes,
+                minCellSize: minCellSize,
+                seedCellWidth: seedCellWidth,
+                seedCellHeight: seedCellHeight,
+                verifyWebFocus: verifyWebFocus,
+                includeRaw: includeRaw
+            )
+        }
+    }
+
+    private static func fetchInCurrentStore(
+        for simulatorUDID: String,
+        point: AccessibilityPoint?,
+        logger: SimUseLogger,
+        maxProbes: Int,
+        minCellSize: Double,
+        seedCellWidth: Double,
+        seedCellHeight: Double,
+        verifyWebFocus: Bool,
+        includeRaw: Bool
     ) async throws -> FetchResult {
         let perf = PerfLog.start()
 
@@ -120,7 +148,7 @@ public struct AccessibilityFetcher {
                 // dropped because every probed hit is tagged synthesized and
                 // never re-walked into its children anyway. Cuts per-probe
                 // XPC cost significantly on WebView-heavy pages.
-                let raw: AnyObject = try await target.legacyAccessibilityElement(at: point, nestedFormat: false, displayId: displayId)
+                let raw: AnyObject = try await target.legacyAccessibilityElement(at: point, nestedFormat: false, displayId: displayId, includeRaw: includeRaw)
                 let durationMs = Double(DispatchTime.now().uptimeNanoseconds &- start.uptimeNanoseconds) / 1_000_000
                 perf.recordProbe(durationMs: durationMs, phase: "objectAtPoint")
                 return raw as? [String: Any]
@@ -133,7 +161,7 @@ public struct AccessibilityFetcher {
         // unfolded iPhone Duo), its calibration and the place of an inset
         // scene all come from it (R158-02, R158-05). A cached routing
         // answer alone could describe the main display's SpringBoard.
-        var info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true)
+        var info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
         perf.stage("tree fetch XPC")
 
         // Which display hosts the app. The tree fetch follows the
@@ -191,7 +219,8 @@ public struct AccessibilityFetcher {
                     nestedFormat: true,
                     includeRemoteContent: true,
                     remoteSamplingRegion: remoteContentSamplingRegion(native: canvas, uiScale: samplingScale),
-                    displayId: routing.accessibilityDisplayID),
+                    displayId: routing.accessibilityDisplayID,
+                    includeRaw: includeRaw),
                !isEmptyShellTree(retried) {
                 info = retried
                 remoteAdvisory = CommandAdvisory(
@@ -225,7 +254,8 @@ public struct AccessibilityFetcher {
             let hit = try await target.legacyAccessibilityElement(
                 at: calibration.probeCGPoint(point.cgPoint),
                 nestedFormat: true,
-                displayId: routing.accessibilityDisplayID
+                displayId: routing.accessibilityDisplayID,
+                includeRaw: includeRaw
             )
             perf.stage("point XPC (routed)")
             var result = hit
@@ -371,7 +401,8 @@ public struct AccessibilityFetcher {
         logger: SimUseLogger,
         verifyWebFocus: Bool = false
     ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
-        let result = try await fetchAccessibilityInfo(for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus)
+        let result = try await fetchAccessibilityInfo(
+            for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false)
         let decoder = JSONDecoder()
 
         // The root shape is normally an array of elements (nested-format output
@@ -411,7 +442,7 @@ public struct AccessibilityFetcher {
         }
         perf.stage("calibration: sim lookup")
         let native = NativePortraitSize(screenInfo: target.screenInfo)
-        let info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true)
+        let info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: false)
         perf.stage("calibration: tree fetch XPC")
         let rootFrame = rawDisplayFrame(in: rawRoots(of: info))
         // The same session and topology signals as the full fetch: a scene

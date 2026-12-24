@@ -786,6 +786,9 @@ public enum CoreDeviceOrientation {
 /// Work record: docs/ai/010-display-routing/000-plan.md.
 @MainActor
 public struct AXProbeSession {
+    /// For calibration only: the element it returns has the fields
+    /// calibration needs and can omit raw details such as `title`, `help`
+    /// or `subrole`.
     public let probe: OrientationCalibrator.HitTestProbe
     public let native: NativePortraitSize?
     public let routing: RoutingDisplay

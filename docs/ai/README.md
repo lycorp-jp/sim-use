@@ -51,11 +51,12 @@ docs/ai/NNN-<slug>/
 | 012 | [android-bridge-discovery](012-android-bridge-discovery/000-plan.md) | 2026-11-12 | Loopback port fallback, additive shell discovery, cold/failure recovery, safe action retries, and session generations (#185, #189). [Verification](012-android-bridge-discovery/001-action.md), [reproduction](012-android-bridge-discovery/reproduction.md), [review hardening](012-android-bridge-discovery/002-review-hardening.md), [shared session transitions](012-android-bridge-discovery/003-shared-session-lock.md), [IPv6 serials](012-android-bridge-discovery/004-ipv6-session-paths.md), [registration after an install](012-android-bridge-discovery/005-registration-after-install.md) |
 | 013 | [type-stdin](013-type-stdin/000-plan.md) | 2026-11-18 | Exact UTF-8 stdin and private type diagnostics. |
 | 015 | [android-type-focus-wait](015-android-type-focus-wait/000-investigation.md) | 2026-12-22 | Android `type` right after a tap: the bridge reports no focus and a refused write apart, and the CLI waits for the field. |
-| 016 | [ui-baseline](016-ui-baseline/000-plan.md) | 2026-12-23 | Scored scenes for reading and tapping the screen, with answers from the app itself, and a comparison of two builds or tools. |
+| 016 | [ui-baseline](016-ui-baseline/000-plan.md) | 2026-12-23 | Scored scenes for reading and tapping the screen, with answers from the app itself, and a comparison of two builds or tools. [First results](016-ui-baseline/001-first-results.md) |
 | 017 | [alias-verification](017-alias-verification/000-plan.md) | 2026-12-23 | Verify numbered tap and long-press targets against the live UI. |
 | 018 | [wait-verb](018-wait-verb/000-design.md) | 2026-12-23 | `wait`: read the screen until an element appears or goes away, or until the screen stops changing; one matcher and one loop for both platforms, no bridge change. |
 | 019 | [action-settle](019-action-settle/000-design.md) | 2026-12-23 | Actions wait until the screen stops changing and print what differs from the last `ui`; five outcomes tell sent, seen and unknown apart; `--no-wait` for the old behaviour. |
 | 020 | [tap-activation-point](020-tap-activation-point/000-investigation.md) | 2026-12-23 | A tap touches the activation point of an element and holds for 30 ms, so that a switch row turns its switch. |
+| 021 | [platform-element-store](021-platform-element-store/000-investigation.md) | 2026-12-24 | The daemon kept the role that an element had when it was first read; each read now gets its own platform elements. |
 | 022 | [batch-target-rest](022-batch-target-rest/000-investigation.md) | 2026-12-24 | A batch tap by name waits until its target stays at one place, so it does not hit the old page or a sheet that takes no touch yet. |
 
 ## History

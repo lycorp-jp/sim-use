@@ -456,7 +456,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult) {
         let verification = AliasVerification(target: entry, cached: cached, touchesActivationPoint: touch == .activation)
         func observe(_ point: AccessibilityPoint?) async throws -> (OutlineCache.Payload, AccessibilityFetcher.FetchResult) {
-            let result = try await AccessibilityFetcher.fetchAccessibilityInfo(for: cached.udid, point: point, logger: logger)
+            let result = try await AccessibilityFetcher.fetchAccessibilityInfo(
+                for: cached.udid, point: point, logger: logger, includeRaw: false)
             let (outline, app, pid) = IOSSimDescribeUICommand.render(result, udid: cached.udid)
             let snapshot = OutlineCache.makePayload(outline: outline, udid: cached.udid, appPackage: app, processID: pid)
             return (snapshot, result)

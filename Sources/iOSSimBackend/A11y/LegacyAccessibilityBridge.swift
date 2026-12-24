@@ -42,23 +42,27 @@ extension FBSimulator {
         nestedFormat: Bool,
         includeRemoteContent: Bool = false,
         remoteSamplingRegion: CGRect? = nil,
-        displayId: UInt32 = 0
+        displayId: UInt32 = 0,
+        includeRaw: Bool = true
     ) async throws -> AnyObject {
         OperationStats.count { $0.treeReads += 1 }
-        let element: FBAccessibilityElement
-        do {
-            element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
-        } catch {
-            throw FrontmostAccessibilityError.mapping(error, udid: udid)
+        return try await PlatformElementStore.withStore {
+            let element: FBAccessibilityElement
+            do {
+                element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
+            } catch {
+                throw FrontmostAccessibilityError.mapping(error, udid: udid)
+            }
+            defer { element.close() }
+            let options = LegacyAccessibilityRequestBuilder.options(
+                nestedFormat: nestedFormat,
+                includeRemoteContent: includeRemoteContent,
+                remoteSamplingRegion: remoteSamplingRegion,
+                includeRaw: includeRaw
+            )
+            let response = try element.serialize(with: options)
+            return response.elements as AnyObject
         }
-        defer { element.close() }
-        let options = LegacyAccessibilityRequestBuilder.options(
-            nestedFormat: nestedFormat,
-            includeRemoteContent: includeRemoteContent,
-            remoteSamplingRegion: remoteSamplingRegion
-        )
-        let response = try element.serialize(with: options)
-        return response.elements as AnyObject
     }
 
     /// The frontmost application's frame, without serializing its tree —
@@ -67,21 +71,25 @@ extension FBSimulator {
     /// `legacyAccessibilityElements`.
     func frontmostApplicationFrame() async throws -> CGRect {
         OperationStats.count { $0.otherReads += 1 }
-        let element = try await accessibilityElementForFrontmostApplication(displayId: 0)
-        defer { element.close() }
-        return try element.frame()
+        return try await PlatformElementStore.withStore {
+            let element = try await accessibilityElementForFrontmostApplication(displayId: 0)
+            defer { element.close() }
+            return try element.frame()
+        }
     }
 
     /// The accessibility element at `point`, in the same single-dictionary
     /// shape the pre-Swiftification `accessibilityElement(at:nestedFormat:)`
     /// returned. `point` is in the unrotated points of display `displayId`
     /// (0 is the main display).
-    func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0) async throws -> AnyObject {
+    func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0, includeRaw: Bool = false) async throws -> AnyObject {
         OperationStats.count { $0.pointReads += 1 }
-        let element = try await accessibilityElement(at: point, displayId: displayId)
-        defer { element.close() }
-        let response = try element.serialize(with: FBAccessibilityRequestOptions(nestedFormat: nestedFormat))
-        return response.elements as AnyObject
+        return try await PlatformElementStore.withStore {
+            let element = try await accessibilityElement(at: point, displayId: displayId)
+            defer { element.close() }
+            let response = try element.serialize(with: LegacyAccessibilityRequestBuilder.pointOptions(nestedFormat: nestedFormat, includeRaw: includeRaw))
+            return response.elements as AnyObject
+        }
     }
 }
 
@@ -129,15 +137,29 @@ public struct FrontmostAccessibilityError: LocalizedError, HintProviding, Equata
 /// remote-retry request contract stays unit-testable without a
 /// simulator.
 enum LegacyAccessibilityRequestBuilder {
+    /// Only the raw tree of `ui --json` shows these. Most of them cost one request each.
+    private static let rawOnlyKeys: Set<FBAXKeys> = [
+        .title, .help, .customActions, .roleDescription, .subrole, .contentRequired,
+    ]
+
+    /// A hit-test needs no activation point.
+    static func pointOptions(nestedFormat: Bool, includeRaw: Bool) -> FBAccessibilityRequestOptions {
+        var options = FBAccessibilityRequestOptions(nestedFormat: nestedFormat)
+        if !includeRaw { options.keys = FBAXKeys.defaultSet.subtracting(rawOnlyKeys) }
+        return options
+    }
+
     static func options(
         nestedFormat: Bool,
         includeRemoteContent: Bool,
-        remoteSamplingRegion: CGRect?
+        remoteSamplingRegion: CGRect?,
+        includeRaw: Bool = true
     ) -> FBAccessibilityRequestOptions {
         var options = FBAccessibilityRequestOptions(nestedFormat: nestedFormat)
         // The centre of a frame is not always where a touch activates the
         // element: a row that hosts a switch answers only on the switch.
-        options.keys = FBAXKeys.defaultSet.union([.activationPoint])
+        let full = FBAXKeys.defaultSet.union([.activationPoint])
+        options.keys = includeRaw ? full : full.subtracting(rawOnlyKeys)
         if includeRemoteContent {
             // Deliberately WITHOUT collectFrameCoverage: the coverage grid
             // is created and filled with UI-space frames while its
