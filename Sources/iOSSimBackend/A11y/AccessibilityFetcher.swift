@@ -95,6 +95,33 @@ public struct AccessibilityFetcher {
         verifyWebFocus: Bool = false,
         includeRaw: Bool = true
     ) async throws -> FetchResult {
+        // The tree and its hit-tests ask one time only for the role of an element they share.
+        try await PlatformElementStore.withStore {
+            try await fetchInCurrentStore(
+                for: simulatorUDID,
+                point: point,
+                logger: logger,
+                maxProbes: maxProbes,
+                minCellSize: minCellSize,
+                seedCellWidth: seedCellWidth,
+                seedCellHeight: seedCellHeight,
+                verifyWebFocus: verifyWebFocus,
+                includeRaw: includeRaw
+            )
+        }
+    }
+
+    private static func fetchInCurrentStore(
+        for simulatorUDID: String,
+        point: AccessibilityPoint?,
+        logger: SimUseLogger,
+        maxProbes: Int,
+        minCellSize: Double,
+        seedCellWidth: Double,
+        seedCellHeight: Double,
+        verifyWebFocus: Bool,
+        includeRaw: Bool
+    ) async throws -> FetchResult {
         let perf = PerfLog.start()
 
         let simulatorSet = try await getSimulatorSet(

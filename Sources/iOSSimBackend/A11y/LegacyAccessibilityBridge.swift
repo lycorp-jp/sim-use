@@ -46,21 +46,23 @@ extension FBSimulator {
         includeRaw: Bool = true
     ) async throws -> AnyObject {
         OperationStats.count { $0.treeReads += 1 }
-        let element: FBAccessibilityElement
-        do {
-            element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
-        } catch {
-            throw FrontmostAccessibilityError.mapping(error, udid: udid)
+        return try await PlatformElementStore.withStore {
+            let element: FBAccessibilityElement
+            do {
+                element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
+            } catch {
+                throw FrontmostAccessibilityError.mapping(error, udid: udid)
+            }
+            defer { element.close() }
+            let options = LegacyAccessibilityRequestBuilder.options(
+                nestedFormat: nestedFormat,
+                includeRemoteContent: includeRemoteContent,
+                remoteSamplingRegion: remoteSamplingRegion,
+                includeRaw: includeRaw
+            )
+            let response = try element.serialize(with: options)
+            return response.elements as AnyObject
         }
-        defer { element.close() }
-        let options = LegacyAccessibilityRequestBuilder.options(
-            nestedFormat: nestedFormat,
-            includeRemoteContent: includeRemoteContent,
-            remoteSamplingRegion: remoteSamplingRegion,
-            includeRaw: includeRaw
-        )
-        let response = try element.serialize(with: options)
-        return response.elements as AnyObject
     }
 
     /// The frontmost application's frame, without serializing its tree —
@@ -69,9 +71,11 @@ extension FBSimulator {
     /// `legacyAccessibilityElements`.
     func frontmostApplicationFrame() async throws -> CGRect {
         OperationStats.count { $0.otherReads += 1 }
-        let element = try await accessibilityElementForFrontmostApplication(displayId: 0)
-        defer { element.close() }
-        return try element.frame()
+        return try await PlatformElementStore.withStore {
+            let element = try await accessibilityElementForFrontmostApplication(displayId: 0)
+            defer { element.close() }
+            return try element.frame()
+        }
     }
 
     /// The accessibility element at `point`, in the same single-dictionary
@@ -80,10 +84,12 @@ extension FBSimulator {
     /// (0 is the main display).
     func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0) async throws -> AnyObject {
         OperationStats.count { $0.pointReads += 1 }
-        let element = try await accessibilityElement(at: point, displayId: displayId)
-        defer { element.close() }
-        let response = try element.serialize(with: FBAccessibilityRequestOptions(nestedFormat: nestedFormat))
-        return response.elements as AnyObject
+        return try await PlatformElementStore.withStore {
+            let element = try await accessibilityElement(at: point, displayId: displayId)
+            defer { element.close() }
+            let response = try element.serialize(with: FBAccessibilityRequestOptions(nestedFormat: nestedFormat))
+            return response.elements as AnyObject
+        }
     }
 }
 
