@@ -178,6 +178,17 @@ struct RemoteContentSamplingRegionTests {
 @Suite("LegacyAccessibilityRequestBuilder")
 struct LegacyAccessibilityRequestBuilderTests {
 
+    @Test("Outline reads keep activation points and exclude only raw details")
+    func outlineKeys() {
+        let rawOnly: Set<FBAXKeys> = [.title, .help, .customActions, .roleDescription, .subrole, .contentRequired]
+        let full = FBAXKeys.defaultSet.union([.activationPoint])
+        for includeRaw in [false, true, false] {
+            let options = LegacyAccessibilityRequestBuilder.options(
+                nestedFormat: true, includeRemoteContent: false, remoteSamplingRegion: nil, includeRaw: includeRaw)
+            #expect(options.keys == (includeRaw ? full : full.subtracting(rawOnly)))
+        }
+    }
+
     @Test("A plain fetch requests neither discovery nor the coverage grid")
     func plainFetchIsBare() {
         let options = LegacyAccessibilityRequestBuilder.options(
