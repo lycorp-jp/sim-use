@@ -155,5 +155,10 @@ class Adapter:
         """Enters a text in an empty field, the way the tool recommends."""
         return TapResult(ok=False, message="the tool cannot enter text")
 
+    def take_counts(self) -> list[dict]:
+        """The operations of each command since the last call, in the form of
+        `SIM_USE_STATS`. Empty for a tool that does not count them."""
+        return []
+
     def close(self) -> None:
         """Called once after the last scene."""

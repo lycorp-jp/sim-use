@@ -162,7 +162,7 @@ public struct IOSSimTouchCommand: SimUseExecutableCommand {
 
             if touchDelay > 0 {
                 logger.info().log("Delay: \(touchDelay) seconds")
-                try await Task.sleep(nanoseconds: UInt64(touchDelay * 1_000_000_000))
+                try await HostWait.pause(for: .seconds(touchDelay))
             }
 
             logger.info().log("Touch up")

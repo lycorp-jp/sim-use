@@ -109,7 +109,7 @@ public enum VendorDefinedHID {
             let description = xpc_dictionary_get_string(reply, XPC_ERROR_KEY_DESCRIPTION).map { String(cString: $0) } ?? "unknown error"
             throw CLIError(errorDescription: "dtuhidd did not acknowledge the \(control.source) report: \(description)")
         }
-        try? await Task.sleep(nanoseconds: settleNanos)
+        try? await HostWait.pause(for: .nanoseconds(settleNanos))
     }
 
     /// Starts the simulator's dtuhidd, if it is not running, by sending a

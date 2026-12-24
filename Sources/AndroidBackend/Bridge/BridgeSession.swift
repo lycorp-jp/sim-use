@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SimUseCore
 #if canImport(Darwin)
 import Darwin
 #else
@@ -84,7 +85,7 @@ public enum BridgeSessionStore {
             guard ProcessInfo.processInfo.systemUptime < deadline else {
                 throw BridgeError.transport(underlying: "Timed out waiting for another bridge session transition", serial: udid)
             }
-            Thread.sleep(forTimeInterval: 0.02)
+            HostWait.blockingPoll(seconds: 0.02)
         }
         return try body()
     }

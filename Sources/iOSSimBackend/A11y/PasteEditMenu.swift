@@ -145,7 +145,7 @@ enum PasteEditMenu {
         dismiss: ([AccessibilityElement]) async throws -> Void,
         timeout: Double,
         now: () -> ContinuousClock.Instant = { .now },
-        sleep: () async throws -> Void = { try await Task.sleep(for: .milliseconds(120)) }
+        sleep: () async throws -> Void = { try await HostWait.poll(for: .milliseconds(120)) }
     ) async throws -> [AccessibilityElement] {
         let before = try await fetch()
         try validatePresentation(in: before)

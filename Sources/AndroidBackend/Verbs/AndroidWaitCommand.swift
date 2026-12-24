@@ -61,7 +61,7 @@ public struct AndroidWaitCommand: SimUseExecutableCommand {
         var result = try await WaitEngine.run(
             request,
             now: { (clock.now - start).seconds },
-            sleep: { try await Task.sleep(for: .seconds($0)) },
+            sleep: { try await HostWait.poll(for: .seconds($0)) },
             fetch: {
                 // `writeCache: false`: the caller's `@N` numbers come from
                 // their last `ui` and must survive a wait.

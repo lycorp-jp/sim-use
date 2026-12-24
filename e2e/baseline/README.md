@@ -1,6 +1,6 @@
 # Baseline: how well does a tool read the screen?
 
-The E2E suites in `Tests/` prove that a command works. This directory answers other questions: does `ui` find every element, with the correct name and place, does a tap on that element arrive, and how long does each step take? Use it before and after a change to the code that reads or touches the screen, or to score another tool on the same screens.
+The E2E suites in `Tests/` prove that a command works. This directory answers other questions: does `ui` find every element, with the correct name and place, does a tap on that element arrive, and how much work does each step take? Use it before and after a change to the code that reads or touches the screen, or to score another tool on the same screens.
 
 A person runs it for a specific change. It is not part of CI and it does not run on a schedule. The reasons behind the design are in [docs/ai/016](../../docs/ai/016-ui-baseline/000-plan.md).
 
@@ -16,7 +16,7 @@ python3 e2e/baseline/run.py compare /tmp/old.json /tmp/new.json
 
 Use a simulator in English: `type` presses keys, and an input method for another language changes them. On an iOS simulator in another language the runner does not fill fields with an ASCII text, and `compare` ignores their input. For the Safari scene, open Safari once by hand and close its tips.
 
-`run` exits with 1 when an element has a problem that `scenes.json` does not list as known. `compare` exits with 1 when something is worse. Times are comparable only between runs with no other load. `compare` does not compare them when the machine, the device or the size of the screen is different.
+`run` exits with 1 when an element has a problem that `scenes.json` does not list as known. `compare` exits with 1 when something is worse. It compares the problems and the operations, which do not depend on the load of the machine, so other work can run at the same time. It shows changed times as `time`, but they never count as worse.
 
 | Problem | Meaning |
 | --- | --- |
@@ -35,6 +35,22 @@ Use a simulator in English: `type` presses keys, and an input method for another
 | `no-transition` | The expected control received the tap, but the app did not publish a new screen. |
 | `wrong-text` | The tool reported that it entered the text, but the field has another value. |
 | `input-failed` | The tool reported an error, and the field does not have the text. |
+
+Operations: sim-use reports what each command asked the device to do (`SIM_USE_STATS=1`), and a result has them for each command in `counts`, and their mean in the summary.
+
+| Field | Meaning |
+| --- | --- |
+| `treeReads` | Reads of the whole accessibility tree. |
+| `pointReads` | Queries for the element at one point. |
+| `otherReads` | Other queries, such as the frame of the app or the keyboard state. |
+| `inputEvents` | Input: each touch or key that goes down, moves or comes up on iOS, each action request on Android. |
+| `inputSends` | Deliveries of input. One delivery can carry many events. |
+| `waitMs` | The fixed pauses that the code asked for, not how long they took. |
+| `polls` | Pauses between two checks of a condition. |
+
+`action` is the command itself. `settle` is the wait for the screen after an action, and `settle_ends` in the summary counts why it ended: `settled`, `limit` (still changing at the time limit) or `failed`. A wait polls, and the number of polls depends on the speed of the machine. So `compare` ignores `settle`, and also an `action` with polls, such as a paste with the edit menu. It compares command by command, also the tap and the typing of one `fill`, and adds up the commands that need more and those that need less separately. It ignores a kind of command when the two results have a different number of them. A difference up to 2% is noise: the search on a web page can need one query more for the same screen. The option `--tool-option wait=no` runs the actions with `--no-wait`.
+
+The counts are for measurements, and their fields can change in any release. Not counted: requests that idb makes inside one tree read, `adb` and `simctl` commands, and physical devices. A command that fails has no counts.
 
 Times: `read_cold` is the first read after `reset`, `read_warm` the next ones, `tap` the duration of the tap command, and `tap_arrival` the time from its start until the app received the touch. `fill` is the time to focus a field and enter the text.
 
@@ -210,6 +226,7 @@ python3 e2e/baseline/run.py run --device <UDID> --tool other_tool.py --tool-opti
 - `fill(element, text)` is optional and enters a text in a field. Without it, fields get `input-failed`.
 - `ref` in the result is optional. It names the kind of reference that the tool used, if it has more than one.
 - `ok` is what the tool said. The runner gets the real result from the app.
+- `take_counts()` is optional and returns a list with the operations of each command since its last call, in the form of `stats` in the `--json` of sim-use.
 - The runner times `read` and `tap`. Keep a server or a session open in the object if the tool is used that way, and close it in `close`. `reset` must drop such state, or `read_cold` has no meaning.
 - `baseline/sim_use.py` is a complete example. Its option `refs=id` taps `#<id>` instead of `@N`.
 

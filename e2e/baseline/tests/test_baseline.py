@@ -17,12 +17,13 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from baseline.compare import compare, differences  # noqa: E402
+from baseline.compare import changed_times, compare, differences  # noqa: E402
 from baseline.contract import Adapter, Frame, ReadElement, TapResult, Truth, TruthElement  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
 from baseline.rotate import RotationError, rotate  # noqa: E402
 from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
-from baseline.score import applicable, element_result, match, problems, summarize, triage, untested_codes  # noqa: E402
+from baseline.score import applicable, average_counts, element_result, match, problems, summarize, triage, untested_codes  # noqa: E402
+from baseline.sim_use import SimUse  # noqa: E402
 from baseline.web import place  # noqa: E402
 import run  # noqa: E402
 from run import run_scene  # noqa: E402
@@ -208,11 +209,12 @@ class CompareTests(unittest.TestCase):
         known = {"problems": ["missing-before-input", "missing-before-tap"]}
         self.assertEqual(triage(problems(after), known, untested_codes(after)), ([], ["missing-before-tap"], []))
 
-    def test_time(self):
+    def test_a_time_is_shown_and_is_never_worse(self):
         self.new["scenes"][0]["summary"]["ms"]["read_warm"]["median"] = 115
-        self.assertEqual(compare(self.old, self.new), ([], []))
+        self.assertEqual(changed_times(self.old, self.new), [])
         self.new["scenes"][0]["summary"]["ms"]["read_warm"]["median"] = 150
-        self.assertEqual(len(compare(self.old, self.new)[0]), 1)
+        self.assertEqual(changed_times(self.old, self.new), ["s: read_warm 101 -> 150 ms"])
+        self.assertEqual(compare(self.old, self.new), ([], []))
 
     def test_times_need_the_same_machine_device_and_screen(self):
         self.new["scenes"][0]["summary"]["ms"]["read_warm"]["median"] = 250
@@ -220,8 +222,61 @@ class CompareTests(unittest.TestCase):
         for change in ({"host": "x"}, {"device": "x"},
                        {"scenes": [{**self.new["scenes"][0], "screen": [800, 400]}]}):
             new = {**self.new, **change}
+            self.assertEqual(changed_times(self.old, new), [])
             self.assertEqual(compare(self.old, new)[0], ["s/a: missing"])
             self.assertEqual(len(differences(self.old, new)), 1)
+
+    def count(self, result: dict, *reports: dict) -> None:
+        result["scenes"][0]["counts"] = {"tap": [[r] for r in reports]}
+
+    def test_more_operations_are_worse_on_any_machine(self):
+        self.count(self.old, {"action": {"pointReads": 3, "polls": 0}}, {"action": {"pointReads": 3, "polls": 0}})
+        self.count(self.new, {"action": {"pointReads": 3, "polls": 0}}, {"action": {"pointReads": 5, "polls": 0}})
+        self.new["host"] = "x"
+        self.assertEqual(compare(self.old, self.new), (["s: tap pointReads 3 -> 5 in 1 command"], []))
+        self.assertEqual(compare(self.new, self.old), ([], ["s: tap pointReads 5 -> 3 in 1 command"]))
+
+    def test_what_depends_on_the_speed_of_the_machine_is_not_compared(self):
+        still = {"pointReads": 3, "polls": 0}
+        self.count(self.old, {"action": still, "settle": {"treeReads": 2}, "settleEnd": "settled"})
+        self.count(self.new, {"action": still, "settle": {"treeReads": 9}, "settleEnd": "limit"})
+        self.assertEqual(compare(self.old, self.new), ([], []))
+        self.count(self.new, {"action": {"pointReads": 9, "polls": 4}})
+        self.assertEqual(compare(self.old, self.new), ([], []))
+        self.count(self.new, {"action": {"pointReads": 9, "polls": 0}}, {"action": still})
+        self.assertEqual(compare(self.old, self.new), ([], []))
+
+    def test_one_command_that_polls_does_not_hide_the_others(self):
+        polls, still = {"pointReads": 3, "polls": 1}, {"pointReads": 3, "polls": 0}
+        self.count(self.old, {"action": polls}, {"action": still})
+        self.count(self.new, {"action": {**polls, "pointReads": 90}}, {"action": {**still, "pointReads": 4}})
+        self.assertEqual(compare(self.old, self.new)[0], ["s: tap pointReads 3 -> 4 in 1 command"])
+
+    def test_one_query_more_in_a_long_search_is_noise(self):
+        self.count(self.old, {"action": {"pointReads": 121}})
+        self.count(self.new, {"action": {"pointReads": 122}})
+        self.assertEqual(compare(self.old, self.new), ([], []))
+
+    def test_a_saving_does_not_hide_a_command_that_needs_more(self):
+        def reads(*values: int) -> list[dict]:
+            return [{"action": {"pointReads": value}} for value in values]
+        self.count(self.old, *reads(120, 120, 120))
+        self.count(self.new, *reads(123, 118, 118))
+        self.assertEqual(compare(self.old, self.new), (["s: tap pointReads 120 -> 123 in 1 command"], []))
+        self.count(self.new, *reads(125, 115, 120))
+        self.assertEqual(compare(self.old, self.new), (["s: tap pointReads 120 -> 125 in 1 command"],
+                                                       ["s: tap pointReads 120 -> 115 in 1 command"]))
+
+    def test_a_paste_that_polls_does_not_hide_the_tap_before_it(self):
+        paste = {"action": {"inputSends": 2, "waitMs": 300, "polls": 3}}
+        for result, tap in ((self.old, {"inputSends": 1, "waitMs": 50}), (self.new, {"inputSends": 2, "waitMs": 100})):
+            result["scenes"][0]["counts"] = {"fill": [[{"action": tap}, paste]]}
+        self.assertEqual(compare(self.old, self.new)[0], ["s: fill inputSends 1 -> 2 in 1 command",
+                                                          "s: fill waitMs 50 -> 100 in 1 command"])
+
+    def test_a_result_without_counts_can_be_compared(self):
+        self.count(self.new, {"action": {"pointReads": 3, "polls": 0}})
+        self.assertEqual(compare(self.old, self.new), ([], []))
 
     def test_a_scene_that_was_not_run_is_worse(self):
         self.assertEqual(len(compare(self.old, {**self.old, "scenes": []})[0]), 1)
@@ -312,6 +367,7 @@ class AndroidTests(unittest.TestCase):
         from baseline.android import AndroidEmulator
         device = AndroidEmulator("emulator-5554")
         tool = unittest.mock.Mock()
+        tool.take_counts.return_value = []
         tool.read.return_value = []
         scene = {"id": "s", "screen": "s", "platform": "android"}
         for screen, expected in (((800, 400), "landscape"), ((400, 800), "portrait")):
@@ -589,6 +645,7 @@ class InputTests(unittest.TestCase):
         scene = next(s for s in run.load_scenes() if s["id"] == "android-web-view")
         fields = [ReadElement(id.upper(), Frame(10 + 60 * n, 10, 12, 12)) for n, id in enumerate("ab")]
         tool = unittest.mock.Mock()
+        tool.take_counts.return_value = []
         # Both fields on the initial read. Only B for each tap and only A for each fill.
         tool.read.side_effect = [fields, fields[1:], fields[1:], fields[:1], fields[:1]]
         tool.tap.return_value = tool.fill.return_value = TapResult(ok=False, message="command failed")
@@ -635,6 +692,7 @@ class InputTests(unittest.TestCase):
 
     def test_an_ascii_text_is_skipped_when_the_input_method_can_change_it(self):
         tool = unittest.mock.Mock(spec=Adapter)
+        tool.take_counts.return_value = []
         tool.read.return_value = [ReadElement("A", Frame(10, 10, 12, 12)), ReadElement("B", Frame(70, 10, 12, 12))]
         tool.tap.return_value = tool.fill.return_value = TapResult(ok=True)
         result = run_scene({"id": "s", "screen": "s"}, FormDevice(texts="éb"), tool, reads=1, cold_reads=1, typing=False)
@@ -646,6 +704,7 @@ class InputTests(unittest.TestCase):
 
     def test_a_field_that_was_not_read_is_skipped_too(self):
         tool = unittest.mock.Mock(spec=Adapter)
+        tool.take_counts.return_value = []
         tool.read.return_value = []
         result = run_scene({"id": "s", "screen": "s"}, FormDevice(texts="éb"), tool, reads=1, cold_reads=1, typing=False)
         self.assertEqual([(problems(e), e["input_skipped"]) for e in result["elements"]],
@@ -750,6 +809,47 @@ class ReopenTests(unittest.TestCase):
 
     def test_without_reopen_the_first_touch_closes_the_menu_for_the_others(self):
         self.assertEqual(self.score(), {"a": ["false-tap"], "b": ["false-tap"], "c": ["false-tap"]})
+
+
+class CountTests(unittest.TestCase):
+    def test_the_summary_has_the_mean_and_every_end(self):
+        samples = [[{"action": {"pointReads": 2}, "settleEnd": "settled"}],
+                   [{"action": {"pointReads": 1}, "settleEnd": "settled"},
+                    {"action": {"pointReads": 2}, "settle": {"treeReads": 3}, "settleEnd": "limit"}]]
+        self.assertEqual(average_counts(samples), {"action": {"pointReads": 2.5}, "settle": {"treeReads": 1.5},
+                                                   "samples": 2, "settle_ends": {"settled": 2, "limit": 1}})
+
+    def tool(self, *outputs: str, **options) -> SimUse:
+        done = [subprocess.CompletedProcess([], 0, output, "") for output in outputs]
+        self.command = patch("baseline.sim_use.subprocess.run", side_effect=done).start()
+        self.addCleanup(patch.stopall)
+        return SimUse("U", options)
+
+    def test_an_input_keeps_its_commands_apart(self):
+        tap = '{"ok":true,"stats":{"action":{"inputEvents":2},"settle":{"treeReads":2},"settleEnd":"settled"}}'
+        text = '{"ok":true,"stats":{"action":{"inputEvents":6},"settle":{"treeReads":3},"settleEnd":"limit"}}'
+        tool = self.tool(tap, text)
+        self.assertTrue(tool.fill(ReadElement("A", Frame(0, 0, 1, 1), handle="@1"), "abc").ok)
+        self.assertEqual(tool.take_counts(), [json.loads(output)["stats"] for output in (tap, text)])
+        self.assertEqual(tool.take_counts(), [])
+        self.assertEqual(self.command.call_args.kwargs["env"]["SIM_USE_STATS"], "1")
+
+    def test_an_older_version_has_no_counts(self):
+        tool = self.tool('{"ok":true,"data":{}}', "Error: no")
+        for _ in range(2):
+            tool.tap(ReadElement("A", Frame(0, 0, 1, 1), handle="@1"))
+        self.assertEqual(tool.take_counts(), [])
+
+    def test_no_wait_is_an_option(self):
+        self.tool("{}", wait="no").tap(ReadElement("A", Frame(0, 0, 1, 1), handle="@1"))
+        self.assertIn("--no-wait", self.command.call_args.args[0])
+
+    def test_commands_that_nobody_measures_do_not_count(self):
+        tool = self.tool(*['{"stats":{"action":{"treeReads":1}}}'] * 2)
+        tool._act("tap", "@1")
+        samples = run.Samples()
+        run.measured(tool, lambda: tool._act("tap", "@1"), "tap", samples)
+        self.assertEqual(samples.counts, {"tap": [[{"action": {"treeReads": 1}}]]})
 
 
 class RotateTests(unittest.TestCase):

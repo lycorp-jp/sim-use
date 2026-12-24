@@ -246,7 +246,7 @@ public enum PostureController {
                 previous = topology
                 last = topology
             }
-            try? await Task.sleep(nanoseconds: pollInterval)
+            try? await HostWait.poll(for: .nanoseconds(pollInterval))
         } while Date() < deadline
         return (last, false)
     }

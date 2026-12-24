@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SimUseCore
 
 /// Fetches the bridge's bearer token via the ContentProvider URI served
 /// by the bridge's `service/SimuseContentProvider.kt`, as part of the
@@ -95,7 +96,7 @@ public enum AuthTokenFetcher {
                                 serial: serial
                             )
                         }
-                        Thread.sleep(forTimeInterval: min(max(pollInterval, 0.001), remaining))
+                        HostWait.blockingPoll(seconds: min(max(pollInterval, 0.001), remaining))
                         continue
                     }
                     return endpoint

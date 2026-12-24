@@ -171,7 +171,7 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
         let durationMs = max(1, Int((gestureDuration * 1000).rounded()))
 
         if let preDelay, preDelay > 0 {
-            Thread.sleep(forTimeInterval: preDelay)
+            HostWait.block(seconds: preDelay)
         }
 
         if preset.isMultiTouch {
@@ -218,7 +218,7 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
         }
 
         if let postDelay, postDelay > 0 {
-            Thread.sleep(forTimeInterval: postDelay)
+            HostWait.block(seconds: postDelay)
         }
     }
 

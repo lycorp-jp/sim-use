@@ -188,6 +188,7 @@ public struct HIDInteractor {
     private static func performHIDEventOnce(_ event: FBSimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
         try await checkInputDelivery(event, in: session)
         logger.info().log("Performing HID event...")
+        event.countOperations()
         try await routeTouches(of: event, in: session, logger: logger)
         let timeoutMs = sendTimeoutMs
         // Capture the hid handle, not the whole Session: FBSimulatorHID is
@@ -213,7 +214,7 @@ public struct HIDInteractor {
 
         if stabilizationDelayMs > 0 {
             logger.info().log("Applying stabilization delay of \(stabilizationDelayMs)ms...")
-            try await Task.sleep(nanoseconds: stabilizationDelayMs * 1_000_000)
+            try await HostWait.pause(for: .milliseconds(stabilizationDelayMs))
         }
     }
 
@@ -306,7 +307,7 @@ public struct HIDInteractor {
         var present = false
         for _ in 0..<30 {
             if dtuhiddPresenceHint(forUDID: session.simulatorUDID) == true { present = true; break }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await HostWait.poll(for: .milliseconds(100))
         }
         guard present else {
             throw CLIError(errorDescription: "Touch input for \(target) of simulator \(session.simulatorUDID) needs dtuhidd (the DTUHID transport), and it did not start. Open the simulator in Device Hub (Xcode 27) and try again.")
@@ -482,6 +483,24 @@ extension FBSimulatorHIDEvent {
             return false
         case .composite(let events):
             return events.contains { $0.usesHIDTransport }
+        }
+    }
+
+    /// Adds this event to the counts of the running command. The keys of a
+    /// composite count one by one, so that sending them together changes the
+    /// deliveries and not the events.
+    func countOperations() {
+        OperationStats.count { counts in
+            counts.inputSends += 1
+            count(into: &counts)
+        }
+    }
+
+    private func count(into counts: inout OperationStats.Counts) {
+        switch self {
+        case .composite(let events): events.forEach { $0.count(into: &counts) }
+        case .delay(let seconds): counts.waitMs += seconds * 1000
+        default: counts.inputEvents += 1
         }
     }
 

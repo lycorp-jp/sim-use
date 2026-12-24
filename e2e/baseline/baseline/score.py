@@ -149,7 +149,8 @@ def triage(codes: list[str], known: dict | None, unknown: frozenset[str] = froze
             [c for c in expected if c not in codes and c not in unknown and not sometimes])
 
 
-def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]]) -> dict:
+def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[float]],
+              counts: dict[str, list[list[dict]]] | None = None) -> dict:
     listed = [e for e in elements if e["expect"] == "listed"]
     tapped = [e for e in listed if e["tappable"]]
     optional = [e for e in elements if e["expect"] == "optional"]
@@ -172,7 +173,27 @@ def summarize(elements: list[dict], extras: list[str], timing: dict[str, list[fl
         "inputs": sum(e["input"] is not None for e in listed),
         "input_hits": sum(bool(e["input"]) and e["input"]["value"] == e["input"]["expected"] for e in listed),
         "ms": {name: spread(values) for name, values in timing.items() if values},
+        "counts": {name: average_counts(values) for name, values in (counts or {}).items() if values},
     }
+
+
+def average_counts(samples: list[list[dict]]) -> dict:
+    """The mean operations of one sample. A sample can have several commands,
+    for example the tap and the typing of one input. The mean also shows a
+    change in only one of the samples."""
+    total: dict = {}
+    ends: dict[str, int] = {}
+    for report in (command for sample in samples for command in sample):
+        for part in ("action", "settle"):
+            if part in report:
+                sums = total.setdefault(part, {})
+                for name, value in report[part].items():
+                    sums[name] = sums.get(name, 0) + value
+        if end := report.get("settleEnd"):
+            ends[end] = ends.get(end, 0) + 1
+    result = {part: {name: round(value / len(samples), 2) for name, value in sums.items()}
+              for part, sums in total.items()}
+    return {**result, "settle_ends": ends, "samples": len(samples)}
 
 
 def spread(values: list[float]) -> dict[str, float]:

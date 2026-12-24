@@ -240,7 +240,7 @@ public final class AndroidDeviceController {
                     _ = try adb.shell(serial: serial, args: [
                         "settings", "delete", "secure", "enabled_accessibility_services",
                     ])
-                    Thread.sleep(forTimeInterval: Self.accessibilityRemovalDelay)
+                    HostWait.block(seconds: Self.accessibilityRemovalDelay)
                 }
             }
         }
@@ -347,7 +347,7 @@ public final class AndroidDeviceController {
             let settings = try accessibilitySettings(serial: serial)
             if settings.isRegistered(component) { return }
             lastObserved = "enabled_accessibility_services=\(settings.services), accessibility_enabled=\(settings.enabled)"
-            Thread.sleep(forTimeInterval: pollInterval)
+            HostWait.blockingPoll(seconds: pollInterval)
         } while Date() < deadline
         throw BridgeError.transport(underlying: """
             AccessibilityService registration never stuck after \(Int(timeout.rounded()))s of polling. \
