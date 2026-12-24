@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import CompanionUtilities
+import FBSimulatorControl
 import Foundation
 import SimUseCore
 
@@ -87,6 +89,31 @@ public enum BundleIdentifierResolver {
             map[pid] = bundleId
         }
         return map
+    }
+
+    /// Run the same launchctl in the simulator without starting xcrun and simctl
+    /// on the host. Resolve the device afresh in case it rebooted between commands.
+    public static func daemonSnapshot(udid: String) async -> AppSnapshot? {
+        await probe {
+            let set = try await getSimulatorSet(
+                deviceSetPath: nil, logger: SimUseLogger(), reporter: EmptyEventReporter.shared
+            )
+            guard let simulator = set.allSimulators.first(where: { $0.udid == udid }) else { return nil }
+            let output = try await simulator.runRuntimeTool("bin/launchctl", arguments: ["list"])
+            guard output.exitCode == 0 else { return nil }
+            return String(data: output.stdout, encoding: .utf8)
+        }
+    }
+
+    /// A failed or empty capture cannot establish that every tracked app disappeared.
+    static func probe(
+        timeoutMs: UInt64 = 5_000,
+        read: @escaping @Sendable () async throws -> String?
+    ) async -> AppSnapshot? {
+        guard let output = try? await HIDSendDeadline.run(
+            milliseconds: timeoutMs, operation: read, onTimeout: { CancellationError() }
+        ), output.hasPrefix("PID"), output.contains("\n") else { return nil }
+        return AppSnapshot(appsByPid: appsByPid(launchctlOutput: output))
     }
 
     /// Build an `AppSnapshot` of the simulator's live hosted apps.
