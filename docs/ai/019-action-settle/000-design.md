@@ -209,6 +209,32 @@ action, and the screen in between is not a result. `key`, `key-combo` and
   about 1.5 s. The added time per action is to be measured before the pull
   request is opened.
 - Two elements with the same content that swap places produce no difference.
+- **With `--no-wait`, or when the screen changes by itself, a read can list
+  elements of two screens.** Measured on one iPhone 17 Pro simulator (iOS 26.5)
+  with one small test app. A read counts when it has an element that only the
+  old screen has and one that only the new screen has:
+
+  | Before the `ui` | Reads with elements of two screens |
+  | --- | --- |
+  | An action with the default wait | 0 of 60 |
+  | An action with `--no-wait`, then `wait --label` | 0 of 40 |
+  | An action with `--no-wait` (daemon) | 39 of 180 |
+  | The screen changed by itself, at a random moment (daemon) | 35 of 180 |
+  | The same, a new process for each read | 33 of 180 |
+
+  The reads of the last three rows were made during a change on purpose, so
+  these are not error rates of normal use. There are two causes. The tree is of
+  the old screen and the hit-tests that follow meet the new one, or the tree
+  that the system gives has both screens. A faster read helps only with the
+  first.
+
+  The `@N` of such reads were used for 36 taps. 25 arrived at the intended
+  element, 7 were refused, and in 4 the read did not list the target.
+
+  The advice is to `wait` before the read. A second read of the tree to find a
+  change costs about 30 ms (estimated from the recorded times, not built) and
+  would warn all the time on a page with a timer. A wait in each `ui` costs at
+  least 0.5 s.
 
 ## Tests
 

@@ -95,8 +95,8 @@ all 128 reads gave the role, label and frame of the entries that `main` gave.
 So did 12 reads in new processes on 3 of the pages. Labels that start with a
 time were left out of the comparison.
 
-**Cost.** The daemon must ask again for the role of each element, as a new
-process does. Requests to the simulator for a read, average of 6 pages, from one
+**Cost.** The daemon must ask again for what the shared dictionary kept of
+each element, as a new process does. Requests to the simulator for a read, average of 6 pages, from one
 build with a temporary counter and a switch for the shared dictionary:
 
 | | shared (`main`) | This change |
@@ -108,6 +108,11 @@ A `ui` command in the daemon took 633 ms on `main` and 646 ms with this change
 (average of the 8 pages, load of the computer 5 to 6). In the other order it
 took 818 ms and 898 ms, but other work ran at the same time (load 5 to 20), so
 these times show no more than the direction.
+
+These counts are from a build that asked for each attribute alone. Now one
+request has all attributes of an element, the role too, and the framework makes
+one more request for each new element (`2:66`). That one does not ask for the
+role: `_isRemoteElement` asks whether the element belongs to a remote process.
 
 **Unit tests.** `PlatformElementStoreTests` checks that a read does not see the
 elements of another read, also when the two overlap, that a hit-test inside a

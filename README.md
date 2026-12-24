@@ -364,6 +364,8 @@ The first line names the outcome:
 
 The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
 
+A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. After an action with `--no-wait`, run `wait --label` with an element of the new screen before `ui`. An action without `--no-wait` does this wait for you. A screen that changes by itself, such as an animation or an automatic step to the next page, can give such a read too: when a result mixes two pages, run `wait --stable` and read again.
+
 ### Waiting
 
 `wait` reads the screen until a condition holds and sends nothing to the device. Use it instead of `sleep` when the result of an action arrives late.
