@@ -189,6 +189,18 @@ struct LegacyAccessibilityRequestBuilderTests {
         }
     }
 
+    @Test("Point reads exclude raw details unless the raw tree is shown")
+    func pointKeys() {
+        let rawOnly: Set<FBAXKeys> = [.title, .help, .customActions, .roleDescription, .subrole, .contentRequired]
+        for nested in [false, true] {
+            let outline = LegacyAccessibilityRequestBuilder.pointOptions(nestedFormat: nested, includeRaw: false)
+            #expect(outline.keys == FBAXKeys.defaultSet.subtracting(rawOnly))
+            #expect(outline.nestedFormat == nested)
+            let raw = LegacyAccessibilityRequestBuilder.pointOptions(nestedFormat: nested, includeRaw: true)
+            #expect(raw.keys == FBAXKeys.defaultSet)
+        }
+    }
+
     @Test("A plain fetch requests neither discovery nor the coverage grid")
     func plainFetchIsBare() {
         let options = LegacyAccessibilityRequestBuilder.options(

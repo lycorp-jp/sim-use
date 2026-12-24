@@ -82,12 +82,12 @@ extension FBSimulator {
     /// shape the pre-Swiftification `accessibilityElement(at:nestedFormat:)`
     /// returned. `point` is in the unrotated points of display `displayId`
     /// (0 is the main display).
-    func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0) async throws -> AnyObject {
+    func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0, includeRaw: Bool = false) async throws -> AnyObject {
         OperationStats.count { $0.pointReads += 1 }
         return try await PlatformElementStore.withStore {
             let element = try await accessibilityElement(at: point, displayId: displayId)
             defer { element.close() }
-            let response = try element.serialize(with: FBAccessibilityRequestOptions(nestedFormat: nestedFormat))
+            let response = try element.serialize(with: LegacyAccessibilityRequestBuilder.pointOptions(nestedFormat: nestedFormat, includeRaw: includeRaw))
             return response.elements as AnyObject
         }
     }
@@ -137,6 +137,18 @@ public struct FrontmostAccessibilityError: LocalizedError, HintProviding, Equata
 /// remote-retry request contract stays unit-testable without a
 /// simulator.
 enum LegacyAccessibilityRequestBuilder {
+    /// Only the raw tree of `ui --json` shows these. Most of them cost one request each.
+    private static let rawOnlyKeys: Set<FBAXKeys> = [
+        .title, .help, .customActions, .roleDescription, .subrole, .contentRequired,
+    ]
+
+    /// A hit-test needs no activation point.
+    static func pointOptions(nestedFormat: Bool, includeRaw: Bool) -> FBAccessibilityRequestOptions {
+        var options = FBAccessibilityRequestOptions(nestedFormat: nestedFormat)
+        if !includeRaw { options.keys = FBAXKeys.defaultSet.subtracting(rawOnlyKeys) }
+        return options
+    }
+
     static func options(
         nestedFormat: Bool,
         includeRemoteContent: Bool,
@@ -147,9 +159,7 @@ enum LegacyAccessibilityRequestBuilder {
         // The centre of a frame is not always where a touch activates the
         // element: a row that hosts a switch answers only on the switch.
         let full = FBAXKeys.defaultSet.union([.activationPoint])
-        options.keys = includeRaw ? full : full.subtracting([
-            .title, .help, .customActions, .roleDescription, .subrole, .contentRequired,
-        ])
+        options.keys = includeRaw ? full : full.subtracting(rawOnlyKeys)
         if includeRemoteContent {
             // Deliberately WITHOUT collectFrameCoverage: the coverage grid
             // is created and filled with UI-space frames while its
