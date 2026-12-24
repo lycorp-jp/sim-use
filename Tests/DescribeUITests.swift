@@ -102,4 +102,33 @@ struct DescribeUITests {
         #expect(targetedFrame.width == frame.width)
         #expect(targetedFrame.height == frame.height)
     }
+
+    /// On an iPhone with a Dynamic Island, the island is its own child while
+    /// Control Center is open (#160).
+    @Test("Describe-ui reads the screen while Control Center is open")
+    func describeUIWithControlCenter() async throws {
+        let udid = try TestHelpers.requireSimulatorUDID()
+        try await TestHelpers.launchPlaygroundApp(to: "tap-test", simulatorUDID: udid)
+        let app = try await TestHelpers.getUIState(simulatorUDID: udid)
+        let width = try #require(app.frame).width
+
+        // Its own read of the screen would hide which command failed.
+        try await TestHelpers.runSimUseCommand(
+            "swipe --start-x \(width - 32) --start-y 2 --end-x \(width - 32) --end-y 500 --duration 0.4 --no-wait",
+            simulatorUDID: udid
+        )
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let open = try await TestHelpers.runSimUseCommandAllowFailure("describe-ui --json", simulatorUDID: udid)
+        try await TestHelpers.runSimUseCommand("button home --no-wait", simulatorUDID: udid)
+
+        #expect(open.exitCode == 0, "\(open.output)")
+        let roots = try UIStateParser.parseDescribeUIRoots(open.output)
+        #expect(UIStateParser.findElement(in: roots, withIdentifier: "BackButton") == nil, "Control Center did not open")
+        #expect(roots.reduce(0) { $0 + islands(in: $1) } <= 1)
+    }
+
+    private func islands(in element: UIElement) -> Int {
+        (element.label?.hasPrefix("Dynamic Island") == true ? 1 : 0)
+            + (element.children ?? []).reduce(0) { $0 + islands(in: $1) }
+    }
 }
