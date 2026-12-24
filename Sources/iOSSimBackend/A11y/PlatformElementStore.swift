@@ -14,6 +14,9 @@ import ObjectiveC
 ///
 /// The framework asks its translator for the dictionary each time it needs it.
 /// During a read, the answer is the dictionary of that read.
+///
+/// Child tasks of a read get the same dictionary, and it has no lock. Hit-tests
+/// that run at the same time in one read would need a store each.
 enum PlatformElementStore {
     @TaskLocal private static var current: Elements?
 
