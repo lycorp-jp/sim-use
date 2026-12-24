@@ -211,8 +211,9 @@ action, and the screen in between is not a result. `key`, `key-combo` and
 - Two elements with the same content that swap places produce no difference.
 - **With `--no-wait`, or when the screen changes by itself, a read can list
   elements of two screens.** Measured on one iPhone 17 Pro simulator (iOS 26.5)
-  with one small test app. A read counts when it has an element that only the
-  old screen has and one that only the new screen has:
+  with one small test app. A read counts when it has a name that only the old
+  screen has and one that only the new screen has. The places of the elements
+  were not checked:
 
   | Before the `ui` | Reads with elements of two screens |
   | --- | --- |
@@ -228,8 +229,8 @@ action, and the screen in between is not a result. `key`, `key-combo` and
   that the system gives has both screens. A faster read helps only with the
   first.
 
-  The `@N` of such reads were used for 36 taps. 25 arrived at the intended
-  element, 7 were refused, and in 4 the read did not list the target.
+  In 36 trials with reads taken during a transition, 25 taps reached the
+  intended element, 7 were refused, and 4 reads did not list the target.
 
   The advice is to `wait` before the read. A second read of the tree to find a
   change costs about 30 ms (estimated from the recorded times, not built) and
