@@ -109,7 +109,8 @@ struct BatchTargetRestTests {
         """#.utf8))
         let context = BatchContext(
             simulatorUDID: "FAKE-UDID", axCachePolicy: policy, typeSubmissionMode: .chunked, typeChunkSize: 200,
-            quiet: 0.01,
+            // The clock is real here, and a sleep on a busy CI machine can end seconds late.
+            quiet: 0.01, restLimit: 60,
             fetchElements: { _, _ in count += 1; return tree },
             calibrator: { _, _, _ in .identity() }
         )
