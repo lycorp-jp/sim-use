@@ -359,7 +359,7 @@ The first line names the outcome:
 | `sent, changed` | The screen came to rest and differs from your last read. |
 | `sent, no change` | The screen came to rest and equals your last read. This does not prove that the action did nothing: wait for the result with `wait` (see [Waiting](#waiting)). |
 | `sent, settled … no earlier read` | The screen came to rest; there was no `ui` to compare it with. |
-| `sent, not settled` | The screen was still changing after 3 s. Only the counts are printed: wait for the element you expect, then run `ui`. |
+| `sent, not settled` | The screen was still changing after 3 s. Only the counts are printed: wait for the result with `wait` (see [Waiting](#waiting)), then run `ui`. |
 | `sent, result unknown` | The action was sent and reading the screen failed. Read the screen before you send the action again. |
 
 The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
