@@ -243,7 +243,7 @@ public struct HIDInteractor {
             checkDelivery: { try await checkInputDelivery(.shortKeyPress(0), in: session) },
             softwareKeyboardShown: { try await SoftKeyboardDetector.detect(for: udid, logger: logger).visible },
             connect: { try session.simulator.device.setHardwareKeyboardEnabled(true, keyboardType: 0) },
-            pause: { try await Task.sleep(nanoseconds: 100_000_000) }
+            pause: { try await HostWait.poll(for: .milliseconds(100)) }
         )
     }
 
