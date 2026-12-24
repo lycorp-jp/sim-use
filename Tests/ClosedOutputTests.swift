@@ -6,10 +6,13 @@ import Testing
 /// `sim-use ui --json | jq '.data['`.
 enum ClosedOutput {
     /// The exit code, 128 + the signal for a crash, and what stderr got.
-    static func run(_ arguments: [String], closingStandardError: Bool = false) async throws -> (code: Int32, stderr: String) {
+    static func run(
+        _ arguments: [String], closingStandardError: Bool = false, environment: [String: String] = [:]
+    ) async throws -> (code: Int32, stderr: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
         process.arguments = arguments
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         let closed = Pipe(), errors = Pipe()
         try closed.fileHandleForReading.close()
         process.standardOutput = closed
@@ -33,9 +36,10 @@ struct ClosedOutputTests {
 
     @Test("a command that fails exits with 1", arguments: [false, true])
     func failure(json: Bool) async throws {
-        // The daemon refuses a simulator that does not exist.
+        // No such simulator. Without the daemon, as one that starts for this id would stay.
         let arguments = ["ui", "--device", "00000000-0000-0000-0000-000000000000"] + (json ? ["--json"] : [])
-        let result = try await ClosedOutput.run(arguments, closingStandardError: true)
+        let result = try await ClosedOutput.run(
+            arguments, closingStandardError: true, environment: ["SIM_USE_NO_DAEMON": "1"])
         #expect(result.code == 1)
     }
 
