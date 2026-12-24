@@ -364,7 +364,7 @@ The first line names the outcome:
 
 The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
 
-A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. By default, the actions above wait for the screen to settle. After `--no-wait`, wait until an element that only the old page has goes away before you run `ui`. A screen that changes by itself, such as an automatic step to the next page, can give such a read too, and so can an action whose page animation is longer than about 1 s: `sent, changed … settled` can then show both pages. When a result mixes two pages, wait in the same way and read again.
+A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. By default, the actions above wait for the screen to settle. If you use `--no-wait` to change pages, wait until an element that only the old page has goes away before you run `ui`. A screen that changes by itself, such as an automatic step to the next page, can give such a read too, and so can an action whose page animation is longer than about 1 s: `sent, changed … settled` can then show both pages. When a result mixes two pages, wait in the same way and read again.
 
 ### Waiting
 
@@ -385,7 +385,7 @@ When an action opens another page, wait for the old page to go away, not for the
 sim-use wait --label "Only on the old page" --absent --device $UDID && sim-use ui --device $UDID
 ```
 
-Choose an element that really goes away with the old page. When it is gone, the content of the new page can still be loading. You need this after `--no-wait`, when the action reports `no change` because the page opens late, and when the page animation is longer than about 1 s. `--stable` is not enough for a long animation, because the outline can stand still during it.
+Choose an element that really goes away with the old page. When it is gone, the content of the new page can still be loading. You need this when you change pages with `--no-wait`, when the action reports `no change` because the page opens late, and when the page animation is longer than about 1 s. `--stable` is not enough for a long animation, because the outline can stand still during it.
 
 ### Keyboard state
 

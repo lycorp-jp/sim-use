@@ -218,7 +218,7 @@ action, and the screen in between is not a result. `key`, `key-combo` and
   | Before the `ui` | Reads with elements of two screens |
   | --- | --- |
   | An action with the default wait | 0 of 60 |
-  | An action with `--no-wait`, then `wait --label` | 0 of 40 |
+  | An action with `--no-wait`, then `wait --label` for an element of the new screen | 0 of 40 |
   | An action with `--no-wait` (daemon) | 39 of 180 |
   | The screen changed by itself, at a random moment (daemon) | 35 of 180 |
   | The same, a new process for each read | 33 of 180 |
@@ -237,7 +237,7 @@ action, and the screen in between is not a result. `key`, `key-combo` and
   change costs about 30 ms (estimated from the recorded times, not built) and
   would warn all the time on a page with a timer. A wait in each `ui` costs at
   least 0.5 s.
-- **A page animation of 1.5 s or longer is reported as settled too early.** The
+- **A long page animation can be reported as settled too early.** The
   list of elements can stand still during the animation, so the quiet time
   passes and the result has elements of both pages. Measured on one iPhone
   simulator (iOS 27.2) with one small test app and the default wait of `tap`:
@@ -245,8 +245,8 @@ action, and the screen in between is not a result. `key`, `key-combo` and
   gave a wrong one in 6 of 6 each, 4 s in 10 of 10. A page that starts to
   open 1.5 s after the tap was reported as `no change` in 10 of 10.
 
-  What helps is to wait for the old page to go away. Right reads after `tap`,
-  one `wait` and `ui`, 6 runs each:
+  What helps is to wait for the old page to go away. Right reads after `tap`
+  with its default wait, one `wait` and `ui`, 6 runs each:
 
   | Page change | `--stable` | An element of the new page appears | An element of the old page goes away |
   | --- | --- | --- | --- |
@@ -257,8 +257,9 @@ action, and the screen in between is not a result. `key`, `key-combo` and
 
   All wrong reads had elements of both pages. In the first row the animation was
   almost over when `tap` returned, so it does not tell the three apart. The
-  default times stay as they are: a longer quiet time would make every action
-  slower for animations that are rare.
+  advice to wait in the same way after `--no-wait` follows from these results;
+  it was not measured. The default times stay as they are, because a longer
+  quiet time would make every action slower.
 
 ## Tests
 
