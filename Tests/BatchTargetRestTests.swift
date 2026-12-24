@@ -14,6 +14,8 @@ struct BatchTargetRestTests {
         var time: TimeInterval = 0
         var reads: [Double?]
         var readDuration: TimeInterval = 0.2
+        /// How late each sleep ends; none when empty.
+        var sleepDelays: [TimeInterval] = []
         private(set) var readTimes: [TimeInterval] = []
 
         init(_ reads: [Double?]) { self.reads = reads }
@@ -23,7 +25,7 @@ struct BatchTargetRestTests {
                 for: first, quiet: 0.5, limit: limit,
                 place: { (x: $0, y: 100) },
                 now: { self.time },
-                sleep: { self.time += $0 },
+                sleep: { self.time += $0 + (self.sleepDelays.isEmpty ? 0 : self.sleepDelays.removeFirst()) },
                 read: {
                     self.time += self.readDuration
                     self.readTimes.append(self.time)
@@ -71,6 +73,15 @@ struct BatchTargetRestTests {
         let screen = Screen([10, 20, 30, 40, 40])
         await #expect(throws: TargetRest.NotAtRest.self) { try await screen.wait(from: 0) }
         #expect(screen.readTimes.count == 4)
+    }
+
+    @Test("no read starts when the sleep before it ends after the limit")
+    func sleepEndsLate() async throws {
+        let screen = Screen([10, 20, 20])
+        screen.readDuration = 0.75
+        screen.sleepDelays = [0, 0, 0.01]
+        await #expect(throws: TargetRest.NotAtRest.self) { try await screen.wait(from: 0) }
+        #expect(screen.readTimes.count == 2)
     }
 
     @Test("a slow read that ends after the limit still finds the target at rest")

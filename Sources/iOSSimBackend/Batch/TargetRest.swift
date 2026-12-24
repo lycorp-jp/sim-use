@@ -44,6 +44,8 @@ enum TargetRest {
         var missing: ElementResolutionError?
         while now() - start + quiet <= limit {
             try await sleep(quiet)
+            // A sleep can end late.
+            guard now() - start <= limit else { break }
             do {
                 let current = try await read()
                 if let last, isSamePlace(place(last), place(current)) { return current }

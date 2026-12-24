@@ -52,8 +52,10 @@ reads, at least 0.5 s apart, that have the target at the same place
 (`TargetRest`). When the target does not stop within 3 s, or within
 `--wait-timeout` when that is longer, the step fails. No read starts after that
 limit, but one that started before it still counts, so that a slow read does not
-fail a target at rest. With `--continue-on-error`, a step that fails drops its
-snapshot, and the next step reads the screen again.
+fail a target at rest. When a tap by name reads the screen after an
+earlier step sent input and then does not find its target, or the target does
+not rest, the batch drops that snapshot. With `--continue-on-error` the next
+step then reads the screen again.
 
 The 0.5 s is `IOSSimWaitCommand.defaultQuiet`, which `wait --stable` and the
 settling after an action use. With a `sleep` between the two steps on `main`,
