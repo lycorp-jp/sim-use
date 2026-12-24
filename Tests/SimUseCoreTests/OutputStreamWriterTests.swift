@@ -19,13 +19,16 @@ struct OutputStreamWriterTests {
         let writeEnd = pipe.fileHandleForWriting.fileDescriptor
         if nonBlocking { _ = fcntl(writeEnd, F_SETFL, fcntl(writeEnd, F_GETFL) | O_NONBLOCK) }
         let data = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 / 7) })
-        let received = Task.detached {
+        // The write blocks its thread, so the reader needs one that is not of the concurrency pool.
+        let (received, continuation) = AsyncStream.makeStream(of: Data.self)
+        Thread.detachNewThread {
             // The writer fills the pipe before the first read.
-            try await Task.sleep(nanoseconds: 100_000_000)
-            return pipe.fileHandleForReading.readDataToEndOfFile()
+            Thread.sleep(forTimeInterval: 0.1)
+            continuation.yield(pipe.fileHandleForReading.readDataToEndOfFile())
+            continuation.finish()
         }
         #expect(OutputStreamWriter.writeAll(data, to: writeEnd) == 0)
         try pipe.fileHandleForWriting.close()
-        #expect(try await received.value == data)
+        #expect(await received.first { _ in true } == data)
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 import Network
+import SimUseCore
 
 // Minimal TCP+HTTP/1.1 server hosted on Network.framework. Bound to
 // the loopback interface only — the Viewer is a developer tool for
@@ -73,7 +74,7 @@ final class HTTPServer {
                     // Surface fatal listener errors to stderr — the
                     // command-level catch will print a friendlier hint
                     // around it.
-                    FileHandle.standardError.write(Data("sim-use viewer: listener failed: \(error)\n".utf8))
+                    OutputStreamWriter.write("sim-use viewer: listener failed: \(error)\n", to: .standardError)
                 case .cancelled:
                     continuation.finish()
                 default:
