@@ -56,4 +56,4 @@ The 2 on Android are text fields without a label on the web page. A fresh read o
 ## New problems on iOS 27.2 with `--no-wait`
 
 - **`open-1` and `open-2`, tap failed, in `ios-web-view` and `ios-safari` (4).** The page has two buttons with the name "Open". sim-use refused these taps with "Cannot verify numbered target: screen changed since the last read", and nothing was tapped. With the default wait, an action reads the screen again, and the same taps arrived on iOS 26.5. The likely cause is `--no-wait`, but no round with the default wait ran on iOS 27.2 for this build.
-- **`behind-8`, unwanted, in `ios-sheet-keyboard` (1).** `ui` listed a row behind the sheet, without its name. It did not happen on iOS 26.5. The cause is not known.
+- **`behind-8`, unwanted, in `ios-sheet-keyboard` (1).** The scorer matched an entry without a name to `behind-8`, a row behind the sheet, with a frame error of 20 pt. The scorer also accepts a match by overlap, so the result does not show that the entry is that row. It did not happen on iOS 26.5. The cause is not known.
