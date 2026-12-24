@@ -166,8 +166,15 @@ enum DeepRead {
         adding added: [Node], from old: [[String: Any]], to new: [[String: Any]], display: CGRect
     ) -> Bool {
         let before = flatten(old), after = flatten(new)
+        // A sheet can also come after the hit-tests and keep the old screen in the tree.
+        let new = after.filter { node in node.role != "AXApplication" && !before.contains { isSame($0, node) } }
+        let isCovered = new.contains { node in
+            node.role == "AXSheet" || added.contains { target in
+                target.frame.map { node.frame?.contains(CGPoint(x: $0.midX, y: $0.midY)) == true } == true
+            }
+        }
         // The first tree did not have the elements to add, because only a test client gets them.
-        return !isSameScreen(before, after, display: display) || moved(from: before, to: after) > 0
+        return isCovered || !isSameScreen(before, after, display: display) || moved(from: before, to: after) > 0
             || added.contains { node in after.contains { isSame($0, node) } }
     }
 

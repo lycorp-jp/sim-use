@@ -117,6 +117,7 @@ struct LongPress: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
+            deepRead: nil,
             touch: .center
         )
     }

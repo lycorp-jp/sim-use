@@ -78,6 +78,23 @@ struct DeepReadMergeTests {
         #expect(!hasChanged([old]))
     }
 
+    @Test("sees that a sheet came after the hit-tests, with the old screen still in the tree")
+    func sheetAfterHitTests() async {
+        let old = [node("AXButton", "Shared", 20, 100, 100, 40), node("AXTabGroup", "", 20, 300, 200, 40)]
+        let week = node("AXRadioButton", "Week", 20, 300, 100, 40)
+        let added = await merge(app(old), app(old + [week]), screen: old + [week]).outcome.added
+        #expect(added.map(\.label) == ["Week"])
+        func hasChanged(with new: [[String: Any]]) -> Bool {
+            DeepRead.hasScreenChanged(adding: added, from: app(old), to: app(old + new), display: display)
+        }
+        #expect(hasChanged(with: [node("AXSheet", "", 0, 250, 400, 550), node("AXButton", "Delete", 20, 300, 100, 40)]))
+        #expect(hasChanged(with: [node("AXButton", "Delete", 20, 290, 100, 50)]))
+        #expect(hasChanged(with: [node("AXSheet", "", 0, 500, 400, 300)]))
+        // A new element at another place, such as a message, covers nothing.
+        #expect(!hasChanged(with: [node("AXStaticText", "Saved", 20, 700, 100, 20)]))
+        #expect(!hasChanged(with: []))
+    }
+
     @Test("adds a link when the hit is the text that has it")
     func addsLinkInText() async {
         let text = node("AXStaticText", "Read the Terms", 20, 100, 200, 20)

@@ -165,7 +165,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
-            deepRead: deepRead,
+            deepRead: deepRead.mode,
             touch: .activation
         )
     }
@@ -177,6 +177,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     /// backend command instance is ever hand-built and the
     /// wrapper-definition trap (#41/#42) cannot occur on this path.
     /// Callers are expected to have run the shared validators first.
+    /// `deepRead` is nil when the caller did not name a mode.
     public static func performTap(
         alias: String?,
         targeting: TapTargetingOptions,
@@ -186,13 +187,13 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         device: DeviceOptions,
         json: JSONOutputOptions,
         settle: SettleOptions,
-        deepRead: DeepReadOptions = DeepReadOptions(),
+        deepRead: DeepReadMode?,
         touch: AccessibilityTargetResolver.TouchPolicy
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
         // The caller's last read, before anything is sent.
         let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
-        let deepReadMode = deepRead.mode(afterLastReadOf: device.resolved)
+        let deepReadMode = deepRead ?? .ofLastRead(udid: device.resolved)
         let jsonOutput = json.enabled
         let frameFilter = Self.frameFilter(from: targeting)
         try await performEssentialSetup(logger: logger)

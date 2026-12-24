@@ -149,7 +149,7 @@ struct Tap: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
-            deepRead: deepRead,
+            deepRead: deepRead.mode,
             touch: .activation
         )
     }

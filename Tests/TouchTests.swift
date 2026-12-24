@@ -28,6 +28,20 @@ struct TouchTests {
         #expect(touchUpElement?.label == "Last touch up: (200, 400)", "Touch up coordinates should be recorded")
     }
     
+    @Test("Long press by coordinates and by number", arguments: ["-x 200 -y 600", "@"])
+    func longPress(target: String) async throws {
+        try await TestHelpers.launchPlaygroundApp(to: "touch-control")
+        var target = target
+        if target == "@" {
+            let outline = try await TestHelpers.runSimUseCommand("ui --deep-read on", simulatorUDID: defaultSimulatorUDID).output
+            let line = try #require(outline.split(separator: "\n").first { $0.contains("Touch Control Playground") })
+            target = "'\(try #require(line.split(separator: " ").first))'"
+        }
+        try await TestHelpers.runSimUseCommand("long-press \(target) --duration 0.8", simulatorUDID: defaultSimulatorUDID)
+        let count = UIStateParser.findElementContainingLabel(in: try await TestHelpers.getUIState(), containing: "Long presses:")
+        #expect(count?.label == "Long presses: 1")
+    }
+
     @Test("Touch move")
     func touchMove() async throws {
         // Arrange

@@ -92,6 +92,7 @@ ios_verb() {
         MultiTouch) extra="TouchTests UICoordinateDefaultTests" ;;
         Rotate) extra="OrientationTests UICoordinateDefaultTests" ;;
         Tap|Swipe|Touch|Gesture) extra="UICoordinateDefaultTests" ;;
+        LongPress) extra="TouchTests" ;;
         RecordVideo|StreamVideo) extra="$IOS_VIDEO" ;;
     esac
     if is_suite "${verb}Tests" isE2EEnabled; then

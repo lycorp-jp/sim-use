@@ -248,3 +248,23 @@ struct BatchAXCacheStepParserTests {
         #expect(cached.contains { $0.AXLabel == "Delayed" })
     }
 }
+
+@Suite("Batch — --deep-read belongs to the batch and not to a step")
+@MainActor
+struct BatchStepDeepReadTests {
+    @Test("a step with the option fails and names the place for it, also for coordinates",
+          arguments: [["tap", "--label", "Target"], ["tap", "-x", "1", "-y", "1"]])
+    func rejected(step: [String]) async throws {
+        let context = BatchContext(
+            simulatorUDID: "FAKE-UDID", axCachePolicy: .perBatch, typeSubmissionMode: .chunked, typeChunkSize: 200,
+            fetchElements: { _, _ in Issue.record("the step read the screen"); return [] },
+            calibrator: { _, _, _ in .identity() }
+        )
+        let error = await #expect(throws: (any Error).self) {
+            _ = try await BatchStepParser.parseStepTokens(
+                step + ["--deep-read", "on"], globalUDID: "FAKE-UDID", context: context,
+                logger: SimUseLogger(writeToStdErr: false))
+        }
+        #expect("\(try #require(error))".contains("Set it on `ios batch`"))
+    }
+}

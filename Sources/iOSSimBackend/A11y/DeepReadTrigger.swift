@@ -35,6 +35,8 @@ enum DeepReadTrigger {
             if role == "AXButton" { buttons.append(node) }
             if children.isEmpty {
                 if role == "AXTabGroup" { found.insert(.tab) }
+                // A name of U+200B is empty here, and one of U+001C...U+001F is not. The Python
+                // script that the rules were validated with has both the other way round.
                 if role == "AXGenericElement",
                    let label = node["AXLabel"] as? String,
                    !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { found.insert(.generic) }

@@ -74,6 +74,12 @@ struct DeepReadTriggerTests {
         #expect(signals([["role": "AXGenericElement", "AXLabel": "x", "children": [["role": "AXButton"]]]]) == [])
     }
 
+    @Test("a name of zero-width spaces is no name, and one of a separator character is")
+    func genericInvisibleName() {
+        #expect(signals([["role": "AXGenericElement", "AXLabel": "\u{200B}"]]) == [])
+        #expect(signals([["role": "AXGenericElement", "AXLabel": "\u{1C}"]]) == ["generic"])
+    }
+
     @Test("the map of an iPad is an empty scrollable group together with a search field")
     func fallback() {
         let group: [String: Any] = ["role": "AXGroup", "traits": ["Scrollable"]], search: [String: Any] = ["traits": ["SearchField"]]

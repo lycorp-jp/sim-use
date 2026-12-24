@@ -17,6 +17,13 @@ public struct DeepReadOptions: ParsableArguments {
 
     /// For a command that works with what the caller saw in the last `ui`.
     public func mode(afterLastReadOf udid: String, home: URL = OutlineCache.homeDirectory) -> DeepReadMode {
-        mode ?? (try? OutlineCache.read(udid: udid, home: home))?.deepRead ?? .auto
+        mode ?? .ofLastRead(udid: udid, home: home)
+    }
+}
+
+extension DeepReadMode {
+    /// The mode of the last `ui`. A command without the option uses this one.
+    public static func ofLastRead(udid: String, home: URL = OutlineCache.homeDirectory) -> DeepReadMode {
+        (try? OutlineCache.read(udid: udid, home: home))?.deepRead ?? .auto
     }
 }

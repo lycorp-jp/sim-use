@@ -41,7 +41,8 @@ that is new and that a hit-test finds on the screen.
 
 `tap`, `wait` and `batch` without the option use the value of the last `ui`.
 The reads after an action, which compare the screen with the last `ui`, always
-use that value. With another one, an action would report elements as new or
+use that value. A step of a batch cannot have its own, because the steps can
+share one read. With another value, an action would report elements as new or
 gone that only the other way to read has. `long-press` has no option and uses
 the value of the last `ui` as well.
 
@@ -54,6 +55,10 @@ the value of the last `ui` as well.
 | `tab` | an `AXTabGroup` without children | segmented control |
 | `generic` | an `AXGenericElement` with a name and without children | React Native |
 | `fallback` | a search field, and a scrollable group without children | Maps, iPad |
+
+For `generic`, a name of zero-width spaces only (U+200B) counts as empty, and
+one of U+001C to U+001F does not. The script that the rules were validated with
+has these the other way round; none of the screens below has such a name.
 
 They use roles, traits and frames, and no text, so the language does not
 matter. They are read from the tree as the app gave it, before any hit-test.
@@ -87,6 +92,8 @@ lists them.
    that the normal tree does not have. Keep it when the hit is the element, a
    part of it, or the control that it is a part of.
 4. Read the normal tree again. When the screen changed in between, add nothing.
+   It also changed when a sheet, or a new element at the centre of one of the
+   elements to add, is in the new tree.
 5. Do the normal hit-tests on the tree of step 4.
 6. Add the elements of step 3 that step 5 did not find.
 
