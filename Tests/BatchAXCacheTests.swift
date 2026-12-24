@@ -265,6 +265,6 @@ struct BatchStepDeepReadTests {
                 step + ["--deep-read", "on"], globalUDID: "FAKE-UDID", context: context,
                 logger: SimUseLogger(writeToStdErr: false))
         }
-        #expect("\(try #require(error))".contains("Set it on `ios batch`"))
+        #expect(try #require(error).localizedDescription.contains("Set it on `ios batch`"))
     }
 }
