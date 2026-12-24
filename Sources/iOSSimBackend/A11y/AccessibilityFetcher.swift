@@ -92,7 +92,8 @@ public struct AccessibilityFetcher {
         minCellSize: Double = 14,
         seedCellWidth: Double = 160,
         seedCellHeight: Double = 80,
-        verifyWebFocus: Bool = false
+        verifyWebFocus: Bool = false,
+        includeRaw: Bool = true
     ) async throws -> FetchResult {
         let perf = PerfLog.start()
 
@@ -133,7 +134,7 @@ public struct AccessibilityFetcher {
         // unfolded iPhone Duo), its calibration and the place of an inset
         // scene all come from it (R158-02, R158-05). A cached routing
         // answer alone could describe the main display's SpringBoard.
-        var info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true)
+        var info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
         perf.stage("tree fetch XPC")
 
         // Which display hosts the app. The tree fetch follows the
@@ -191,7 +192,8 @@ public struct AccessibilityFetcher {
                     nestedFormat: true,
                     includeRemoteContent: true,
                     remoteSamplingRegion: remoteContentSamplingRegion(native: canvas, uiScale: samplingScale),
-                    displayId: routing.accessibilityDisplayID),
+                    displayId: routing.accessibilityDisplayID,
+                    includeRaw: includeRaw),
                !isEmptyShellTree(retried) {
                 info = retried
                 remoteAdvisory = CommandAdvisory(
@@ -371,7 +373,8 @@ public struct AccessibilityFetcher {
         logger: SimUseLogger,
         verifyWebFocus: Bool = false
     ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
-        let result = try await fetchAccessibilityInfo(for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus)
+        let result = try await fetchAccessibilityInfo(
+            for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false)
         let decoder = JSONDecoder()
 
         // The root shape is normally an array of elements (nested-format output
@@ -411,7 +414,7 @@ public struct AccessibilityFetcher {
         }
         perf.stage("calibration: sim lookup")
         let native = NativePortraitSize(screenInfo: target.screenInfo)
-        let info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true)
+        let info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: false)
         perf.stage("calibration: tree fetch XPC")
         let rootFrame = rawDisplayFrame(in: rawRoots(of: info))
         // The same session and topology signals as the full fetch: a scene

@@ -59,7 +59,8 @@ public struct IOSSimWaitCommand: SimUseExecutableCommand {
             fetch: {
                 // The same read as `ui`. The alias cache is not written:
                 // `wait` must not renumber the caller's `@N`.
-                let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(for: udid, logger: logger)
+                let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
+                    for: udid, logger: logger, includeRaw: false)
                 let decoder = JSONDecoder()
                 let tree: [AccessibilityElement]
                 if let roots = try? decoder.decode([AccessibilityElement].self, from: fetched.data) {
