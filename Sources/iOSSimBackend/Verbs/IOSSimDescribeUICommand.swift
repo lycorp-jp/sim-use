@@ -229,6 +229,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         try await performGlobalSetup(logger: logger)
 
         let parsedPoint = point.map { AccessibilityPoint(x: $0.x, y: $0.y) }
+        let includeRaw = jsonOutput && !noRaw
         let fetchResult = try await AccessibilityFetcher.fetchAccessibilityInfo(
             for: device.resolved,
             point: parsedPoint,
@@ -236,14 +237,15 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             maxProbes: maxProbes,
             minCellSize: minCellSize,
             seedCellWidth: seedCellWidth,
-            seedCellHeight: seedCellHeight
+            seedCellHeight: seedCellHeight,
+            includeRaw: includeRaw
         )
         let jsonData = fetchResult.data
         // Only build the JSONValue tree when the client will actually
         // see it. On a complex screen the parse is ~30 ms and shuffling
         // it across the daemon socket adds another ~80 ms. `outline` +
         // `entries` cover every other consumer.
-        let tree: JSONValue? = (jsonOutput && !noRaw) ? try JSONValue.decode(from: jsonData) : nil
+        let tree: JSONValue? = includeRaw ? try JSONValue.decode(from: jsonData) : nil
 
         let (outline, appPackage, pid) = Self.render(fetchResult, udid: device.resolved)
         let orientation = fetchResult.calibration?.orientation

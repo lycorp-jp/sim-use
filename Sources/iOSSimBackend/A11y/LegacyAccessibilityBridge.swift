@@ -42,7 +42,8 @@ extension FBSimulator {
         nestedFormat: Bool,
         includeRemoteContent: Bool = false,
         remoteSamplingRegion: CGRect? = nil,
-        displayId: UInt32 = 0
+        displayId: UInt32 = 0,
+        includeRaw: Bool = true
     ) async throws -> AnyObject {
         OperationStats.count { $0.treeReads += 1 }
         return try await PlatformElementStore.withStore {
@@ -56,7 +57,8 @@ extension FBSimulator {
             let options = LegacyAccessibilityRequestBuilder.options(
                 nestedFormat: nestedFormat,
                 includeRemoteContent: includeRemoteContent,
-                remoteSamplingRegion: remoteSamplingRegion
+                remoteSamplingRegion: remoteSamplingRegion,
+                includeRaw: includeRaw
             )
             let response = try element.serialize(with: options)
             return response.elements as AnyObject
@@ -138,12 +140,16 @@ enum LegacyAccessibilityRequestBuilder {
     static func options(
         nestedFormat: Bool,
         includeRemoteContent: Bool,
-        remoteSamplingRegion: CGRect?
+        remoteSamplingRegion: CGRect?,
+        includeRaw: Bool = true
     ) -> FBAccessibilityRequestOptions {
         var options = FBAccessibilityRequestOptions(nestedFormat: nestedFormat)
         // The centre of a frame is not always where a touch activates the
         // element: a row that hosts a switch answers only on the switch.
-        options.keys = FBAXKeys.defaultSet.union([.activationPoint])
+        let full = FBAXKeys.defaultSet.union([.activationPoint])
+        options.keys = includeRaw ? full : full.subtracting([
+            .title, .help, .customActions, .roleDescription, .subrole, .contentRequired,
+        ])
         if includeRemoteContent {
             // Deliberately WITHOUT collectFrameCoverage: the coverage grid
             // is created and filled with UI-space frames while its
