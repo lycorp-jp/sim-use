@@ -13,6 +13,7 @@ struct BatchTargetRestTests {
     private final class Screen {
         var time: TimeInterval = 0
         var reads: [Double?]
+        var readDuration: TimeInterval = 0.2
         private(set) var readTimes: [TimeInterval] = []
 
         init(_ reads: [Double?]) { self.reads = reads }
@@ -24,7 +25,7 @@ struct BatchTargetRestTests {
                 now: { self.time },
                 sleep: { self.time += $0 },
                 read: {
-                    self.time += 0.2
+                    self.time += self.readDuration
                     self.readTimes.append(self.time)
                     let found = self.reads.count > 1 ? self.reads.removeFirst() : self.reads[0]
                     guard let found else { throw ElementResolutionError.notFound(kind: "label", value: "Target", candidates: [], candidateKind: "labels", suggestedAlternative: nil) }
@@ -63,6 +64,21 @@ struct BatchTargetRestTests {
         #expect(text.contains("kept moving for 3 s"))
         #expect(text.contains("--wait-timeout"))
         #expect(text.contains("separate commands"))
+    }
+
+    @Test("no read starts after the limit")
+    func stopsTooLate() async throws {
+        let screen = Screen([10, 20, 30, 40, 40])
+        await #expect(throws: TargetRest.NotAtRest.self) { try await screen.wait(from: 0) }
+        #expect(screen.readTimes.count == 4)
+    }
+
+    @Test("a slow read that ends after the limit still finds the target at rest")
+    func slowRead() async throws {
+        let screen = Screen([50])
+        screen.readDuration = 4
+        #expect(try await screen.wait(from: 50) == 50)
+        #expect(screen.readTimes == [4.5])
     }
 
     @Test("a target that went away and did not come back is not found")
@@ -116,5 +132,33 @@ struct BatchTargetRestTests {
     @Test("a target of the reused snapshot does not wait")
     func cached() async throws {
         #expect(try await reads(policy: .perBatch, firstReadBeforeInput: true, sent: touch) == 0)
+    }
+
+    @Test("a step after a failed one does not tap from its snapshot", arguments: ["Target", "Missing"])
+    func failedStepLeavesNoSnapshot(firstLabel: String) async throws {
+        var count = 0
+        let context = BatchContext(
+            simulatorUDID: "FAKE-UDID", axCachePolicy: .perBatch, typeSubmissionMode: .chunked, typeChunkSize: 200,
+            quiet: 0.01, restLimit: 0.05,
+            fetchElements: { _, _ in
+                count += 1
+                return try JSONDecoder().decode([AccessibilityElement].self, from: Data(#"""
+                [{"type": "Button", "frame": {"x": \#(count * 10), "y": 0, "width": 100, "height": 40}, "AXLabel": "Target", "enabled": true}]
+                """#.utf8))
+            },
+            calibrator: { _, _, _ in .identity() }
+        )
+        func tap(_ label: String) async throws {
+            context.beginStep()
+            _ = try await BatchStepParser.parseStepTokens(
+                ["tap", "--label", label], globalUDID: "FAKE-UDID", context: context,
+                logger: SimUseLogger(writeToStdErr: false)
+            )
+        }
+        context.willRun(touch)
+        await #expect(throws: (any Error).self) { try await tap(firstLabel) }
+        let before = count
+        await #expect(throws: TargetRest.NotAtRest.self) { try await tap("Target") }
+        #expect(count > before)
     }
 }

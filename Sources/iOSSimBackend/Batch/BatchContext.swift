@@ -28,6 +28,8 @@ public final class BatchContext {
     public let pollInterval: TimeInterval
     /// How long a target must stay at one place before a step taps it (see `TargetRest`).
     let quiet: TimeInterval
+    /// How long a target may keep moving before the step fails.
+    let restLimit: TimeInterval
 
     /// Computes the orientation calibration for a fetched tree.
     /// Injectable so batch calibration semantics (once per run) can be
@@ -62,6 +64,7 @@ public final class BatchContext {
         waitTimeout: TimeInterval = 0,
         pollInterval: TimeInterval = 0.25,
         quiet: TimeInterval = IOSSimWaitCommand.defaultQuiet,
+        restLimit: TimeInterval? = nil,
         fetchElements: @escaping ElementFetcher = { udid, logger in
             try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger)
         },
@@ -76,6 +79,7 @@ public final class BatchContext {
         self.waitTimeout = waitTimeout
         self.pollInterval = pollInterval
         self.quiet = quiet
+        self.restLimit = restLimit ?? max(TargetRest.defaultLimit, waitTimeout)
         self.fetchElements = fetchElements
         self.calibrator = calibrator
     }
@@ -94,6 +98,11 @@ public final class BatchContext {
     public func willRun(_ primitives: [BatchPrimitive]) {
         let isOnlySleep = primitives.allSatisfy { if case .hostSleep = $0 { true } else { false } }
         if !isOnlySleep { hasSentInput = true }
+    }
+
+    /// Forgets the snapshot, so that the next step reads the screen again.
+    func discardSnapshot() {
+        cachedRoots = nil
     }
 
     /// Record a per-command advisory raised while converting the current

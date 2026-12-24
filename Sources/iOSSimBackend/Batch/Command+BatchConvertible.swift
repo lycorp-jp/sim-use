@@ -87,21 +87,31 @@ extension IOSSimTapCommand: BatchConvertible {
                 )
             }
             let readsBefore = context.readCount
-            var hidTarget = try await resolve(waitTimeout: context.waitTimeout, refresh: false)
-            // The screen can still move after an earlier step. A target of the
-            // cached snapshot is from before that step and is tapped as it is.
-            if context.hasSentInput, context.readCount > readsBefore {
-                let clock = ContinuousClock()
-                let start = clock.now
-                hidTarget = try await TargetRest.wait(
-                    for: hidTarget,
-                    quiet: context.quiet,
-                    limit: max(TargetRest.defaultLimit, context.waitTimeout),
-                    place: \.ui,
-                    now: { (clock.now - start) / .seconds(1) },
-                    sleep: { try await HostWait.poll(for: .seconds($0)) },
-                    read: { try await resolve(waitTimeout: 0, refresh: true) }
-                )
+            // Whether this step read a screen that can still move after an earlier step.
+            var readAfterInput: Bool { context.hasSentInput && context.readCount > readsBefore }
+            var hidTarget: AccessibilityPoller.ResolvedHIDTarget
+            do {
+                hidTarget = try await resolve(waitTimeout: context.waitTimeout, refresh: false)
+                // A target of the cached snapshot is from before that step
+                // and is tapped as it is.
+                if readAfterInput {
+                    let clock = ContinuousClock()
+                    let start = clock.now
+                    hidTarget = try await TargetRest.wait(
+                        for: hidTarget,
+                        quiet: context.quiet,
+                        limit: context.restLimit,
+                        place: \.ui,
+                        now: { (clock.now - start) / .seconds(1) },
+                        sleep: { try await HostWait.poll(for: .seconds($0)) },
+                        read: { try await resolve(waitTimeout: 0, refresh: true) }
+                    )
+                }
+            } catch {
+                // With --continue-on-error the next step would tap from this
+                // snapshot of a moving screen without waiting.
+                if readAfterInput { context.discardSnapshot() }
+                throw error
             }
             resolvedPoint = hidTarget.hid
             // Same full-screen-wrapper warning the standalone tap emits;
