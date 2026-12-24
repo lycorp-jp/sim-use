@@ -20,7 +20,7 @@ Detailed solutions for common sim-use issues. SKILL.md has only the most common 
 
 **Why:** Numbered aliases refer to the latest full `ui` on this device. A new `ui` can reuse the same number for another element. On iOS Simulator and Android, `tap` and `long-press` check the current target and can follow a moved control. A refusal lists possible matches when available. Two identical buttons can still trade places without an observable change.
 
-**Rule:** Always re-run `sim-use ui` after any action that changes the screen (navigation, dismissing a dialog, scrolling). Then use the fresh `@N` values. Never bypass a refusal by sending the old coordinates.
+**Rule:** Follow what the action printed. If it says that your earlier `@N` still name the same elements, keep them. If it printed a whole new screen, use the `@N` in it. In all other cases, and after a `wait` during which the screen changed, run `sim-use ui` first. Never bypass a refusal by sending the old coordinates.
 
 ## Tap hits the center of a wrapper
 

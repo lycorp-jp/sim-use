@@ -25,6 +25,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 **Late results:** use `wait`, not `sleep`:
 - An element on the same page: `sim-use wait --label 'X'`, or `--absent` until it goes away.
 - **Another page:** `sim-use wait --label 'X' --absent` with an element that only the old page has and that really goes away, then `ui`. Elements of the new page can appear while the old one is still listed, also when the action said `settled` (long animations). The new page can still be loading.
+- `wait` does not renumber your `@N`: if the screen changed during the wait, run `ui` before you use one.
 - Android: `wait` before you read right after a tap.
 
 **Keep output small:**
@@ -52,11 +53,12 @@ Text: verify the field after `paste`. If paste reports that it may have been sen
 
 ## When something is wrong
 
+**`PROCESS DISAPPEARED` or `CRASH DIALOG DETECTED`: stop.** The app probably crashed. Do not relaunch it and do not touch the dialog. Report the banner to the user and wait for instructions (`references/crash-awareness.md`).
+
 Follow the `hint` of an error and any `[i]` line. Then look up the symptom in `references/pitfalls.md`.
 
 - **Wrong element or `multipleMatches`:** narrow with `--element-type` or `--frame`.
 - **A visible control is not listed:** iOS simulator: `sim-use ui --deep-read on`; else screenshot and `--point`.
 - **`App:` names another app:** an alert or a share sheet is on top. Handle it first.
-- **`PROCESS DISAPPEARED`:** the app crashed. **Stop**, do not relaunch, and report the banner to the user (`references/crash-awareness.md`).
 
 Ask the user before a destructive action (delete data, uninstall), and after 3 tries without progress. Before you report success, confirm the final screen.
