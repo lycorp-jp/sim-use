@@ -373,7 +373,8 @@ public struct AccessibilityFetcher {
         logger: SimUseLogger,
         verifyWebFocus: Bool = false
     ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
-        let result = try await fetchAccessibilityInfo(for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus)
+        let result = try await fetchAccessibilityInfo(
+            for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false)
         let decoder = JSONDecoder()
 
         // The root shape is normally an array of elements (nested-format output
@@ -413,7 +414,7 @@ public struct AccessibilityFetcher {
         }
         perf.stage("calibration: sim lookup")
         let native = NativePortraitSize(screenInfo: target.screenInfo)
-        let info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true)
+        let info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: false)
         perf.stage("calibration: tree fetch XPC")
         let rootFrame = rawDisplayFrame(in: rawRoots(of: info))
         // The same session and topology signals as the full fetch: a scene
