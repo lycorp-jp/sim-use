@@ -535,6 +535,45 @@ struct PasteEditMenuTests {
         #expect(throws: (any Error).self) { try PasteEditMenu.validatePresentation(in: roots, web: true) }
     }
 
+    @Test("A web editor without a verified frame must not fall back to the native menu key")
+    func unplacedWebEditor() throws {
+        let missing = try JSONDecoder().decode([AccessibilityElement].self, from: Data("""
+        [{"type":"TextField","traits":["TextEntry","IsEditing","WebContent"]}]
+        """.utf8))
+        #expect(throws: (any Error).self) { try PasteEditMenu.resolvedWebFrame(in: missing) }
+        #expect(try PasteEditMenu.resolvedWebFrame(in: []) == nil)
+        #expect(try PasteEditMenu.resolvedWebFrame(in: callout()) != nil)
+    }
+
+    @Test("A callout probe can recover an absent web field but cannot override a rejected one")
+    @MainActor
+    func calloutProbeRequiresAbsentEditor() async throws {
+        let visible = try callout()
+        let menu = try #require(visible.first?.children?.first)
+        let hit = try #require(visible.first?.children?.last)
+        let rejected = try JSONDecoder().decode(AccessibilityElement.self, from: Data("""
+        {"type":"TextField","AXLabel":"Message","AXValue":"","traits":["WebContent","TextEntry","IsEditing"]}
+        """.utf8))
+        var queries: [AccessibilityPoint?] = []
+        func fetch(_ point: AccessibilityPoint?) async throws -> [AccessibilityElement] {
+            queries.append(point)
+            return point == nil ? [menu] : [hit]
+        }
+        for roots in [[menu, rejected], [menu, hit, hit]] {
+            await #expect(throws: (any Error).self) {
+                _ = try await PasteEditMenu.resolveWebField(in: roots, fetch: fetch)
+            }
+        }
+        let verified = try await PasteEditMenu.resolveWebField(in: visible, fetch: fetch)
+        #expect(verified?.frame == CGRect(x: 31, y: 439, width: 162, height: 32))
+        #expect(queries.isEmpty)
+
+        let field = try await PasteEditMenu.resolveWebField(in: [menu], fetch: fetch)
+        #expect(queries == [nil, AccessibilityPoint(x: 186, y: 452)])
+        #expect(field?.frame == CGRect(x: 31, y: 439, width: 162, height: 32))
+        #expect(field?.isEmpty == true)
+    }
+
     @Test("Only one focused field of a web page is a web field")
     func focusedWebField() throws {
         let web = try callout()

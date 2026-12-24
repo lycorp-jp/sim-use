@@ -1,5 +1,8 @@
 # 011.007 — Paste into a field of a web page
 
+Updated 2026-12-24: The full tree can contain a field without its frame. See
+[008-unplaced-web-field.md](008-unplaced-web-field.md).
+
 ## Context
 
 `paste` failed each time in a field of a `WKWebView` page and in Safari, with

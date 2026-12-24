@@ -340,25 +340,18 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         // The tree without probes has no web content. A native field that has
         // the focus is in it, so only the other cases need the slower read.
         guard !PasteEditMenu.hasEditingTarget(in: lightweight) else { return nil }
-        let roots = try await AccessibilityFetcher.fetchAccessibilityElements(for: device.resolved, logger: logger)
-        var field = roots
-        if PasteEditMenu.focusedWebField(in: field) == nil {
-            // An open callout can hide the field from the tree, but not from a
-            // query at a point. The callout is always beside its field.
-            for point in PasteEditMenu.pointsBesideCallout(in: try await fetchLightweightTree(logger: logger)) {
-                try Task.checkCancellation()
-                guard let hit = try? await fetchLightweightTree(at: AccessibilityPoint(x: point.x, y: point.y), logger: logger),
-                      PasteEditMenu.focusedWebField(in: hit) != nil else { continue }
-                field = hit
-                break
-            }
-        }
-        guard let frame = PasteEditMenu.focusedWebField(in: field) else { return nil }
+        let roots = try await AccessibilityFetcher.fetchAccessibilityElementsWithCalibration(
+            for: device.resolved, logger: logger, verifyWebFocus: true
+        ).roots
+        guard let field = try await PasteEditMenu.resolveWebField(in: roots, fetch: { point in
+            try await fetchLightweightTree(at: point, logger: logger)
+        }) else { return nil }
+        let frame = field.frame
         let calibration = await OrientationCalibrator.calibrate(udid: device.resolved, roots: roots, logger: logger)
         let corners = [calibration.hidPoint(x: frame.minX, y: frame.minY), calibration.hidPoint(x: frame.maxX, y: frame.maxY)]
         let area = CGRect(x: corners[0].x, y: corners[0].y, width: corners[1].x - corners[0].x, height: corners[1].y - corners[0].y).standardized
         let point = try PasteEditMenu.touchPoint(in: area, pressed: pressed.map { CGPoint(x: $0.x, y: $0.y) })
-        return WebField(point: (point.x, point.y), isEmpty: PasteEditMenu.emptyEditingTargetConfirmed(in: field))
+        return WebField(point: (point.x, point.y), isEmpty: field.isEmpty)
     }
 
     /// A touch opens the edit menu of a web field when the caret does not
