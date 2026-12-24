@@ -48,7 +48,7 @@ public struct AndroidScreenshotCommand: SimUseExecutableCommand {
         let pngData = try Self.performScreenshot(udid: device.resolved)
         if output == "-" {
             // text-mode-only path (validate() rejects --json + `-`).
-            FileHandle.standardOutput.write(pngData)
+            OutputStreamWriter.write(pngData)
             return ExecutionResult(path: "-")
         }
         let url = URL(fileURLWithPath: output)

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import Testing
+
+/// Runs the built CLI with a reader that has gone, as in
+/// `sim-use ui --json | jq '.data['`.
+enum ClosedOutput {
+    /// The exit code, 128 + the signal for a crash, and what stderr got.
+    static func run(_ arguments: [String], closingStandardError: Bool = false) async throws -> (code: Int32, stderr: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
+        process.arguments = arguments
+        let closed = Pipe(), errors = Pipe()
+        try closed.fileHandleForReading.close()
+        process.standardOutput = closed
+        process.standardError = closingStandardError ? closed : errors
+        try process.run()
+        try errors.fileHandleForWriting.close()
+        let stderr = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return (process.terminationReason == .uncaughtSignal ? 128 + process.terminationStatus : process.terminationStatus, stderr)
+    }
+}
+
+@Suite("Closed output")
+struct ClosedOutputTests {
+    @Test("a command that succeeds exits with 0", arguments: [["daemon", "status"], ["daemon", "status", "--json"]])
+    func success(arguments: [String]) async throws {
+        let result = try await ClosedOutput.run(arguments)
+        #expect(result.code == 0)
+        #expect(result.stderr.isEmpty)
+    }
+
+    @Test("a command that fails exits with 1", arguments: [false, true])
+    func failure(json: Bool) async throws {
+        // The daemon refuses a simulator that does not exist.
+        let arguments = ["ui", "--device", "00000000-0000-0000-0000-000000000000"] + (json ? ["--json"] : [])
+        let result = try await ClosedOutput.run(arguments, closingStandardError: true)
+        #expect(result.code == 1)
+    }
+}
