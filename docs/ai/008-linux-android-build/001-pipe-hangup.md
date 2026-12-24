@@ -55,3 +55,8 @@ Completion still follows the process exit or timeout. The final drain
 must stay nonblocking because a writer is deliberately open. Waiting for
 EOF here would also hang on a writer inherited by a grandchild. Keep the
 Linux `waitUntilExit()` from #224 for the separate process-lifetime issue.
+
+Each active stream uses one extra file descriptor. If duplication fails
+(for example, at the descriptor limit), the reader still drains large
+writes so the child can make progress. In that case the original hangup
+race remains possible.
