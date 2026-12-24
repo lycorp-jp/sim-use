@@ -77,7 +77,7 @@ public enum DaemonDispatch {
     /// `@MainActor` dispatch and by the daemon-side `app-state.execute`).
     /// The annotation lets `app-state` reach the tracker without an actor
     /// hop while keeping the access genuinely single-threaded.
-    nonisolated(unsafe) public static var livenessProbe: (() -> AppSnapshot?)?
+    nonisolated(unsafe) public static var livenessProbe: (@Sendable () async -> AppSnapshot?)?
 
     /// The liveness snapshot taken for the command currently being
     /// dispatched, or nil when no probe ran this command (detection
@@ -107,7 +107,7 @@ public enum DaemonDispatch {
     /// command can only ever reuse a snapshot taken for itself.
     private static func processAdvisory(
         for executable: any SimUseExecutableCommand
-    ) -> ProcessAdvisory? {
+    ) async -> ProcessAdvisory? {
         guard let probe = livenessProbe,
               ProcessInfo.processInfo.environment["SIM_USE_NO_CRASH_DETECT"] != "1",
               !executable.managesLivenessState
@@ -115,7 +115,7 @@ public enum DaemonDispatch {
             lastLivenessSnapshot = nil
             return nil
         }
-        let snapshot = probe()
+        let snapshot = await probe()
         lastLivenessSnapshot = snapshot
         return evaluateAdvisory(snapshot: snapshot, tracker: processTracker, now: Date())
     }
@@ -173,7 +173,7 @@ public enum DaemonDispatch {
             )
         }
 
-        let advisory = processAdvisory(for: executable)
+        let advisory = await processAdvisory(for: executable)
         do {
             let data = try await executable.executeAsDaemonResponse(
                 id: request.id, processAdvisory: advisory, stats: request.stats ? OperationStats() : nil

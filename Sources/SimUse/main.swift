@@ -100,7 +100,7 @@ enum EntryPoint {
             // (the fresh `ps`), not two (issue #81 perf follow-up).
             DaemonDispatch.livenessProbe = { AndroidProcessLister.livenessSnapshot(serial: deviceId) }
         } else {
-            DaemonDispatch.livenessProbe = { BundleIdentifierResolver.appSnapshot(udid: deviceId) }
+            DaemonDispatch.livenessProbe = { await BundleIdentifierResolver.daemonSnapshot(udid: deviceId) }
         }
     }
 }
