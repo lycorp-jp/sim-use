@@ -133,7 +133,8 @@ That was slower, because it is one read more.
 
 - `tap @N`: a hit-test at the old place checks the target. It needs no deep read.
   When it does not confirm the target, a complete read decides: only that one
-  can find a second element with the same name.
+  can find a second element with the same name. When the screen changes during
+  that read, the tap is refused.
 - `tap --label` and the other selectors, and `wait`: always complete reads. The
   target can be an element that only a deep read finds. When a normal read finds
   one match, a second one with the same name can be in the deeper tree, and the
