@@ -44,6 +44,11 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
         Batch-only pseudo-step:
           sleep <seconds>
 
+        A tap by name after an earlier step waits until its target stays at one
+        place for half a second, because the screen can still be moving. A target
+        that keeps moving for 3 s (or --wait-timeout, when longer) fails the step.
+        A target from the reused snapshot (--ax-cache perBatch) is not checked.
+
         Notes on `paste` inside batch:
           * Uses the standalone verified clipboard and native menu path.
             Default, --replace and targeted --via-menu forms are supported.
@@ -262,6 +267,7 @@ public struct IOSSimBatchCommand: SimUseExecutableCommand {
                 if let kind = tokens.first.flatMap(BatchStepKind.init(rawValue:)), Self.touchStepKinds.contains(kind) {
                     try await RoutingDisplayGuard.assertTouchInputReachesApp(udid: device.resolved, verb: "batch", logger: logger)
                 }
+                await context.willRun(primitives)
                 try await runner.run(BatchPlan(primitives: primitives))
             } catch let refusal as any RoutingDisplayRefusal where !continueOnError {
                 // Unchanged, so the hint reaches the error envelope; the

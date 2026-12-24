@@ -90,6 +90,8 @@ struct ContentView: View {
             BatchTestView()
         case "batch-login-flow":
             BatchLoginFlowView()
+        case "transition-test":
+            TransitionTestView()
 
         // Baseline scenes (e2e/baseline)
         case let name where name.hasPrefix("baseline-"):
@@ -134,7 +136,8 @@ struct MainMenuView: View {
         ]),
         ("Batch", [
             ("batch-test", "Batch Test", "State changes + delayed element appearance"),
-            ("batch-login-flow", "Batch Login Flow", "Multi-step login + loading + post-login action")
+            ("batch-login-flow", "Batch Login Flow", "Multi-step login + loading + post-login action"),
+            ("transition-test", "Transition Test", "Shows which button a tap reaches while pages move")
         ]),
         ("Baseline", BaselineScreen.menu)
     ]

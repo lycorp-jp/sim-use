@@ -26,6 +26,7 @@ Use this reference when generating or reviewing `sim-use ios batch` commands.
 - `--type-chunk-size <n>`: chunk size when using chunked submission.
 - `--wait-timeout <seconds>`: maximum seconds to poll for selector-based elements before failing (0 = no waiting, default).
 - `--poll-interval <seconds>`: seconds between accessibility tree polls when `--wait-timeout` is active (default 0.25).
+- A selector tap after an earlier step waits until its target stays at one place for 0.5 s, because the screen can still be moving. This applies when the step reads the screen, not when it takes the target from the reused `perBatch` snapshot. A target that keeps moving for 3 s (or `--wait-timeout`, when longer) fails the step.
 - `--verbose`: enable detailed stderr logs for troubleshooting (default quiet output).
 
 ## Input rules

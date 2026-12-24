@@ -364,6 +364,8 @@ The first line names the outcome:
 
 The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
 
+A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. By default, the actions above wait for the screen to settle. After `--no-wait`, run `wait --label` with a label that only the new screen has before you run `ui`. A screen that changes by itself, such as an animation or an automatic step to the next page, can give such a read too: when a result mixes two pages, run `wait --stable` and read again.
+
 ### Waiting
 
 `wait` reads the screen until a condition holds and sends nothing to the device. Use it instead of `sleep` when the result of an action arrives late.
@@ -437,6 +439,7 @@ Key semantics:
 - Fail-fast by default; `--continue-on-error` switches to best-effort.
 - A transient boot-readiness failure does not automatically replay the batch. Earlier steps may have completed, including when `--continue-on-error` reports multiple failures. Inspect the UI and completed steps before retrying.
 - `--wait-timeout <seconds>` makes selector taps poll for the element to appear — primary mechanism for multi-screen flows.
+- A selector tap that reads the screen after an earlier step waits until its target stays at one place for 0.5 s, so it does not tap in the middle of a page transition. A target that keeps moving for 3 s (or `--wait-timeout`, when longer) fails the step.
 - `--ax-cache perBatch` (default) reuses one AX snapshot for the whole run; `--ax-cache perStep` refreshes between steps when the UI changes; `--ax-cache none` disables snapshot reuse entirely. `--wait-timeout` polling always refetches.
 
 ### Rotation and folding (iOS-only)

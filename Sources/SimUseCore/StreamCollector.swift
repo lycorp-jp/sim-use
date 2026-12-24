@@ -18,6 +18,32 @@ public final class StreamCollector: @unchecked Sendable {
     private var buffer = Data()
     private var done = false
 
+    #if os(Linux)
+    private let source: DispatchSourceRead
+
+    public init(pipe: Pipe) {
+        let reader = pipe.fileHandleForReading
+        handle = reader
+        source = DispatchSource.makeReadSource(fileDescriptor: reader.fileDescriptor)
+
+        // On Linux, delivering EPOLLIN and EPOLLHUP together can unregister
+        // a dispatch source twice. Hold a writer until cancellation completes.
+        // Process closes the original writer at launch. finish() drains the
+        // tail without waiting for EOF, even when a descendant is still alive.
+        let writer = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+        source.setCancelHandler {
+            withExtendedLifetime(reader) {
+                if writer >= 0 { _ = close(writer) }
+            }
+        }
+        source.setEventHandler { [weak self] in
+            self?.collect(from: reader)
+        }
+        source.activate()
+    }
+
+    deinit { source.cancel() }
+    #else
     public convenience init(pipe: Pipe) {
         self.init(handle: pipe.fileHandleForReading)
     }
@@ -27,26 +53,30 @@ public final class StreamCollector: @unchecked Sendable {
     init(handle: FileHandle, afterRead: (@Sendable () -> Void)? = nil) {
         self.handle = handle
         handle.readabilityHandler = { [weak self] fh in
-            guard let self else { return }
-            // Taking bytes off the pipe and recording them is one step under
-            // the lock, so `finish()` never returns while a callback holds
-            // bytes it has not recorded yet (review S6-002). A callback that
-            // gets the lock after `finish()` reads nothing: `finish()` has
-            // drained the pipe.
-            self.lock.lock()
-            guard !self.done else {
-                self.lock.unlock()
-                return
-            }
-            let chunk = fh.availableData
-            afterRead?()
-            self.buffer.append(chunk)
-            self.lock.unlock()
-            if chunk.isEmpty {
-                // Pipe writer closed (real EOF). Detach so we stop
-                // burning a dispatch source on an empty pipe.
-                self.detach()
-            }
+            self?.collect(from: fh, afterRead: afterRead)
+        }
+    }
+    #endif
+
+    private func collect(from fh: FileHandle, afterRead: (@Sendable () -> Void)? = nil) {
+        // Taking bytes off the pipe and recording them is one step under
+        // the lock, so `finish()` never returns while a callback holds
+        // bytes it has not recorded yet (review S6-002). A callback that
+        // gets the lock after `finish()` reads nothing: `finish()` has
+        // drained the pipe.
+        lock.lock()
+        guard !done else {
+            lock.unlock()
+            return
+        }
+        let chunk = fh.availableData
+        afterRead?()
+        buffer.append(chunk)
+        lock.unlock()
+        if chunk.isEmpty {
+            // Pipe writer closed (real EOF). Detach so we stop
+            // burning a dispatch source on an empty pipe.
+            detach()
         }
     }
 
@@ -82,6 +112,10 @@ public final class StreamCollector: @unchecked Sendable {
     }
 
     private func detach() {
+        #if os(Linux)
+        source.cancel()
+        #else
         handle.readabilityHandler = nil
+        #endif
     }
 }

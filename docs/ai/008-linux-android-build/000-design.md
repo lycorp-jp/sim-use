@@ -84,4 +84,4 @@ because the package only built on macOS.
 
 ## Amendments
 
-(append `- Updated YYYY-MM-DD: ... — see [00N-topic.md](00N-topic.md)` lines here)
+- Updated 2026-12-24: [Linux subprocess output and pipe hangups](001-pipe-hangup.md)
