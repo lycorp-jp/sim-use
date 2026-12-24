@@ -437,6 +437,7 @@ Key semantics:
 - Fail-fast by default; `--continue-on-error` switches to best-effort.
 - A transient boot-readiness failure does not automatically replay the batch. Earlier steps may have completed, including when `--continue-on-error` reports multiple failures. Inspect the UI and completed steps before retrying.
 - `--wait-timeout <seconds>` makes selector taps poll for the element to appear — primary mechanism for multi-screen flows.
+- A selector tap that reads the screen after an earlier step waits until its target stays at one place for 0.5 s, so it does not tap in the middle of a page transition. A target that keeps moving for 3 s (or `--wait-timeout`, when longer) fails the step.
 - `--ax-cache perBatch` (default) reuses one AX snapshot for the whole run; `--ax-cache perStep` refreshes between steps when the UI changes; `--ax-cache none` disables snapshot reuse entirely. `--wait-timeout` polling always refetches.
 
 ### Rotation and folding (iOS-only)

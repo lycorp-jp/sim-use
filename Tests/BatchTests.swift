@@ -161,6 +161,37 @@ struct BatchTests {
         #expect(result.output.contains("Step 5 failed:"))
     }
 
+    // The next two failed before a tap waited for its target to rest: the
+    // app takes no touch while a sheet opens, and the old page still takes it
+    // while a page closes. Both batches reported success.
+    // Without the reused snapshot the target is read at once, in the middle of the transition.
+    @Test("Batch taps a control of a sheet that is still opening", arguments: ["", "--ax-cache none"])
+    func tapsControlOfOpeningSheet(options: String) async throws {
+        try await TestHelpers.launchPlaygroundApp(to: "transition-test")
+
+        try await TestHelpers.runSimUseCommand(
+            "ios batch --wait-timeout 5 \(options) --step \"tap --label 'Open sheet'\" --step \"tap --label 'Sheet tool'\"",
+            simulatorUDID: defaultSimulatorUDID
+        )
+
+        #expect(try await waitForLabel(containing: "Hits:", timeout: 2) { $0 != "Hits: none" } == "Hits: Sheet tool")
+    }
+
+    /// The wrong button was hit in 1 to 4 of 20 runs, so one pass proves little: it repeats.
+    @Test("Batch does not hit the button of the page that closes", arguments: ["", "--ax-cache none"])
+    func doesNotHitClosingPage(options: String) async throws {
+        try await TestHelpers.launchPlaygroundApp(to: "transition-test")
+        let round = "--step \"tap --label 'Open detail'\" --step \"tap --label 'Go back'\" --step \"tap --label 'Main tool'\""
+
+        try await TestHelpers.runSimUseCommand(
+            "ios batch --wait-timeout 5 \(options) " + Array(repeating: round, count: 4).joined(separator: " "),
+            simulatorUDID: defaultSimulatorUDID
+        )
+
+        let expected = "Hits: " + Array(repeating: "Main tool", count: 4).joined(separator: ", ")
+        #expect(try await waitForLabel(containing: "Hits:", timeout: 2) { $0 == expected } == expected)
+    }
+
     @Test("Batch tap step accepts --label-contains selector")
     func batchLabelContainsStep() async throws {
         try await TestHelpers.launchPlaygroundApp(to: "batch-test")

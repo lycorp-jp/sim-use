@@ -67,23 +67,52 @@ extension IOSSimTapCommand: BatchConvertible {
                 throw CLIError(errorDescription: "Unexpected state: no coordinates and no element query.")
             }
 
-            let hidTarget = try await AccessibilityPoller.resolveWithPollingHIDTarget(
-                query: query,
-                simulatorUDID: context.simulatorUDID,
-                waitTimeout: context.waitTimeout,
-                pollInterval: context.pollInterval,
-                elementType: targeting.elementType,
-                frameFilter: frameFilter,
-                rootsProvider: { forceRefresh in
-                    let roots = try await context.accessibilityRoots(logger: logger, forceRefresh: forceRefresh)
-                    // Batch-wide lazy calibration; its advisory is
-                    // recorded once inside the context.
-                    let calibration = await context.orientationCalibration(roots: roots, logger: logger)
-                    return (roots, calibration)
-                },
-                touch: .activation,
-                logger: logger
-            )
+            func resolve(waitTimeout: TimeInterval, refresh: Bool) async throws -> AccessibilityPoller.ResolvedHIDTarget {
+                try await AccessibilityPoller.resolveWithPollingHIDTarget(
+                    query: query,
+                    simulatorUDID: context.simulatorUDID,
+                    waitTimeout: waitTimeout,
+                    pollInterval: context.pollInterval,
+                    elementType: targeting.elementType,
+                    frameFilter: frameFilter,
+                    rootsProvider: { forceRefresh in
+                        let roots = try await context.accessibilityRoots(logger: logger, forceRefresh: refresh || forceRefresh)
+                        // Batch-wide lazy calibration; its advisory is
+                        // recorded once inside the context.
+                        let calibration = await context.orientationCalibration(roots: roots, logger: logger)
+                        return (roots, calibration)
+                    },
+                    touch: .activation,
+                    logger: logger
+                )
+            }
+            let readsBefore = context.readCount
+            // Whether this step read a screen that can still move after an earlier step.
+            var readAfterInput: Bool { context.hasSentInput && context.readCount > readsBefore }
+            var hidTarget: AccessibilityPoller.ResolvedHIDTarget
+            do {
+                hidTarget = try await resolve(waitTimeout: context.waitTimeout, refresh: false)
+                // A target of the cached snapshot is from before that step
+                // and is tapped as it is.
+                if readAfterInput {
+                    let clock = ContinuousClock()
+                    let start = clock.now
+                    hidTarget = try await TargetRest.wait(
+                        for: hidTarget,
+                        quiet: context.quiet,
+                        limit: context.restLimit,
+                        place: \.ui,
+                        now: { (clock.now - start) / .seconds(1) },
+                        sleep: { try await HostWait.poll(for: .seconds($0)) },
+                        read: { try await resolve(waitTimeout: 0, refresh: true) }
+                    )
+                }
+            } catch {
+                // With --continue-on-error the next step would tap from this
+                // snapshot of a moving screen without waiting.
+                if readAfterInput { context.discardSnapshot() }
+                throw error
+            }
             resolvedPoint = hidTarget.hid
             // Same full-screen-wrapper warning the standalone tap emits;
             // batch has no per-step envelope, so it rides the context to
