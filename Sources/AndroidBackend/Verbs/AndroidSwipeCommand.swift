@@ -101,7 +101,7 @@ public struct AndroidSwipeCommand: SimUseExecutableCommand {
     public func execute() async throws -> ExecutionResult {
         let coords = try coordinates.resolve()
         if let preDelay, preDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(preDelay))
         }
         let durationMs = max(1, Int((duration * 1000).rounded()))
         let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
@@ -112,7 +112,7 @@ public struct AndroidSwipeCommand: SimUseExecutableCommand {
             durationMs: durationMs
         )
         if let postDelay, postDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(postDelay))
         }
         var result = ExecutionResult(coordinates: coords)
         result.settle = await watch?.observe()

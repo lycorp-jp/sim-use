@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from baseline.android import AndroidEmulator  # noqa: E402
-from baseline.compare import compare, differences  # noqa: E402
+from baseline.compare import changed_times, compare, differences  # noqa: E402
 from baseline.contract import SCHEMA, Adapter, ReadElement, Truth, TruthElement  # noqa: E402
 from baseline.device import IOSSimulator  # noqa: E402
 from baseline.scenes import known_on, load_scenes, runs_on  # noqa: E402
@@ -54,10 +54,22 @@ def load_adapter(path: str | None) -> type[Adapter]:
     return module.Tool
 
 
-def timed(call, samples: list[float]):
+class Samples(dict):
+    """The times of each step in ms, and in `counts` the operations of each
+    command in it."""
+
+    def __init__(self):
+        super().__init__({"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []})
+        self.counts: dict[str, list[list[dict]]] = {}
+
+
+def measured(tool: Adapter, call, name: str, samples: Samples):
+    tool.take_counts()  # Commands that nobody measures, for example to open the scene again.
     start = time.perf_counter()
     result = call()
-    samples.append((time.perf_counter() - start) * 1000)
+    samples.setdefault(name, []).append((time.perf_counter() - start) * 1000)
+    if counts := tool.take_counts():
+        samples.counts.setdefault(name, []).append(counts)
     return result
 
 
@@ -74,7 +86,7 @@ def transition_problem(old: TruthElement, after: Truth, reading: list[ReadElemen
     return None
 
 
-def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]],
+def tap(device, tool: Adapter, read, target: str, timing: Samples,
         *, transition: TruthElement | None = None) -> dict:
     def touches() -> list[dict]:
         return [event for event in device.events() if "value" not in event]
@@ -82,12 +94,12 @@ def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]]
     before = device.answers() if transition is not None else None
     seen = len(touches())
     started = time.time()
-    result = timed(lambda: tool.tap(read), timing["tap"])
+    result = measured(tool, lambda: tool.tap(read), "tap", timing)
     # Even one adb round trip here can hide a stale snapshot.
     first, read_error = None, None
     if transition is not None:
         try:
-            first = timed(tool.read, timing.setdefault("first_read", []))
+            first = measured(tool, tool.read, "first_read", timing)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             read_error = str(error)
     deadline = time.monotonic() + TAP_ARRIVAL
@@ -116,7 +128,7 @@ def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]]
     # Never replace the scored read. Check only whether an empty snapshot was temporary.
     if not first:
         try:
-            recovery = timed(tool.read, timing.setdefault("recovery_read", []))
+            recovery = measured(tool, tool.read, "recovery_read", timing)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             outcome["recovery_error"] = str(error)
         else:
@@ -126,7 +138,7 @@ def tap(device, tool: Adapter, read, target: str, timing: dict[str, list[float]]
     return outcome
 
 
-def tap_after_change(how: str, scene: dict, device, tool: Adapter, elements: list[dict], timing: dict[str, list[float]]) -> None:
+def tap_after_change(how: str, scene: dict, device, tool: Adapter, elements: list[dict], timing: Samples) -> None:
     """Taps each element with a reference from before the scene changed. The
     change is a tap of the tool ("tap:<id>") or comes without one ("trigger").
     Each element gets a new scene and a new reading, because the tool can drop
@@ -149,7 +161,7 @@ def tap_after_change(how: str, scene: dict, device, tool: Adapter, elements: lis
         element["tap"] = tap_found(device, tool, found, element["id"], timing)
 
 
-def tap_found(device, tool: Adapter, found: dict, target: str, timing: dict[str, list[float]],
+def tap_found(device, tool: Adapter, found: dict, target: str, timing: Samples,
               *, transition: TruthElement | None = None) -> dict:
     if (read := found.get(target)) is None:
         return {"reported": False, "hit": False, "received": [], "ref": "", "message": "not in this reading"}
@@ -161,7 +173,7 @@ def fresh_reading(scene: dict, device, tool: Adapter) -> dict:
     return {m.truth.id: m.read for m in match(device.open(scene["screen"]), tool.read())[0]}
 
 
-def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
+def fill(device, tool: Adapter, read, element, timing: Samples) -> dict:
     """Enters the text of `element` in a field of a new scene, and compares it
     with the value that the field has when it stops changing."""
     if read is None:
@@ -173,7 +185,7 @@ def fill(device, tool: Adapter, read, element, samples: list[float]) -> dict:
                   if e.get("id") == element.id and "value" in e]
         return max(values)[1] if values else ""
 
-    result = timed(lambda: tool.fill(read, element.input), samples)
+    result = measured(tool, lambda: tool.fill(read, element.input), "fill", timing)
     since = time.monotonic()
     arrival, last = since + INPUT_ARRIVAL, value()
     # The expected text has to stay, also when it arrives at the last moment.
@@ -197,10 +209,10 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int, *
     if android:
         # Android scenes keep the rotation that the caller set.
         orientation = "landscape" if truth.screen[0] > truth.screen[1] else "portrait"
-    timing: dict[str, list[float]] = {"read_cold": [], "read_warm": [], "tap": [], "tap_arrival": [], "fill": []}
+    timing = Samples()
     for _ in range(cold_reads):
         tool.reset()
-        timed(tool.read, timing["read_cold"])
+        measured(tool, tool.read, "read_cold", timing)
     reading = tool.read()
     # The clock in the status bar changes too; only the scene counts.
     def content(elements) -> set:
@@ -208,7 +220,7 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int, *
     first = content(reading)
     unstable = 0
     for _ in range(reads):
-        reading = timed(tool.read, timing["read_warm"])
+        reading = measured(tool, tool.read, "read_warm", timing)
         unstable += content(reading) != first
 
     matches, extras = match(truth, reading)
@@ -233,14 +245,21 @@ def run_scene(scene: dict, device, tool: Adapter, reads: int, cold_reads: int, *
             if item.read is not None and not element["input_skipped"]:
                 found = fresh_reading(scene, device, tool)
                 field = found.get(item.truth.id)
-                element["input"] = fill(device, tool, field, item.truth, timing["fill"])
+                element["input"] = fill(device, tool, field, item.truth, timing)
                 element["input"]["field_found"] = field is not None
     names = [f"{e.role} {e.name!r} {e.frame.x:g},{e.frame.y:g} {e.frame.width:g}x{e.frame.height:g}" for e in extras]
     area = [truth.area.x, truth.area.y, truth.area.width, truth.area.height]
     return {"id": scene["id"], "orientation": orientation, "screen": list(truth.screen),
             "area": area, "unit": truth.unit, "elements": elements, "extras": names, "unstable_reads": unstable,
             "timing_ms": {k: [round(v, 1) for v in values] for k, values in timing.items()},
-            "summary": summarize(elements, names, timing)}
+            "counts": timing.counts, "summary": summarize(elements, names, timing, timing.counts)}
+
+
+def describe_counts(counts: dict) -> str:
+    parts = [f"{part}: " + (", ".join(f"{value:g} {name}" for name, value in counts[part].items() if value) or "nothing")
+             for part in ("action", "settle") if part in counts]
+    ends = ", ".join(f"{times}x {end}" for end, times in counts["settle_ends"].items())
+    return "; ".join(parts) + (f" ({ends})" if ends else "")
 
 
 def report(scene: dict, known: dict[str, dict]) -> bool:
@@ -256,6 +275,8 @@ def report(scene: dict, known: dict[str, dict]) -> bool:
         print(f"  not scored: found {s['optional_found']}/{s['optional']} optional elements")
     for name, ms in s["ms"].items():
         print(f"  {name:<12} median {ms['median']:>7} ms, p95 {ms['p95']:>7} ms ({ms['samples']})")
+    for name, counts in s["counts"].items():
+        print(f"  {name:<12} {describe_counts(counts)}")
     clean = True
     for element in scene["elements"]:
         entry = applicable(known.get(element["id"]), element)
@@ -340,6 +361,8 @@ def command_compare(args: argparse.Namespace) -> int:
     for line in differences(old, new):
         print(f"note: different {line}; its times are not compared")
     worse, better = compare(old, new)
+    for line in changed_times(old, new):
+        print(f"time    {line}")
     for line in better:
         print(f"better  {line}")
     for line in worse:

@@ -23,12 +23,14 @@ public enum JSONEnvelopeWriter {
         _ data: T,
         processAdvisory: ProcessAdvisory? = nil,
         advisory: CommandAdvisory? = nil,
+        stats: OperationStats.Report? = nil,
         to handle: FileHandle = .standardOutput
     ) throws {
         let encoded = try makeEncoder().encode(SuccessEnvelope(
             data: data,
             advisory: advisory,
-            process: nonEmpty(processAdvisory)
+            process: nonEmpty(processAdvisory),
+            stats: stats
         ))
         handle.write(encoded)
         handle.write(Data([0x0A]))
@@ -59,12 +61,14 @@ public enum JSONEnvelopeWriter {
     public static func encodeSuccess<T: Encodable>(
         _ data: T,
         processAdvisory: ProcessAdvisory? = nil,
-        advisory: CommandAdvisory? = nil
+        advisory: CommandAdvisory? = nil,
+        stats: OperationStats.Report? = nil
     ) throws -> Data {
         try makeEncoder().encode(SuccessEnvelope(
             data: data,
             advisory: advisory,
-            process: nonEmpty(processAdvisory)
+            process: nonEmpty(processAdvisory),
+            stats: stats
         ))
     }
 
@@ -96,6 +100,7 @@ private struct SuccessEnvelope<T: Encodable>: Encodable {
     let data: T
     let advisory: CommandAdvisory?
     let process: ProcessAdvisory?
+    let stats: OperationStats.Report?
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -103,9 +108,10 @@ private struct SuccessEnvelope<T: Encodable>: Encodable {
         try container.encode(data, forKey: .data)
         if let advisory { try container.encode(advisory, forKey: .advisory) }
         if let process { try container.encode(process, forKey: .process) }
+        if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, data, advisory, process }
+    private enum CodingKeys: String, CodingKey { case ok, data, advisory, process, stats }
 }
 
 private struct ErrorEnvelope: Encodable {

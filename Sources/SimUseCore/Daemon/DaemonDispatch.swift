@@ -175,7 +175,9 @@ public enum DaemonDispatch {
 
         let advisory = processAdvisory(for: executable)
         do {
-            let data = try await executable.executeAsDaemonResponse(id: request.id, processAdvisory: advisory)
+            let data = try await executable.executeAsDaemonResponse(
+                id: request.id, processAdvisory: advisory, stats: request.stats ? OperationStats() : nil
+            )
             return Outcome(responseData: data, shouldStopDaemon: false)
         } catch {
             let classifiedKind = DaemonErrorKind.classify(error)

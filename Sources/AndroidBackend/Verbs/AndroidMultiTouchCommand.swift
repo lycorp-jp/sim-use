@@ -160,11 +160,11 @@ public struct AndroidMultiTouchCommand: SimUseExecutableCommand {
             ),
         ]
         if let preDelay, preDelay > 0 {
-            Thread.sleep(forTimeInterval: preDelay)
+            HostWait.block(seconds: preDelay)
         }
         try client.gesture(strokes: strokes)
         if let postDelay, postDelay > 0 {
-            Thread.sleep(forTimeInterval: postDelay)
+            HostWait.block(seconds: postDelay)
         }
     }
 }

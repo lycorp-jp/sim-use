@@ -176,7 +176,7 @@ struct MultiTouch: SimUseExecutableCommand {
         // The caller's last read, before anything is sent.
         let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
         if let preDelay, preDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(preDelay))
         }
         try AndroidMultiTouchCommand.performMultiTouch(
             udid: device.resolved,
@@ -189,7 +189,7 @@ struct MultiTouch: SimUseExecutableCommand {
             postDelay: nil
         )
         if let postDelay, postDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(postDelay))
         }
         var result = ExecutionResult()
         result.settle = await watch?.observe()

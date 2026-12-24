@@ -125,7 +125,7 @@ struct Swipe: SimUseExecutableCommand {
         let coords = try coordinates.resolve()
         let durationMs = max(1, Int((duration ?? 0.3) * 1000))
         if let preDelay, preDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(preDelay))
         }
         try AndroidSwipeCommand.performSwipe(
             udid: device.resolved,
@@ -136,7 +136,7 @@ struct Swipe: SimUseExecutableCommand {
             durationMs: durationMs
         )
         if let postDelay, postDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(postDelay))
         }
         var execution = ExecutionResult(coordinates: coords)
         execution.settle = await watch?.observe()

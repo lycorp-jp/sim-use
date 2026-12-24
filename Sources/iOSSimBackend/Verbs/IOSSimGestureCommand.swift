@@ -192,11 +192,11 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
             let event = try multiTouchEvent(calibration: calibration, logger: logger)
             let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
             if let preDelay, preDelay > 0 {
-                try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
+                try await HostWait.pause(for: .seconds(preDelay))
             }
             try await HIDInteractor.performHIDEvent(event, in: session, logger: logger)
             if let postDelay, postDelay > 0 {
-                try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
+                try await HostWait.pause(for: .seconds(postDelay))
             }
             logger.info().log("Gesture completed successfully")
             var result = ExecutionResult(commandAdvisory: calibration?.advisory)

@@ -221,7 +221,7 @@ struct Tap: SimUseExecutableCommand {
             identifier = targeting.elementID
         }
         if let preDelay = timing.preDelay, preDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(preDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(preDelay))
         }
         let result = try await IOSDeviceCommand.Tap.performTap(
             udid: device.resolved,
@@ -231,7 +231,7 @@ struct Tap: SimUseExecutableCommand {
             elementType: targeting.elementType
         )
         if let postDelay = timing.postDelay, postDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(postDelay * 1_000_000_000))
+            try await HostWait.pause(for: .seconds(postDelay))
         }
         return ExecutionResult(
             action: result.action,

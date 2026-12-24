@@ -135,7 +135,7 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
         timeout: TimeInterval = focusWaitTimeout,
         pollInterval: TimeInterval = 0.2,
         uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-        sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        sleep: (TimeInterval) -> Void = { HostWait.blockingPoll(seconds: $0) },
         _ attempt: () throws -> Void
     ) throws {
         let deadline = uptime() + timeout
