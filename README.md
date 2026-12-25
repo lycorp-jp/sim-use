@@ -324,8 +324,8 @@ When several lists compete, a target that is already visible is found without
 `--in`, in any of them. With one list, only that list is searched.
 
 On an iOS Simulator page that is 600 points wide or more, such as on an iPad or
-an open iPhone Duo, `scroll` looks for panes side by side. When only one has a
-list, a grid or a stack of buttons, it scrolls that one. When more than one can
+an open iPhone Duo, `scroll up` and `scroll down` look for panes side by side.
+When only one has a list, a grid or a stack of buttons, it scrolls that one. When more than one can
 scroll, it sends nothing, and the error has a ready `--in` for each:
 
 ```

@@ -105,7 +105,7 @@ struct ScrollColumn {
     /// only lists with one cell in a row, and its numbers must not change.
     private static func grids(of entries: [Outline.Entry]) -> [CGRect] {
         groups(of: entries.filter { $0.frame.width >= 60 && $0.frame.height >= 30 }) {
-            $0.role == $1.role && isNear($0.frame.width, $1.frame.width) && isNear($0.frame.height, $1.frame.height)
+            $0.role == $1.role && $0.aliases.list?.scope == $1.aliases.list?.scope && isNear($0.frame.width, $1.frame.width) && isNear($0.frame.height, $1.frame.height)
         }.flatMap(splitAtWideGap).compactMap { cells in
             let rows = groups(of: cells) { isNear($0.frame.y, $1.frame.y) }.filter { row in
                 groups(of: row) { isNear($0.frame.x, $1.frame.x) }.count >= 2

@@ -79,8 +79,8 @@ private final class WideFixture {
         (0..<12).map { entry("\(name) \($0)", "Button", x + $0 % 4 * 100, 150 + $0 / 4 * 100, 90, 90) }
     }
 
-    static func rows(_ name: String, x: Int, width: Int, count: Int = 5, list: Int? = nil) -> [Outline.Entry] {
-        (0..<count).map { entry("\(name) \($0)", "Button", x, 150 + $0 * 60, width, 50, list: list) }
+    static func rows(_ name: String, x: Int, y: Int = 150, width: Int, count: Int = 5, list: Int? = nil) -> [Outline.Entry] {
+        (0..<count).map { entry("\(name) \($0)", "Button", x, y + $0 * 60, width, 50, list: list) }
     }
 
     func run(_ arguments: [String]) async throws -> ScrollResult {
@@ -159,6 +159,39 @@ struct ScrollColumnTests {
             #expect(result.scrolls == 0)
             #expect(fixture.swipes.isEmpty)
         }
+    }
+
+    /// The pane is clear, but not which of its lists must move.
+    @Test func twoListsInTheOnlyPaneStayAnError() async throws {
+        let fixture = F()
+        let page = F.rows("Upper", x: 20, y: 90, width: 280, count: 4, list: 1) + F.rows("Lower", x: 20, y: 390, width: 280, count: 4, list: 2)
+            + [F.entry("Text", "StaticText", 570, 300, 180, 40)]
+        fixture.pages = [page, page + [F.entry("Goal", "Button", 20, 330, 280, 40)]]
+        let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(["down", "--until", "Goal"]) }
+        #expect(error?.errorDescription == "scroll_region: Cannot choose a safe scroll area.")
+        #expect(fixture.swipes.isEmpty)
+
+        let result = try await fixture.run(["down", "--until", "Goal", "--in", "20,90,280,290"])
+        #expect(result.scrolls == 1)
+        #expect(fixture.swipes == [CGPoint(x: 160, y: 235 + 290 * 0.25)])
+    }
+
+    @Test func twoListsOfOneWidthAreTwoPanes() async throws {
+        let fixture = F()
+        fixture.pages = [F.rows("Left", x: 20, width: 280, list: 1) + F.rows("Right", x: 560, width: 280, list: 2)]
+        let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(["down"]) }
+        #expect(error?.hint == #"Choose one part: --in 20,0,280,669 (with "Left 0") or --in 560,0,280,669 (with "Right 0")."#)
+        #expect(fixture.swipes.isEmpty)
+    }
+
+    /// As on a page without panes, one clear list is the only place to search.
+    @Test func aTargetBesideTheOnlyListDoesNotCount() async throws {
+        let fixture = F()
+        let page = F.rows("Row", x: 20, width: 280, list: 1) + [F.entry("Goal", "StaticText", 570, 300, 180, 40)]
+        fixture.pages = [page, page + [F.entry("Goal", "Button", 20, 330, 280, 40)]]
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 1)
+        #expect(fixture.swipes.map(\.x) == [160])
     }
 
     /// The cells of both panes also have one size.

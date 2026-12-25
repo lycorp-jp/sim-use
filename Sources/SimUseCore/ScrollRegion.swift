@@ -77,8 +77,9 @@ package struct ScrollRegion {
                 let repeating = columns.filter(\.repeats)
                 if repeating.count > 1 { throw Self.sideBySide(repeating) }
                 if columns.count > 1, let column = repeating.first {
-                    // One list in one column is already the best area.
-                    if let area = try? resolve(in: outline, requested: nil), area != front, column.area.intersects(area) { return (area, false) }
+                    // One list in the column is already the best area. More than one is unclear.
+                    let area = try resolve(in: outline, requested: nil)
+                    if area != front { return (area, false) }
                     // A few buttons can be a fixed menu. Then a full pane beside them is the one that scrolls.
                     let possible = columns.filter { $0.repeats || $0.count > 3 }
                     if possible.count > 1 { throw Self.sideBySide(possible) }

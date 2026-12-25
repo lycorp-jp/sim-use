@@ -26,17 +26,21 @@ bounds of the one list that the outline found, or the whole screen:
 [ScrollColumns](../../../Sources/SimUseCore/ScrollColumns.swift) puts the
 elements that overlap horizontally into one column. Elements above or below all
 the repeating content do not count, because a tab bar or a title can span both
-panes. A column repeats when it has
-a list, a grid (cells of one size, two or more in two or more rows) or a stack
-of three or more controls of one width.
+panes. A column repeats when it has a list, a grid (cells of one size, two or
+more in two or more rows) or a stack of three or more controls of one width.
 
 | Columns | Result |
 | --- | --- |
 | One, or none that repeats | As before |
-| Side by side, one repeats | Swipe that column. If the outline found one list there, use its bounds, as before |
+| Side by side, one repeats, without a list | Swipe that column |
+| Side by side, one repeats, with one list | Swipe and search only that list, as before |
+| Side by side, one repeats, with more than one list | `scroll_region` error, as before: the pane is clear, but not the list |
 | Side by side, two or more repeat | `scroll_region` error with an `--in` for each, no swipe |
 
-- A target that is already visible, in any pane, is returned with zero scrolls.
+- When a column without a list is chosen, or when the area is an error, a target
+  that is already visible in any pane is returned with zero scrolls. With one
+  list, a target outside it does not count, as in
+  [034/002](../034-scroll-until/002-visible-target.md).
 - The column is chosen on the first screen and kept. A later screen can show too
   few rows to find it again.
 - A column narrower than 120 points that does not repeat is a part of the rows
@@ -44,7 +48,7 @@ of three or more controls of one width.
 - A stack of buttons can be a fixed menu. When a pane beside it has more than
   three elements, the pane is one of the choices in the error.
 - Two panes can have cells of one size. A grid ends where the space is much wider
-  than between its other cells.
+  than between its other cells, and at the cells of another list.
 - Side bars and the suggestions of the keyboard are not columns.
 - `scroll left` and `scroll right` work as before.
 
@@ -59,6 +63,9 @@ All iPhones in portrait are narrower. Android reports its scroll containers. The
   did not name, and an open detail can react to them.
 - When one pane has a list and the other has only text, the list is still
   chosen, as before. Use `--in` for the text.
+- Two panes that each have only one column of buttons, of one size and at the
+  same heights, look like a grid with two columns. When the outline finds no
+  lists in them, the old area is used. Use `--in`.
 
 ## Verification
 
