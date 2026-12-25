@@ -59,7 +59,10 @@ let fbLinkerFlags: [String] = [
     "CoreSimulator", "AccessibilityPlatformTranslation",
 ].flatMap {
     ["-Xlinker", "-weak_library", "-Xlinker", "\(privateHeadersDir)/\($0)/\($0).tbd"]
-}
+} + [
+    // The stub of idb does not list the classes that TranslatorClient uses.
+    "-Xlinker", "-weak_library", "-Xlinker", "\(Context.packageDirectory)/LinkerStubs/AccessibilityPlatformTranslation.tbd",
+]
 
 #if os(Linux)
 // Linux builds the Android half only. The Android backend drives the

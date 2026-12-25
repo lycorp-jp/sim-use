@@ -265,19 +265,52 @@
     "platform": "ios",
     "screen": "baseline-web",
     "web": "icons.html",
-    "known": {
-      "icon-1-1-20": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"}
-    }
+    "known": {}
   },
   {
     "id": "ios-safari-icons",
     "platform": "ios",
     "screen": "safari",
     "web": "icons.html",
+    "known": {}
+  },
+  {
+    "id": "ios-web-view-long",
+    "platform": "ios",
+    "screen": "baseline-web",
+    "web": "long.html",
+    "known": {}
+  },
+  {
+    "id": "ios-safari-long",
+    "platform": "ios",
+    "screen": "safari",
+    "web": "long.html",
+    "known": {}
+  },
+  {
+    "id": "ios-web-view-banner",
+    "platform": "ios",
+    "screen": "baseline-web",
+    "web": "banner.html",
     "known": {
-      "icon-1-1-20": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"},
-      "icon-3-0-28": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"},
-      "icon-3-1-8": {"problems": ["missing"], "why": "limit: the search stops in a cell when its point returns an element that is already known"}
+      "link-4": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"},
+      "link-5": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"},
+      "link-6": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"},
+      "link-7": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"}
+    }
+  },
+  {
+    "id": "ios-safari-banner",
+    "platform": "ios",
+    "screen": "safari",
+    "web": "banner.html",
+    "known": {
+      "link-4": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"},
+      "link-5": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"},
+      "link-6": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"},
+      "link-7": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"},
+      "link-8": {"problems": ["unwanted"], "why": "limit: the hit-test of WebKit answers with a link under an empty part of a banner"}
     }
   }
 ]
