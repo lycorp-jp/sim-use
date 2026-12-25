@@ -12,8 +12,9 @@ public struct AccessibilityPoller {
     /// Roots plus the orientation calibration of the fetch that produced
     /// them, so HID consumers can transform the resolved UI-space center
     /// into the framebuffer space taps are dispatched in (issue #34).
+    /// `leftOut` are the elements that a tap cannot reach (`FetchResult.leftOut`).
     public typealias CalibratedRootsProvider = @MainActor (_ forceRefresh: Bool) async throws
-        -> (roots: [AccessibilityElement], calibration: OrientationCalibration?)
+        -> (roots: [AccessibilityElement], calibration: OrientationCalibration?, leftOut: [AccessibilityElement])
 
     /// A resolved element target together with the calibration to apply
     /// before handing the point to HID. `calibration` is nil when the
@@ -68,7 +69,7 @@ public struct AccessibilityPoller {
         logger: SimUseLogger
     ) async throws -> AccessibilityTargetResolver.ResolvedTarget {
         let adapted: CalibratedRootsProvider? = rootsProvider.map { provider in
-            { force in (roots: try await provider(force), calibration: nil) }
+            { force in (roots: try await provider(force), calibration: nil, leftOut: []) }
         }
         return try await resolveWithPollingHIDTarget(
             query: query,
@@ -100,23 +101,31 @@ public struct AccessibilityPoller {
             try await AccessibilityFetcher.fetchAccessibilityElementsWithCalibration(for: simulatorUDID, logger: logger, deepRead: deepRead)
         }
 
-        let (roots, calibration) = try await fetchRoots(false)
+        func resolve(forceRefresh: Bool) async throws -> ResolvedHIDTarget {
+            let (roots, calibration, leftOut) = try await fetchRoots(forceRefresh)
+            func target(in roots: [AccessibilityElement]) throws -> AccessibilityTargetResolver.ResolvedTarget {
+                try AccessibilityTargetResolver.resolveTarget(roots: roots, query: query, elementType: elementType, frameFilter: frameFilter, touch: touch)
+            }
+            do {
+                return ResolvedHIDTarget(target: try target(in: roots), calibration: calibration)
+            } catch ElementResolutionError.notFound(let kind, let value, _, _, _) where !leftOut.isEmpty && (try? target(in: leftOut)) != nil {
+                throw ElementResolutionError.outOfReach(kind: kind, value: value)
+            }
+        }
+
         do {
-            let target = try AccessibilityTargetResolver.resolveTarget(roots: roots, query: query, elementType: elementType, frameFilter: frameFilter, touch: touch)
-            return ResolvedHIDTarget(target: target, calibration: calibration)
+            return try await resolve(forceRefresh: false)
         } catch let error as ElementResolutionError where error.isRetryableDuringWait && waitTimeout > 0 {
             let clock = ContinuousClock()
             let deadline = clock.now + .seconds(waitTimeout)
 
             var lastError = error
             while clock.now < deadline {
-                logger.info().log("Element not resolved (\(lastError.isNotFound ? "not found" : "ambiguous")), retrying in \(pollInterval)s…")
+                logger.info().log("Element not resolved (\(lastError.waitReason)), retrying in \(pollInterval)s…")
                 try await HostWait.poll(for: .seconds(pollInterval))
 
-                let (freshRoots, freshCalibration) = try await fetchRoots(true)
                 do {
-                    let target = try AccessibilityTargetResolver.resolveTarget(roots: freshRoots, query: query, elementType: elementType, frameFilter: frameFilter, touch: touch)
-                    return ResolvedHIDTarget(target: target, calibration: freshCalibration)
+                    return try await resolve(forceRefresh: true)
                 } catch let retryError as ElementResolutionError where retryError.isRetryableDuringWait {
                     lastError = retryError
                     continue

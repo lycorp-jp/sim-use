@@ -38,6 +38,8 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
     /// match (not de-duplicated), the same shape the physical-device
     /// backend uses, so matches that share a label stay distinguishable.
     case multipleMatches(count: Int, kind: String, value: String, hasUniqueIDs: Bool, candidates: [String])
+    /// The read found the element, and also that a tap on it goes to something else.
+    case outOfReach(kind: String, value: String)
     case invalidFrame(reason: String)
     case invalidPattern(kind: String, pattern: String, reason: String)
 
@@ -72,6 +74,8 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
             return "Multiple (\(count)) accessibility elements matched \(kind) '\(value)'. None of the matches has an AXUniqueId. "
                 + "Run `sim-use ui --device <UDID>` to check the screen, then \(narrow). "
                 + "Use coordinates (tap -x/-y) only if you can verify the target's position."
+        case .outOfReach(let kind, let value):
+            return "The element for \(kind) '\(value)' is behind another control, or outside the visible part of its panel. A tap would go to something else."
         case .invalidFrame(let reason):
             return "\(reason) \(tip)"
         case .invalidPattern(let kind, let pattern, let reason):
@@ -79,9 +83,13 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
         }
     }
 
-    public var isNotFound: Bool {
-        if case .notFound = self { return true }
-        return false
+    /// Why a wait continues, for the log.
+    var waitReason: String {
+        switch self {
+        case .notFound: "not found"
+        case .outOfReach: "out of reach"
+        default: "ambiguous"
+        }
     }
 
     /// Whether a `--wait-timeout` poll loop should keep retrying after
@@ -91,10 +99,10 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
     /// screen transition overlaps old and new content — waiting lets the
     /// ambiguity clear. A stable ambiguity still surfaces as
     /// `multipleMatches` (with its disambiguation hint) once the wait
-    /// window expires.
+    /// window expires. An element that is `outOfReach` can come into view.
     public var isRetryableDuringWait: Bool {
         switch self {
-        case .notFound, .multipleMatches: return true
+        case .notFound, .multipleMatches, .outOfReach: return true
         case .invalidFrame, .invalidPattern: return false
         }
     }
@@ -111,6 +119,8 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
             return "\(base); \(suggestedAlternative)"
         case .multipleMatches(let count, let kind, let value, _, let candidates):
             return Self.formatHint(prefix: "pattern=\(kind) '\(value)'", label: "matches", entries: candidates, total: count)
+        case .outOfReach:
+            return "Scroll it into view, for example with `sim-use scroll down`, or close what is in front of it. Then run the command again."
         case .invalidFrame, .invalidPattern:
             return nil
         }

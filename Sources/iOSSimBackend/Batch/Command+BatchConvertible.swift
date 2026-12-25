@@ -88,7 +88,7 @@ extension IOSSimTapCommand: BatchConvertible {
                         // Batch-wide lazy calibration; its advisory is
                         // recorded once inside the context.
                         let calibration = await context.orientationCalibration(roots: roots, logger: logger)
-                        return (roots, calibration)
+                        return (roots, calibration, [])
                     },
                     touch: .activation,
                     logger: logger
