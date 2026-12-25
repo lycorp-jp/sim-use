@@ -235,6 +235,149 @@ struct ReleaseScriptTests {
         #expect(try String(contentsOf: root.appendingPathComponent(sentinel), encoding: .utf8) == "existing work")
     }
 
+    private let coreFramework = "XCFrameworks/FBControlCore.xcframework/macos-arm64_x86_64/FBControlCore.framework/Versions/A"
+
+    @Test("a path cannot supply a missing slice in the release executable")
+    func missingExecutableSlice() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stage = root.appendingPathComponent("arm64 x86_64")
+        try write("viewer", to: "SimUse_SimUse.bundle/viewer/index.html", in: stage)
+        try write("asset", to: "SimUse_SimUse.bundle/viewer/assets/main.js", in: stage)
+        try write("PK" + String(repeating: "0", count: 100_000),
+                  to: "SimUse_AndroidBackend.bundle/Resources/sim-use-device-bridge.apk", in: stage)
+        let binary = quote(stage.appendingPathComponent("sim-use").path)
+        _ = try await CommandRunner.run(
+            "lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(binary) && chmod +x \(binary)"
+        )
+        let result = try await CommandRunner.run(
+            "scripts/release-artifacts.sh verify-stage --stage-dir \(quote(stage.path))", allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("Missing architecture 'x86_64'"), "\(result.output)")
+    }
+
+    // Mirror idb_build_identity with a fixture revision. A cache from before
+    // build stamps were introduced is still a valid source of test binaries.
+    private func fixtureStamp() async throws -> String {
+        try await CommandRunner.run("""
+        set -eo pipefail
+        shopt -s nullglob
+        xcodebuild -version
+        echo fixture
+        cat patches/idb/inputs.txt patches/idb/*.patch | shasum -a 256
+        """).output
+    }
+
+    private func copyIDBInputs(to root: URL) async throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        for name in ["XCFrameworks", "PrivateHeaders"] {
+            // copyItem copies a symlink as a symlink. Never corrupt a shared cache.
+            let source = URL(fileURLWithPath: "build_products/\(name)").resolvingSymlinksInPath()
+            try fm.copyItem(at: source, to: root.appendingPathComponent(name))
+        }
+        let stamp = try await fixtureStamp()
+        try write(stamp, to: "XCFrameworks/idb-build.txt", in: root)
+    }
+
+    @Test("verify the inputs SwiftPM consumes, including both module slices", arguments: [
+        "archive", "x86_64-apple-macos.swiftmodule", "module.modulemap", "CoreSimulator.tbd", "stamp"
+    ])
+    func incompleteInputs(_ missing: String) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        try await copyIDBInputs(to: root)
+        let framework = root.appendingPathComponent(coreFramework)
+        let target: URL
+        var expected = missing
+        switch missing {
+        case "stamp":
+            target = root.appendingPathComponent("XCFrameworks/idb-build.txt")
+            expected = "do not match"
+        case "archive":
+            target = framework.appendingPathComponent("FBControlCore")
+            expected = "Missing architecture 'x86_64'"
+        case "module.modulemap":
+            target = framework.appendingPathComponent("Modules/\(missing)")
+        case "CoreSimulator.tbd":
+            target = root.appendingPathComponent("PrivateHeaders/CoreSimulator/\(missing)")
+        default:
+            target = framework.appendingPathComponent("Modules/FBControlCore.swiftmodule/\(missing)")
+        }
+        let parent = target.deletingLastPathComponent().resolvingSymlinksInPath().path
+        try #require(parent.hasPrefix(root.resolvingSymlinksInPath().path + "/"))
+        try fm.removeItem(at: target)
+        if missing == "stamp" {
+            try "Xcode 0.0".write(to: target, atomically: true, encoding: .utf8)
+        } else if missing == "archive" {
+            _ = try await CommandRunner.run("lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(quote(target.path))")
+        }
+        let result = try await CommandRunner.run(
+            "scripts/build.sh verify-xcframeworks", environment: ["BUILD_OUTPUT_DIR": root.path], allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains(expected), "\(result.output)")
+    }
+
+    @Test("install checks both sources and invalidates the previous XCFramework cache", arguments: [true, false])
+    func splitInstall(staleProject: Bool) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stamp = try await fixtureStamp()
+        try write(stamp, to: "derived/idb-build.txt", in: root)
+        try write(staleProject ? "other checkout" : stamp,
+                  to: "checkout/FBSimulatorControl.xcodeproj/idb-build.txt", in: root)
+        let oldStamp = "out/XCFrameworks/idb-build.txt"
+        try write("previous build", to: oldStamp, in: root)
+        let header = "PrivateHeaders/CoreSimulator/module.modulemap"
+        try write("previous header", to: "out/\(header)", in: root)
+        for line in try String(contentsOfFile: "patches/idb/inputs.txt", encoding: .utf8).split(separator: "\n") {
+            let fields = line.split(separator: " ")
+            if fields[0] == "framework" || fields[0] == "force-load" {
+                try write("archive", to: "derived/Build/Products/Release/\(fields[1]).framework/\(fields[1])", in: root)
+            } else {
+                try write("new header", to: "checkout/PrivateHeaders/\(fields[1])/module.modulemap", in: root)
+            }
+        }
+        let result = try await CommandRunner.run("scripts/build.sh install", environment: [
+            "IDB_GIT_REF": "fixture",
+            "IDB_CHECKOUT_DIR": root.appendingPathComponent("checkout").path,
+            "DERIVED_DATA_PATH": root.appendingPathComponent("derived").path,
+            "BUILD_OUTPUT_DIR": root.appendingPathComponent("out").path,
+        ], allowFailure: true)
+        #expect(result.exitCode == (staleProject ? 1 : 0), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(oldStamp).path) == staleProject)
+        let content = try String(contentsOf: root.appendingPathComponent("out/\(header)"), encoding: .utf8)
+        #expect(content == (staleProject ? "previous header" : "new header"))
+    }
+
+    @Test("executable verifies the package inputs, not the output directory", arguments: [true, false])
+    func executableInputs(validPackage: Bool) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try copyScript("build.sh", to: root)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("patches"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "patches/idb"), to: root.appendingPathComponent("patches/idb"))
+        try write("#!/bin/bash\nexit 97\n", to: "bin/swift", in: root, executable: true)
+        var environment = fixtureEnvironment(root)
+        try write("fixture", to: "Package.swift", in: root)
+        let cache = root.appendingPathComponent("cache")
+        try await copyIDBInputs(to: cache)
+        environment["IDB_GIT_REF"] = "fixture"
+        if validPackage {
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("build_products"), withDestinationURL: cache)
+        }
+        environment["BUILD_OUTPUT_DIR"] = validPackage ? root.path : cache.path
+        let result = try await CommandRunner.run(
+            "cd \(quote(root.path)) && scripts/build.sh executable", environment: environment, allowFailure: true
+        )
+        // Only a valid package should reach the Swift stub.
+        #expect(result.exitCode == (validPackage ? 97 : 1), "\(result.output)")
+        if !validPackage { #expect(result.output.contains("Missing idb input:"), "\(result.output)") }
+    }
+
     private func generateFormula(notarized: Bool) async throws -> (output: String, exitCode: Int32) {
         let mode = notarized ? " --notarized" : ""
         return try await CommandRunner.run(

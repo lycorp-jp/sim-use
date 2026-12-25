@@ -173,7 +173,7 @@ public struct IOSDeviceCommand: AsyncParsableCommand {
         /// so consumers parse one shape regardless of which listing they
         /// called.
         struct ExecutionResult: Codable {
-            let devices: [Device]
+            let devices: [SimUseCore.Device]
         }
 
         func execute() async throws -> ExecutionResult {

@@ -2,7 +2,7 @@
 import Foundation
 @preconcurrency import FBControlCore
 
-extension FBVideoStreamConfiguration {
+extension VideoStreamConfiguration {
     /// The H.264 encoder settings shared by `record-video` and
     /// `stream-video`, so the two verbs cannot drift apart on how the picture
     /// is encoded.
@@ -15,9 +15,9 @@ extension FBVideoStreamConfiguration {
         fps: Int,
         quality: Int,
         scale: Double,
-        transport: FBVideoStreamTransport
-    ) -> FBVideoStreamConfiguration {
-        FBVideoStreamConfiguration(
+        transport: VideoStreamTransport
+    ) -> VideoStreamConfiguration {
+        VideoStreamConfiguration(
             format: .compressedVideo(withCodec: .h264, transport: transport),
             // Must be non-nil. With no frame rate idb selects a lazy cadence
             // that pushes a frame only when the framebuffer reports damage,

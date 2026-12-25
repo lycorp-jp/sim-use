@@ -74,6 +74,12 @@ the new outline. Do not retry at the old coordinates. Indistinguishable
 controls that trade places without changing the accessibility tree can
 still be mistaken for one another.
 
+On Android, if `ui` shows only a WebView with no children, it reads again
+at 200 ms intervals, up to three more times. A blank page can still return
+only the WebView. An unnamed web text field can show `hint="Search"`.
+Use the field's number or coordinates to tap it. The hint can be a
+placeholder, so `--label` does not match it.
+
 A successful full `ui --json` cache write supplies `data.snapshotId`.
 Each read gets a new ID. Numbers always use the latest full read on that
 device, even if another client made it. Internal checks leave it intact.
@@ -311,7 +317,9 @@ The key presses are those of a hardware keyboard. If the simulator shows its sof
 
 `type` sends one key press per character through whatever keyboard the simulator has active. With an input method that composes text (pinyin, kana), the keys go into the composition and the result is not the text you passed; use `paste` there.
 
-On Android, `sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
+On Android, if `type` reports `No text field has input focus`, find the field's number with `sim-use ui --device "$UDID"`. Run `sim-use tap @N --device "$UDID"` with that number. Confirm that the intended field has focus before repeating the original `type` command with the same input and options.
+
+`sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
 
 ### Paste (IME-safe Unicode)
 
@@ -332,7 +340,7 @@ sim-use paste 'ABC 日本語' --via-menu --target-id chatTextField --device $UDI
 sim-use paste 'at xy' --replace --via-menu --target-x 171 --target-y 513 --device $UDID
 ```
 
-The control must support the native edit menu. `--replace` requires Select All unless the focused control exposes an explicitly empty accessibility value; otherwise it fails before Paste instead of appending. Existing menus require native-menu provenance to distinguish them from app controls. Anonymous modal menus need a verified native dismissal control in the same container; ambiguous or unsupported structures are refused instead of tapping app buttons. Native smart-paste formatting, single-line normalization and paste permission prompts still apply; sim-use does not approve prompts automatically. Verify the resulting field with `sim-use ui`. If completion cannot be confirmed after sending Paste, the command reports an ambiguous result without retrying. Check the field before you retry.
+The control must support the native edit menu. `--replace` requires Select All unless the focused control exposes an explicitly empty accessibility value; otherwise it fails before Paste instead of appending. Existing menus require native-menu provenance to distinguish them from app controls. Anonymous modal menus need a verified native dismissal control in the same container; ambiguous or unsupported structures are refused instead of tapping app buttons. Native smart-paste formatting, single-line normalization and paste permission prompts still apply; sim-use does not approve prompts automatically. Verify the resulting field with `sim-use ui`. If completion cannot be confirmed after sending Paste, the command reports an ambiguous result without retrying. Do not paste again if the text is present or you cannot verify the result.
 
 Clipboard sharing can also change the Mac and other devices' clipboards. sim-use holds a host-wide lock for its own paste operations and verifies the clipboard again before Paste, but cannot lock out external apps. Do not run other clipboard writers during a paste. Clipboard mismatch errors never include unexpected contents.
 
@@ -395,7 +403,13 @@ sim-use wait --label "Done" --stable --device $UDID   # appears, then comes to r
 
 Selectors are `--id`, `--label`, `--label-contains`, `--label-regex` and `--value`, narrowed by `--element-type`; they match the names `ui` prints. `--timeout` defaults to 5 s. Stable is about the outline, not the pixels: two reads at least `--quiet` seconds apart (0.5 by default) list the same elements in the same places. An animation that changes no element does not delay it, a value that changes more slowly than `--quiet` does not prevent it, and it cannot know that a change is still to come, so after an action wait for its result first. On success `wait` prints what it found and how long it took; on a timeout it fails and says what the last read showed. It does not renumber the `@N` of your last `ui`; if the screen changed since then, read it again before you use them.
 
-When an action opens another page, wait for the old page to go away, not for the new one to appear: elements of the new page can be listed while the old page is still there.
+For a result on the same page, wait for the expected label and read the screen:
+
+```bash
+sim-use wait --label "Save" --device $UDID && sim-use ui --device $UDID
+```
+
+If the action opens another page, wait instead for the old page to go away, not for the new one to appear: elements of the new page can be listed while the old page is still there.
 
 ```bash
 sim-use wait --label "Only on the old page" --absent --device $UDID && sim-use ui --device $UDID
@@ -627,7 +641,7 @@ sim-use ui --deep-read on --device $UDID       # also the elements that apps giv
 
 The `--json` envelope carries the raw accessibility tree under `data.raw` by default; `--no-raw` drops it while keeping `outline` / `entries` / `lists` intact — prefer it in agent loops where the raw tree is only debugging ballast.
 
-**Deep read (iOS simulator).** An app gives a test client more elements than it gives other clients: places on a map, segments, links in a text, parts of a date picker. `ui` reads that deeper tree too when the screen shows a sign of such elements, adds those that a hit-test finds on the screen, and prints a line such as `Deep read: tab; 5 elements confirmed`. This takes some hundred milliseconds more. `--deep-read on` reads it on each screen, for when you can see a control that `ui` does not list; `--deep-read off` never reads it. `wait`, `tap` and `ios batch` have the same option and use the value of your last `ui` by default. With `--json` the details are in `data.deepRead`.
+**Deep read (iOS simulator).** An app gives a test client more elements than it gives other clients: places on a map, segments, links in a text, parts of a date picker. `ui` reads that deeper tree too when the screen shows a sign of such elements, adds those that a hit-test finds on the screen, and prints a line such as `Deep read: tab; 5 elements confirmed`. This takes some hundred milliseconds more. `--deep-read on` reads it on each screen, for when you can see a control that `ui` does not list; `--deep-read off` never reads it. `wait`, `tap` and `ios batch` have the same option and use the value of your last `ui` by default. With `--json` the details are in `data.deepRead`. If the screen changes during the read (`screen_changed`), no deep elements are added. Wait for the transition to finish and run `sim-use ui --device "$UDID"` before using a number.
 
 **Web pages (iOS simulator).** Another process owns the elements of a web page, so `ui` finds them with hit-tests, and then adds the small controls that these missed from a list that iOS keeps. A missed text can still be absent. `--max-probes 0` turns off both.
 

@@ -19,11 +19,11 @@ struct HIDTransportReselectionTests {
     }
 
     @Test("Indigo stays while dtuhidd is absent; DTUHID stays always", arguments: [
-        (FBSimulatorHIDTransportType.indigo, false),
+        (SimulatorHIDTransportType.indigo, false),
         (.dtuhid, true),
         (.dtuhid, false),
     ])
-    func kept(selected: FBSimulatorHIDTransportType, present: Bool) {
+    func kept(selected: SimulatorHIDTransportType, present: Bool) {
         #expect(!HIDInteractor.transportOutdated(selected: selected, forced: false, dtuhiddPresent: present))
     }
 
@@ -48,7 +48,7 @@ struct HIDTransportReselectionTests {
 
     @Test("short-lived input is refused when the connection or the touch target needs DTUHID")
     func shortLivedInput() {
-        let touch = FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1)
+        let touch = SimulatorHIDEvent.touch(direction: .down, x: 1, y: 1)
         #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRequiresDTUHID: false))
         #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .indigo, touchRequiresDTUHID: true))
         #expect(HIDInteractor.refusesShortLivedDTUHIDInput(touch, inDaemon: false, transport: .dtuhid, touchRequiresDTUHID: true))
@@ -61,7 +61,7 @@ struct HIDTransportReselectionTests {
     // HID transport. It sends orientation and lock as Purple events and
     // shake and the in-call status bar as Darwin notifications.
     @Test("only events that use the HID transport require a persistent HID connection", arguments: [
-        (FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1), true),
+        (SimulatorHIDEvent.touch(direction: .down, x: 1, y: 1), true),
         (.twoFingerTouch(direction: .down, finger1: .zero, finger2: CGPoint(x: 1, y: 1)), true),
         (.keyboard(direction: .down, keyCode: 4), true),
         (.button(direction: .down, button: .homeButton), true),
@@ -75,7 +75,7 @@ struct HIDTransportReselectionTests {
         (.composite([.deviceOrientation(.portrait), .delay(0.1), .shake]), false),
         (.composite([]), false),
     ])
-    func eventTransport(event: FBSimulatorHIDEvent, usesHIDTransport: Bool) {
+    func eventTransport(event: SimulatorHIDEvent, usesHIDTransport: Bool) {
         #expect(event.usesHIDTransport == usesHIDTransport)
         #expect(HIDInteractor.refusesShortLivedDTUHIDInput(event, inDaemon: false, transport: .dtuhid, touchRequiresDTUHID: false) == usesHIDTransport)
     }

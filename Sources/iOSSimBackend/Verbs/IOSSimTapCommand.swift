@@ -400,7 +400,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             // with a sleep between them can lose the first one when the
             // transport has to connect again, after a reboot for example.
             try await HIDInteractor.performHIDEvent(
-                FBSimulatorHIDEvent.tapAt(x: dispatchPoint.x, y: dispatchPoint.y, duration: hold),
+                SimulatorHIDEvent.tapAt(x: dispatchPoint.x, y: dispatchPoint.y, duration: hold),
                 for: device.resolved,
                 logger: logger
             )
@@ -411,20 +411,20 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             // simultaneously and is ignored by some recognisers.
             logger.info().log("Touch down (hold \(duration)s)")
             try await HIDInteractor.performHIDEvent(
-                FBSimulatorHIDEvent.touch(direction: .down, x: dispatchPoint.x, y: dispatchPoint.y),
+                SimulatorHIDEvent.touch(direction: .down, x: dispatchPoint.x, y: dispatchPoint.y),
                 for: device.resolved,
                 logger: logger
             )
             try await HostWait.pause(for: .seconds(duration))
             logger.info().log("Touch up")
             try await HIDInteractor.performHIDEvent(
-                FBSimulatorHIDEvent.touch(direction: .up, x: dispatchPoint.x, y: dispatchPoint.y),
+                SimulatorHIDEvent.touch(direction: .up, x: dispatchPoint.x, y: dispatchPoint.y),
                 for: device.resolved,
                 logger: logger
             )
         } else {
             try await HIDInteractor.performHIDEvent(
-                FBSimulatorHIDEvent.tapAt(x: dispatchPoint.x, y: dispatchPoint.y),
+                SimulatorHIDEvent.tapAt(x: dispatchPoint.x, y: dispatchPoint.y),
                 for: device.resolved,
                 logger: logger
             )

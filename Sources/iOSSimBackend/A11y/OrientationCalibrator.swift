@@ -815,7 +815,7 @@ public struct AXProbeSession {
         return (try await make(target: target, udid: udid, logger: logger, rootSize: rootSize), rootSize)
     }
 
-    private static func target(udid: String, logger: SimUseLogger) async throws -> FBSimulator {
+    private static func target(udid: String, logger: SimUseLogger) async throws -> Simulator {
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
             logger: logger,
@@ -827,7 +827,7 @@ public struct AXProbeSession {
         return target
     }
 
-    private static func make(target: FBSimulator, udid: String, logger: SimUseLogger, rootSize: CGSize?) async throws -> AXProbeSession {
+    private static func make(target: Simulator, udid: String, logger: SimUseLogger, rootSize: CGSize?) async throws -> AXProbeSession {
         let native = NativePortraitSize(screenInfo: target.screenInfo)
         var evidence: ResizableAppSessionMonitor.SceneEvidence?
         var deviceSizedRoot = false

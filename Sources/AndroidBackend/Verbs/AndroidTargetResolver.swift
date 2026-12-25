@@ -57,8 +57,8 @@ public enum AndroidTargetResolver {
                 let verification = AliasVerification(target: entry, cached: cached)
                 let live: OutlineCache.Payload
                 do {
-                    let (root, outline, _) = try controller.observe(serial: udid)
-                    live = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: root.package)
+                    let frame = try controller.observe(serial: udid)
+                    live = OutlineCache.makePayload(outline: frame.outline, udid: udid, appPackage: frame.root.package)
                 } catch {
                     throw AliasVerification.Failure("live read failed: \(error.localizedDescription)")
                 }

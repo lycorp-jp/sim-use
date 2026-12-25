@@ -182,7 +182,9 @@ struct HIDSendDeadlineTests {
         HID event delivery timed out after 30000 ms; the connection to \
         simulator 87FDA16F-2071-4646-AC69-F09063049E78 may be dead (rebooted \
         mid-command?). The cached connection is dropped and rebuilt on the \
-        next command.
+        next command. Some input may have reached the app. Check \
+        `sim-use ui --device 87FDA16F-2071-4646-AC69-F09063049E78` before sending \
+        more input. Do not repeat the action if the result is unclear.
         """
         #expect(HIDPerformRecovery.classify(message: message) == .invalidateOnly)
     }

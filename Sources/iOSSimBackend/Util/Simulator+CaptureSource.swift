@@ -3,13 +3,13 @@ import FBControlCore
 import FBSimulatorControl
 import Foundation
 
-extension FBSimulator {
+extension Simulator {
     /// A video stream of the main display, or of `source` — the display that
     /// hosts the app when it is not the main one (docs/ai/010-display-routing, S5).
     func createStream(
-        configuration: FBVideoStreamConfiguration,
+        configuration: VideoStreamConfiguration,
         source: CaptureSource?,
-        to consumer: any FBDataConsumer
+        to consumer: any DataConsumer
     ) async throws -> any FBVideoStream {
         guard let source else {
             return try await createStream(configuration: configuration, to: consumer)

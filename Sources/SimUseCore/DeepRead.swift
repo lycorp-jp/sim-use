@@ -54,7 +54,9 @@ public struct DeepReadReport: Codable, Equatable, Sendable {
         switch outcome {
         case .notRead: return nil
         case .read: return "Deep read: \(reason); \(confirmed) \(confirmed == 1 ? "element" : "elements") confirmed"
-        case .screenChanged: return "Deep read: \(reason); nothing added, the screen changed during the read"
+        case .screenChanged:
+            return "Deep read: \(reason); nothing added, the screen changed during the read. "
+                + "After the transition, run `sim-use ui --device <UDID>` and use the new numbers."
         case .failed: return "Deep read: \(reason); failed, this is the normal read"
         }
     }
