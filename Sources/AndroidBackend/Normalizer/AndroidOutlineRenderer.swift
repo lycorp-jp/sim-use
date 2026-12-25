@@ -269,7 +269,9 @@ public enum AndroidOutlineRenderer {
             indentDepths: indentDepths,
             inWebView: { deduped[indices[$0]].inWebView }
         )
-        let moreBelow = AndroidMoreBelow.hint(root: root, shown: topLevelNodes, screen: screen)
+        let moreBelow = AndroidMoreBelow.hint(
+            root: root, shown: root.className == multiWindowMarker ? topLevelNodes : [root], screen: screen
+        )
         var outline = Outline(
             text: text + (moreBelow.map { "\n\($0)\n" } ?? ""),
             entries: canonical, lists: summaries, screen: screen, appLabel: appLabel

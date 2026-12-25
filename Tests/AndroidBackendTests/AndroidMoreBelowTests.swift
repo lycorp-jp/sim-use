@@ -64,7 +64,7 @@ struct AndroidMoreBelowTests {
 
     @Test func aScrollViewRunsDown() {
         #expect(hint(node("android.widget.ScrollView", [0, 0, 1080, 2126], actions: ["forward"], children: [node(text: "Contacts")])) == Self.plain)
-        #expect(hint(node("android.widget.HorizontalScrollView", [0, 0, 1080, 200], actions: ["forward"], children: [node(text: "Tabs")])) == nil)
+        #expect(hint(node("android.widget.HorizontalScrollView", [0, 0, 1080, 900], actions: ["forward"], children: rows())) == nil)
     }
 
     /// The list on the Settings home page fills its parent and always says `backward`.
@@ -108,6 +108,23 @@ struct AndroidMoreBelowTests {
         #expect(hint(node("android.webkit.WebView", [0, 132, 1080, 2337], children: [page(seen)])) == nil)
         let inner = node("android.view.View", [21, 454, 1063, 900], actions: ["down", "forward"], children: [seen])
         #expect(hint(page(inner)) == nil)
+    }
+
+    /// The page or list can be the whole window, without a parent.
+    @Test func theRootOfTheWindowCounts() {
+        func last(_ root: ElementNode) -> Bool { AndroidOutlineRenderer.render(root: root).moreBelow }
+        let inner = node("android.view.View", [0, 0, 1080, 1000], actions: ["down", "forward"], children: rows())
+        let below = node("android.widget.TextView", [21, 2400, 168, 2400], text: "Row 60", visible: false)
+        #expect(!last(node("android.webkit.WebView", actions: ["down", "forward"], children: [inner])))
+        #expect(last(node("android.webkit.WebView", actions: ["down", "forward"], children: [inner, below])))
+        #expect(last(node("android.widget.ListView", actions: ["down", "forward"], children: rows())))
+    }
+
+    /// `scroll` refuses an area with a side of less than 24.
+    @Test func anAreaThatScrollRefusesGivesNoHint() {
+        func list(_ top: Int) -> ElementNode { node("android.widget.ListView", [0, top, 1080, 3088], actions: ["down"], children: rows()) }
+        #expect(hint(list(2388)) == nil)
+        #expect(hint(list(2376)) == Self.plain)
     }
 
     /// The bridge puts the windows of a popup beside the page behind it.

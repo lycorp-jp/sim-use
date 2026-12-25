@@ -27,7 +27,7 @@ enum AndroidMoreBelow {
         var best = CGRect.null, stack = shown
         while let node = stack.popLast() {
             let area = node.boundsInScreen.toFrame().scrollRect.intersection(display)
-            if node.visibleToUser, node.scrollable, !area.isEmpty, hasMoreBelow(node),
+            if node.visibleToUser, node.scrollable, ScrollRegion.canScroll(area), hasMoreBelow(node),
                best.isNull || area.width * area.height > best.width * best.height {
                 best = area
             }
@@ -74,7 +74,11 @@ enum AndroidMoreBelow {
 
     /// `forward` is also the next page of a pager, so the children must be in one column.
     private static func runsDown(_ node: ElementNode) -> Bool {
-        if ["android.widget.ScrollView", "android.widget.ListView"].contains(node.className) { return true }
+        switch node.className {
+        case "android.widget.ScrollView", "android.widget.ListView": return true
+        case "android.widget.HorizontalScrollView": return false
+        default: break
+        }
         let rows = node.children.map(\.boundsInScreen).filter { $0.width > 0 && $0.height > 0 }.sorted { $0.top < $1.top }
         return rows.count > 1 && zip(rows, rows.dropFirst()).allSatisfy { $0.bottom <= $1.top }
     }
