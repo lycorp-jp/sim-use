@@ -121,24 +121,53 @@ public enum AndroidProcessLister {
         return AppSnapshot(appsByPid: parse(psOutput: result.stdout, installedPackages: installedPackages))
     }
 
-    /// Per-serial cache of the third-party allowlist. The daemon serves a
-    /// single device one command at a time (`DaemonServer` FIFO chain), so
-    /// this unsynchronised access is genuinely single-threaded; the TTL
-    /// bounds staleness so a mid-session install is eventually picked up.
+    /// All processes, with those of the system, as
+    /// `[pid: process name]`.
+    static func allProcesses(serial: String, adb: Adb) throws -> [Int: String] {
+        parseAll(psOutput: try adb.shell(serial: serial, args: ["ps", "-A", "-o", "PID,NAME"]).stdout)
+    }
+
+    static func parseAll(psOutput: String) -> [Int: String] {
+        Dictionary(psOutput.split(whereSeparator: \.isNewline).compactMap { line in
+            let columns = line.split(separator: " ")
+            guard columns.count >= 2, let pid = Int(columns[0]) else { return nil }
+            return (pid, String(columns[1]))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    static func pids(named name: String, serial: String, adb: Adb) throws -> Set<Int> {
+        Set(try allProcesses(serial: serial, adb: adb).filter { $0.value == name }.keys)
+    }
+
+    /// The main process of the app, or another one, as `com.example.app:push`.
+    static func isProcess(_ name: String, of package: String) -> Bool {
+        name == package || name.hasPrefix(package + ":")
+    }
+
+    /// After an installation, the cached list does not have the new app.
+    static func forgetPackages(serial: String) {
+        packageCacheLock.withLock { packageCache[serial] = nil }
+    }
+
+    /// Per-serial cache of the third-party allowlist. The TTL bounds
+    /// staleness so a mid-session install is eventually picked up. The
+    /// daemon runs one command at a time, but tests run in parallel.
     nonisolated(unsafe) private static var packageCache: [String: (packages: Set<String>, at: Date)] = [:]
+    private static let packageCacheLock = NSLock()
     static let packageCacheTTL: TimeInterval = 60
 
     private static func cachedInstalledThirdPartyPackages(serial: String, adb: Adb) -> Set<String>? {
         let now = Date()
-        if let hit = packageCache[serial], now.timeIntervalSince(hit.at) < packageCacheTTL {
+        let hit = packageCacheLock.withLock { packageCache[serial] }
+        if let hit, now.timeIntervalSince(hit.at) < packageCacheTTL {
             return hit.packages
         }
         guard let fresh = installedThirdPartyPackages(serial: serial, adb: adb) else {
             // Transient pm failure: reuse the last good set rather than
             // dropping to the coarser prefix heuristic mid-session.
-            return packageCache[serial]?.packages
+            return hit?.packages
         }
-        packageCache[serial] = (packages: fresh, at: now)
+        packageCacheLock.withLock { packageCache[serial] = (packages: fresh, at: now) }
         return fresh
     }
 }

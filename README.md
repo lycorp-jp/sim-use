@@ -255,9 +255,9 @@ When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
-  * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, `scroll`.
+  * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
 
 Run `sim-use --help` or `sim-use <command> --help` for the full flag set.
@@ -290,14 +290,48 @@ sim-use touch -x 150 -y 250 --down --device $UDID             # then: touch ... 
 sim-use touch -x 150 -y 250 --down --up --delay 1.0 --device $UDID   # long press
 
 # Gesture presets
-sim-use gesture scroll-up --device $UDID
 sim-use gesture swipe-from-left-edge --device $UDID
-sim-use gesture scroll-down --pre-delay 0.5 --post-delay 1.0 --device $UDID
 ```
 
 `--pre-delay` / `--post-delay` / `--duration` work on `tap`, `swipe`, and `gesture` alike for coarse timing control.
 
-Single-finger presets (`scroll-*`, `swipe-from-*-edge`) name **visual** directions and are orientation-aware on iOS: their canvas size and rotation are auto-detected per command, so `scroll-up` scrolls the on-screen content up whether the device is portrait, landscape, or upside-down. Explicit `tap`/`swipe`/`touch`/`multi-touch` coordinates, `paste --via-menu --target-x/--target-y` and the pinch/rotate `--center-x/--center-y` are in the same visual space `ui` prints (orientation-calibrated per command; the split `touch --down` / `--up` form calibrates each half). `--coordinate-space native` gives them in the device's native portrait points, as before 0.16.0. Calibration reuses the last `ui` snapshot when it can, so it costs a few milliseconds; with no snapshot it reads the tree once. On Android the flag is accepted and ignored — display coordinates already rotate with the UI.
+Edge swipes use visual directions and follow the interface orientation. Explicit `tap`/`swipe`/`touch`/`multi-touch` coordinates, `paste --via-menu --target-x/--target-y` and the pinch/rotate `--center-x/--center-y` are in the same visual space `ui` prints (orientation-calibrated per command; the split `touch --down` / `--up` form calibrates each half). `--coordinate-space native` gives them in the device's native portrait points, as before 0.16.0. Calibration reuses the last `ui` snapshot when it can, so it costs a few milliseconds; with no snapshot it reads the tree once. On Android the flag is accepted and ignored — display coordinates already rotate with the UI.
+
+### Scroll to an element
+
+Use the direction you want to read. `down` shows content below the current view.
+Without a target, `scroll` sends one swipe. With a target it checks the first
+screen, then each settled screen, and stops as soon as it finds a match.
+
+```sh
+sim-use scroll down --device "$UDID"
+sim-use scroll down --until "Option 28" --device "$UDID" --json
+sim-use scroll up --until-id sheet-row-13 --max-scrolls 4 --device "$UDID"
+sim-use scroll right --until "Next" --in 20,180,350,160 --device "$UDID"
+```
+
+`--until` takes a literal label. Combine `--until-id`, `--until-label-contains`,
+`--until-label-regex`, `--until-value` and `--element-type` as in `wait`. All
+conditions apply to the same element. When several lists compete, give
+`--in x,y,width,height` in the visual coordinates of `ui` (iOS Simulator
+points or Android pixels). Both the swipe and the matched centres stay inside.
+
+The first line gives the matching `@N`. In JSON, read `data.scrolls` (zero
+if already visible) and `data.matches`. To tap a unique match, use its
+`aliases.at` number in a separate `sim-use tap @N`. A match means the outline
+shows the element. Another view can still block a tap. Verify the result.
+
+On iOS Simulator, an edge match beside a fixed control can trigger one
+shorter swipe to bring it into view. It counts against the limit. If the
+target still looks covered, the search fails without returning a number.
+Android relies on the foreground tree and the selected bounds. On either
+platform, use `--in` to exclude browser bars and fixed overlays, especially
+on long pages. Dismiss the keyboard if its bounds are unavailable.
+
+The search stops after six swipes or 15 seconds by default. Override these with
+`--max-scrolls` and `--timeout`. No movement, the apparent end of a list,
+a limit or an uncertain result all exit nonzero with a hint. If a swipe may
+have been sent, check `sim-use ui` before acting again.
 
 ### Text input
 
@@ -352,7 +386,7 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 
 ### What an action prints
 
-`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, iOS Simulator `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
+`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, iOS Simulator `paste`, `multi-touch`, `scroll` and `ios batch` wait after the action was sent until the screen stops changing and compare it with your last `ui`. The usual limit is 3 s. On slow screens, `scroll` can wait longer per swipe to allow two reads within its overall timeout. A small change is printed as the lines that differ:
 
 ```
 ✓ Tap at (319.0, 539.0) completed successfully
@@ -393,6 +427,37 @@ The first line names the outcome:
 The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
 
 A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. By default, the actions above wait for the screen to settle. If you use `--no-wait` to change pages, wait until an element that only the old page has goes away before you run `ui`. A screen that changes by itself, such as an automatic step to the next page, can give such a read too, and so can an action whose page animation is longer than about 1 s: `sent, changed … settled` can then show both pages. When a result mixes two pages, wait in the same way and read again.
+
+### Confirming the result of a tap
+
+Name the result, and `tap` confirms it in the same command:
+
+```bash
+sim-use tap @7 --expect "Order placed" --device $UDID              # this name must appear
+sim-use tap --label "Order 1024" --expect-gone "New order" --device $UDID   # this name must go away
+```
+
+```
+✓ Tap at (201.0, 700.0) completed successfully
+confirmed: StaticText "Order placed" appeared after 0.84s
+sent, changed: +2 -1 compared with your last read, settled after 1.35s
+…
+```
+
+`--expect-id` and `--expect-label-contains` are other forms of `--expect`. With `--expect` and `--expect-gone` together, both must hold. `--expect-timeout` defaults to 5 s.
+
+| Result | Exit code | Was the tap sent? |
+| --- | --- | --- |
+| Confirmed | 0 | Once |
+| The result did not come in time | 1 | Once. The output shows what changed instead. |
+| The screen could not be read after the tap | 1 | Once. Run `ui` before anything else. |
+| The screen already shows the result, or the element that must go away is not there | 1 | No, because such a result proves nothing. |
+
+The tap is never sent a second time. With `--json` the confirmed result is in `data.expect`; a failure has `sent`, and `settle` when the screen was watched after the tap.
+
+One read with the element is enough for `--expect`, so a short message counts. An element of `--expect-gone` must still be gone on the last read. For a page change use `--expect-gone` with a name that only the old page has: elements of the new page can be listed while the old page is still there. Do not use the title of the old page, because it often becomes the back button of the new one.
+
+The options are for `tap` on simulators and Android. They cannot be combined with `--no-wait` and are not available in `ios batch` steps or on physical iOS devices.
 
 ### Waiting
 
@@ -655,6 +720,20 @@ The outline uses region banding (`[Top]` / `[Content]` / `[Bottom]` / declared `
 
 A list cluster detector runs on every snapshot and attaches `#N` aliases to detected list cells — outline lines render as `@N #M` (dominant list) or `@N #M@S` (scope `S>1`). The `--json` envelope adds a `lists` array (one summary per cluster, ordered by detector score, dominant first) and per-cell membership under `entries[*].aliases.list`.
 
+### Apps: install, launch, terminate
+
+```bash
+sim-use install build/MyApp.app --device $UDID                 # .apk on Android
+sim-use launch com.example.app --device $UDID                  # comes to the front if it is running
+sim-use launch com.example.app --restart --device $UDID        # always a new process
+sim-use launch com.example.app --device $UDID -- -SkipOnboarding YES   # app arguments, iOS Simulator only
+sim-use terminate com.example.app --device $UDID
+```
+
+`launch` waits until the screen stops changing (up to 3 s) and prints it with `@N` numbers, so no `ui` is necessary before the first tap; `--no-wait` returns at once. It fails when the process exits during that time, and does not launch the app again. A running app cannot get new arguments, so `launch … -- <arguments>` then needs `--restart`.
+
+Unlike `simctl` and `adb`, these commands tell the crash detection which app they stopped, so the next command prints no `PROCESS DISAPPEARED` for it. Crashes of this app after the launch, and of other apps, are still reported. `install` keeps the data of an installed version. To remove an app or its data, use `simctl` or `adb`.
+
 ### App state & crash detection
 
 ```bash
@@ -663,7 +742,7 @@ sim-use app-state --bundle-id com.example.app --device $UDID  # running | not_ru
 sim-use app-state --reset --device $UDID                      # re-baseline crash detection
 ```
 
-While the daemon drives a device, it watches for the target process disappearing between commands and surfaces a banner on the next `ui` call. The signal is process liveness (not foreground identity), so backgrounding for a permission dialog or share sheet never false-fires. On Android, `ui` also detects the AOSP system crash dialog directly from the accessibility tree. Call `app-state --reset` after an intentional relaunch; `SIM_USE_NO_CRASH_DETECT=1` disables detection entirely.
+While the daemon drives a device, it watches for the target process disappearing between commands and surfaces a banner on the next `ui` call. The signal is process liveness (not foreground identity), so backgrounding for a permission dialog or share sheet never false-fires. On Android, `ui` also detects the AOSP system crash dialog directly from the accessibility tree. Call `app-state --reset` after you stopped or launched an app with another tool; `SIM_USE_NO_CRASH_DETECT=1` disables detection entirely.
 
 ### Daemon
 
@@ -751,6 +830,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 | `button`, `keyboard-state`, `wait` | ✅ | ✅ | ❌ |
 | `record-video`, `stream-video` | ✅ | ✅ | ❌ use `screenshot` |
 | `ios key` / `key-combo` / `key-sequence` / `batch` | ✅ | ❌ | ❌ |
+| `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ❌ use `xcrun devicectl device` |
 | `app-state` | ✅ | ✅ | ❌ |
 
 Pass a physical UDID to a `sim-use ios <verb>` (simulator-only by contract) and it fails fast with a pointer back to the routed verbs.

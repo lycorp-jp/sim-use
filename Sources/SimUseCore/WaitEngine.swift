@@ -120,14 +120,19 @@ public struct WaitSnapshot: Sendable {
     let comparesDeepElements: Bool
     /// A deep read of this screen can have more elements. The screen then does not count as stable yet.
     let isPartial: Bool
+    /// This read did not get the deeper tree, for any reason. The screen can
+    /// count as stable then, but nothing is known about the elements of that tree.
+    let missesDeepElements: Bool
 
     public init(
-        appLabel: String, entries: [Outline.Entry], comparesDeepElements: Bool = true, isPartial: Bool = false
+        appLabel: String, entries: [Outline.Entry], comparesDeepElements: Bool = true, isPartial: Bool = false,
+        missesDeepElements: Bool = false
     ) {
         self.appLabel = appLabel
         self.entries = entries
         self.comparesDeepElements = comparesDeepElements
         self.isPartial = isPartial
+        self.missesDeepElements = missesDeepElements || isPartial
     }
 
     /// What must be equal for two reads to show the same screen. The `@N`

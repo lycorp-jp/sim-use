@@ -42,7 +42,7 @@ Deaths observed after a long idle gap (default 120s, tunable with `SIM_USE_CRASH
 
 ## Resetting the baseline
 
-After intentionally relaunching the app or accepting a known crash:
+`sim-use launch`, `terminate` and `install` do this for their app. After you stopped or launched an app with another tool, or to accept a known crash:
 
 ```bash
 sim-use app-state --reset --device <UDID>

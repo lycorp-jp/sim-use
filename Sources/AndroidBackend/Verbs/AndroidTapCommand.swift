@@ -61,6 +61,8 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
 
     @OptionGroup public var settle: SettleOptions
 
+    @OptionGroup public var expect: ExpectOptions
+
     @Flag(name: .customLong("json"), help: "Emit the unified `{ok, data: {x, y}}` envelope used by the cross-platform `tap --json`.")
     public var jsonOutput: Bool = false
 
@@ -74,20 +76,28 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
     /// resolver path (e.g. `alias @4 → "Send"`) for the text-mode
     /// stderr diagnostic; `CodingKeys` excludes it from the JSON
     /// envelope so iOS / Android `--json` outputs stay byte-identical.
-    public struct ExecutionResult: Codable {
+    public struct ExecutionResult: Codable, ActionFailureProviding {
         public let x: Double
         public let y: Double
         public let description: String
         /// What the screen did after the tap was sent. Nil with `--no-wait`.
         public var settle: ActionObservation?
+        /// Whether the result that the caller named came. Nil when none
+        /// was named.
+        public var expect: ExpectationResult?
 
-        private enum CodingKeys: String, CodingKey { case x, y, settle }
+        public var actionFailure: ActionFailure? { ActionFailure(expect: expect, settle: settle) }
 
-        public init(x: Double, y: Double, description: String, settle: ActionObservation? = nil) {
+        private enum CodingKeys: String, CodingKey { case x, y, settle, expect }
+
+        public init(
+            x: Double, y: Double, description: String, settle: ActionObservation? = nil, expect: ExpectationResult? = nil
+        ) {
             self.x = x
             self.y = y
             self.description = description
             self.settle = settle
+            self.expect = expect
         }
 
         public init(from decoder: Decoder) throws {
@@ -95,6 +105,7 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
             self.x = try container.decode(Double.self, forKey: .x)
             self.y = try container.decode(Double.self, forKey: .y)
             self.settle = try container.decodeIfPresent(ActionObservation.self, forKey: .settle)
+            self.expect = try container.decodeIfPresent(ExpectationResult.self, forKey: .expect)
             self.description = ""
         }
     }
@@ -110,6 +121,7 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
                 throw ValidationError("--duration must be between 0 and 10 seconds.")
             }
         }
+        try expect.validate(settle: settle)
     }
 
     public mutating func resolveDeferredArguments() throws {
@@ -122,6 +134,7 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
         )
         // The caller's last read, before anything is sent.
         let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
+        let expecting = try watch?.expect(expect.expectation)
         let result = try Self.performTap(
             udid: device.resolved,
             alias: alias,
@@ -130,11 +143,13 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
             selector: selector(),
             duration: duration
         )
+        let observation = await watch?.observe(expecting: expecting)
         return ExecutionResult(
             x: Double(result.x),
             y: Double(result.y),
             description: result.description,
-            settle: await watch?.observe()
+            settle: observation,
+            expect: observation.flatMap { expecting?.result($0) }
         )
     }
 
@@ -147,7 +162,7 @@ public struct AndroidTapCommand: SimUseExecutableCommand {
         let xi = Int(result.x.rounded())
         let yi = Int(result.y.rounded())
         return CommandOutput(
-            stdout: "✓ Tap at (\(xi), \(yi)) completed successfully\n" + (result.settle.map { $0.text + "\n" } ?? ""),
+            stdout: "✓ Tap at (\(xi), \(yi)) completed successfully\n" + (ActionObservation.text(result.settle, expect: result.expect).map { $0 + "\n" } ?? ""),
             stderr: "tap at (\(xi), \(yi)) [\(result.description)]\n"
         )
     }
