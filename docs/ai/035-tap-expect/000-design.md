@@ -141,4 +141,9 @@ without the options does not change.
 
 ## Amendments
 
-None.
+- 2026-12-25: After a refusal, the client sent the request again to a new
+  daemon and left the old daemon behind. It took the refusal for a request that
+  did not reach the daemon. The refusal now goes to the caller as it is, and the
+  client sends a request again only when the connection or the write failed.
+  The tests now also compare the process ID of the daemon and the number of
+  requests that it received.
