@@ -315,12 +315,20 @@ fi
 # scripts/build.sh executable runs: swift package clean → swift build (arm64+x86_64)
 # → lipo → rpath hygiene (dedupe SwiftPM's duplicate entries, strip Xcode
 # rpaths) so Homebrew's relocate pass leaves the signature alone.
+skill_release=0
 if [[ "$SKIP_BUILD" == "true" ]]; then
   [[ -x "build_products/sim-use" ]] || fail "--skip-build set but build_products/sim-use missing"
   log "Skipping swift build, reusing build_products/sim-use"
 else
   log "Building sim-use universal executable..."
-  SIM_USE_VERSION="$VERSION" scripts/build.sh executable
+  make sync-skills
+  if [[ "$GH_RELEASE" == true && "$GH_RELEASE_PRERELEASE" == false &&
+        "$RELEASE_HOST/$RELEASE_OWNER/$RELEASE_REPO" == github.com/lycorp-jp/sim-use &&
+        "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    command -v python3 >/dev/null || fail "python3 is required to verify the bundled skill"
+    skill_release=1
+  fi
+  SIM_USE_SKILL_RELEASE="$skill_release" SIM_USE_VERSION="$VERSION" scripts/build.sh executable
 fi
 
 # Code-sign the binary when an identity is supplied. The FB* code is
@@ -340,6 +348,14 @@ scripts/release-artifacts.sh stage-build-output \
   --build-output-dir "$REPO_ROOT/build_products" \
   --stage-dir "$STAGE_DIR"
 scripts/release-artifacts.sh verify-stage --stage-dir "$STAGE_DIR"
+# A re-staged binary may already have the build flag. Only pair it with a
+# release stamp when this invocation also built the resources.
+resources="$STAGE_DIR/SimUse_SimUse.bundle"
+if [[ -d "$resources/Contents/Resources" ]]; then resources="$resources/Contents/Resources"; fi
+rm -f "$resources/skills/release.json"
+if [[ "$skill_release" == 1 ]]; then
+  python3 scripts/stamp-skill.py "$VERSION" skills/sim-use "$resources/skills"
+fi
 
 # 4b. Notarize (optional). Submit the staged payload to Apple notary,
 # wait for an Accepted ruling, abort otherwise. We zip the staged dir

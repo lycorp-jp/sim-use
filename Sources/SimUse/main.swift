@@ -70,6 +70,15 @@ enum EntryPoint {
                 """, to: .standardError)
             Darwin.exit(64) // EX_USAGE
         }
+        let arguments = CommandLine.arguments.dropFirst()
+        if SKILL_RELEASE, let verb = arguments.first, verb != "init", verb != "daemon",
+           !verb.hasPrefix("-"), verb != "help", !arguments.contains("--version"),
+           !arguments.contains("--help"), !arguments.contains("-h") {
+            let interactive = isatty(STDERR_FILENO) != 0 && isatty(STDOUT_FILENO) != 0 && !arguments.contains("--json")
+            Init.updater().check(interactive: interactive) { hint in
+                _ = fputs(hint, stderr)
+            }
+        }
         await SimUse.main()
     }
 
