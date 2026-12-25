@@ -211,6 +211,30 @@ struct RemoteFrameCorrectorTests {
         #expect(result.advisory == nil)
     }
 
+    @Test("A rounded sheet needs a clear middle to recover its actions", arguments: [false, true])
+    func roundedCorners(covered: Bool) async throws {
+        let screen = FakeScreen()
+        screen.addSheet(at: CGRect(x: 9, y: 426, width: 384, height: 364))
+        // At the query height each edge is inset by 3.5 points. The arrow
+        // search probes four points farther out, beyond even the full width.
+        for x in [0.0, 389.5] {
+            let corner = CGRect(x: x, y: 770, width: 12.5, height: 20)
+            screen.controls.append(.init(pid: FakeScreen.appPid, label: "corner", area: corner, frame: corner))
+        }
+        if covered {
+            let cover = CGRect(x: 195, y: 602, width: 12, height: 12)
+            screen.controls.append(.init(pid: FakeScreen.appPid, label: "cover", area: cover, frame: cover))
+        }
+        let result = try await query(screen)
+        if covered {
+            #expect(result.hit["frame"] == nil)
+            #expect(result.advisory?.kind == .remoteFramesUnknown)
+        } else {
+            #expect(CollapsedChildrenRecovery.rect(of: result.hit) == CGRect(x: 29, y: 656, width: 82, height: 134))
+            #expect(result.advisory == nil)
+        }
+    }
+
     @Test("A point query gives no frame when the place of the sheet is unknown")
     func pointQueryWithUnknownPlace() async throws {
         let screen = FakeScreen()
