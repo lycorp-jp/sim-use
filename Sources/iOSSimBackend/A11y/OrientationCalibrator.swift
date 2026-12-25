@@ -298,14 +298,14 @@ public enum OrientationCalibrator {
         }
 
         // Ambiguous. CoreDevice reports the display's rotation directly
-        // (`devicectl device info displays`, Xcode 26.6+); prefer it to a
-        // guess. Probes run first because they cost milliseconds and
+        // (`devicectl device info displays`, Xcode 26.6+), and simctl does
+        // when CoreDevice cannot; prefer them to a guess. Probes run first because they cost milliseconds and
         // settle the common cases; they cannot settle a scene that does
         // not fill the display — an iOS 27.0 SDK app on the iPhone Duo
         // cover keeps out of the status bar strip, so its 678x386 root
         // matches no device size (plan E29).
-        if let authoritative, let reported = await authoritative() {
-            logger.info().log("OrientationCalibrator: ambiguous after \(probesUsed) probe(s); CoreDevice reports \(reported.rawValue)")
+        if let authoritative, let reported = await authoritative(), priorOrder.contains(reported) {
+            logger.info().log("OrientationCalibrator: ambiguous after \(probesUsed) probe(s); the simulator reports \(reported.rawValue)")
             return await placed(OrientationCalibration(
                 orientation: reported,
                 native: native,
@@ -315,7 +315,7 @@ public enum OrientationCalibrator {
             ))
         }
 
-        // No CoreDevice answer. Guess the highest-prior surviving
+        // No answer that fits the screen size. Guess the highest-prior surviving
         // candidate rather than hard-coding portrait: when the AX dims are
         // swapped, portrait is certainly wrong while either landscape has
         // even odds.
@@ -765,20 +765,26 @@ public enum OrientationCalibrator {
     }
 }
 
-/// The interface orientation CoreDevice reports for the display that hosts
-/// the app, or nil when it cannot answer. The calibrator asks it only when
+/// The interface orientation that CoreDevice, or else simctl, reports for the
+/// display that hosts the app, or nil when neither can answer. The calibrator asks it only when
 /// its probes leave the orientation ambiguous.
 public typealias AuthoritativeOrientation = @Sendable () async -> DisplayOrientation?
 
 public enum CoreDeviceOrientation {
     /// Reads the active integrated display's rotation (the primary one on a
     /// runtime that marks no display active) with a fresh devicectl query.
-    public static func provider(udid: String, monitor: SimulatorDisplayTopologyMonitor = .shared) -> AuthoritativeOrientation {
+    /// Many simulators do not support that query; simctl answers for them.
+    public static func provider(
+        udid: String,
+        monitor: SimulatorDisplayTopologyMonitor = .shared,
+        simctl: AuthoritativeOrientation? = nil
+    ) -> AuthoritativeOrientation {
         {
-            guard let topology = await monitor.state(for: udid, fresh: true).topology,
-                  let display = topology.activeIntegrated ?? topology.primary
-            else { return nil }
-            return display.rotation.interfaceOrientation
+            let topology = await monitor.state(for: udid, fresh: true).topology
+            let display = topology?.activeIntegrated ?? topology?.primary
+            if let display, display.isRotationReported { return display.rotation.interfaceOrientation }
+            let reported = if let simctl { await simctl() } else { await SimctlOrientation.read(udid: udid) }
+            return reported ?? display?.rotation.interfaceOrientation
         }
     }
 }

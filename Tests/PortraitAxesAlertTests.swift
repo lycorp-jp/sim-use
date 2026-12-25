@@ -49,10 +49,15 @@ private func tree(_ elements: [Element], width: Double, height: Double) -> [[Str
     [["role": "AXApplication", "frame": ["x": 0.0, "y": 0.0, "width": width, "height": height], "children": elements.map(node)]]
 }
 
+private actor Counter {
+    private(set) var count = 0
+    func add() { count += 1 }
+}
+
 @MainActor
 private func find(
     _ elements: [Element], _ native: NativePortraitSize, portrait: Bool = false, screen: [Element]? = nil,
-    reported: DisplayOrientation? = nil
+    reported: DisplayOrientation? = nil, queries: Counter? = nil
 ) async -> (alert: PortraitAxesAlert?, probes: Int) {
     var probes = 0
     let alert = await PortraitAxesAlert.find(
@@ -62,13 +67,16 @@ private func find(
             probes += 1
             return (screen ?? elements).first { $0.frame.contains(point) }.map(node)
         },
-        authoritative: { reported }
+        authoritative: {
+            await queries?.add()
+            return reported
+        }
     )
     return (alert, probes)
 }
 
-private func frames(_ alert: PortraitAxesAlert, _ elements: [Element], _ native: NativePortraitSize) -> [String: CGRect] {
-    let placed = alert.placed(tree(elements, width: native.height, height: native.width))
+private func frames(_ alert: PortraitAxesAlert, _ elements: [Element], _ native: NativePortraitSize, portrait: Bool = false) -> [String: CGRect] {
+    let placed = alert.placed(tree(elements, width: portrait ? native.width : native.height, height: portrait ? native.height : native.width))
     var result: [String: CGRect] = [:]
     for child in placed[0]["children"] as? [[String: Any]] ?? [] {
         result[child["AXLabel"] as? String ?? ""] = OrientationCalibrator.frameRect(of: child)
@@ -128,6 +136,47 @@ struct PortraitAxesAlertTests {
         let portrait = await find(location, iPhone, portrait: true)
         #expect(portrait.alert == nil)
         #expect(portrait.probes == 0)
+    }
+
+    @Test("A root marked as portrait is turned when the simulator reports landscape", arguments: [false, true])
+    func portraitRoot(isTurned: Bool) async throws {
+        let elements = isTurned ? turned(location, iPhone) : location
+        let side: DisplayOrientation = isTurned ? .landscapeRight : .landscapeLeft
+        let (found, probes) = await find(elements, iPhone, portrait: true, reported: side)
+        let alert = try #require(found)
+        #expect(probes == 0)
+        #expect(alert.calibration.orientation == side)
+        #expect(alert.calibration.advisory == nil)
+        let places = frames(alert, elements, iPhone, portrait: true)
+        #expect(places["Don’t Allow"] == CGRect(x: 293, y: 310, width: 288, height: 48))
+        let root = alert.placed(tree(elements, width: 402, height: 874))[0]
+        #expect(OrientationCalibrator.frameRect(of: root) == CGRect(x: 0, y: 0, width: 874, height: 402))
+    }
+
+    @Test("Upright texts on a real portrait screen stay as they are", arguments: [DisplayOrientation.portrait, .portraitUpsideDown, nil])
+    func realPortrait(reported: DisplayOrientation?) async {
+        let (alert, probes) = await find(location, iPhone, portrait: true, reported: reported)
+        #expect(alert == nil)
+        #expect(probes == 0)
+    }
+
+    @Test("Ordinary pages do not ask for the orientation")
+    func orientationQueries() async {
+        let button: Element = ("AXButton", "Done", CGRect(x: 300, y: 200, width: 80, height: 44))
+        let pages: [[Element]] = [
+            [("AXStaticText", "Title", CGRect(x: 60, y: 20, width: 200, height: 30)), button],
+            [("AXStaticText", "0", CGRect(x: 350, y: 100, width: 12, height: 30)), button],
+            [button],
+        ]
+        let queries = Counter()
+        for page in pages {
+            for portrait in [true, false] {
+                _ = await find(page, iPhone, portrait: portrait, reported: .landscapeLeft, queries: queries)
+            }
+        }
+        #expect(await queries.count == 0)
+        _ = await find(location, iPhone, portrait: true, reported: .landscapeLeft, queries: queries)
+        #expect(await queries.count == 1)
     }
 
     @Test("Upright texts are not enough: the button must be at its raw frame")

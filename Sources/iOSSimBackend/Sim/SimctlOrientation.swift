@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import SimUseCore
+
+/// The interface orientation in `simctl io <udid> enumerate` (docs/ai/059).
+/// It takes about 0.15 s, so it is asked only when nothing else decides.
+enum SimctlOrientation {
+    static let timeout: TimeInterval = 2
+
+    /// Nil when simctl fails, is too slow, or does not name one orientation.
+    static func read(udid: String, executable: [String] = ["/usr/bin/xcrun", "simctl"], timeout: TimeInterval = timeout) async -> DisplayOrientation? {
+        await Task.detached(priority: .userInitiated) {
+            guard let data = try? Simctl.run(["io", udid, "enumerate"], timeout: timeout, executable: executable) else { return nil }
+            return parse(String(decoding: data, as: UTF8.self))
+        }.value
+    }
+
+    /// Only an integrated screen counts: the TV and CarPlay screens are
+    /// `Ambiguous`. When two of them name an orientation, the text does not
+    /// tell which one hosts the app.
+    static func parse(_ output: String) -> DisplayOrientation? {
+        var isIntegrated = false
+        var found: [DisplayOrientation] = []
+        for line in output.split(separator: "\n") {
+            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2 else { continue }
+            switch parts[0] {
+            case "Screen ID": isIntegrated = false
+            case "Screen Type": isIntegrated = parts[1] == "Integrated"
+            case "UI Orientation" where isIntegrated:
+                if let orientation = DisplayOrientation(rawValue: parts[1].lowercased().replacingOccurrences(of: " ", with: "-")) {
+                    found.append(orientation)
+                }
+            default: break
+            }
+        }
+        return found.count == 1 ? found[0] : nil
+    }
+}
