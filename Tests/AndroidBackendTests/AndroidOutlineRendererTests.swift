@@ -35,7 +35,7 @@ final class AndroidOutlineRendererTests: XCTestCase {
     ///     └── BottomNavigationView
     ///           ├── Button "Home" (selected)
     ///           └── Button "Chats"
-    private func makeFixture() -> ElementNode {
+    static func makeFixture() -> ElementNode {
         let toolbar = ElementNode(
             resourceId: "com.example.app:id/main_toolbar",
             package: "com.example.app",
@@ -125,7 +125,7 @@ final class AndroidOutlineRendererTests: XCTestCase {
     }
 
     func testRendersHeaderAndScreenBounds() {
-        let outline = AndroidOutlineRenderer.render(root: makeFixture())
+        let outline = AndroidOutlineRenderer.render(root: Self.makeFixture())
         XCTAssertEqual(outline.screen.width, 1080)
         XCTAssertEqual(outline.screen.height, 1920)
         XCTAssertEqual(outline.appLabel, "LINE")
@@ -133,7 +133,7 @@ final class AndroidOutlineRendererTests: XCTestCase {
     }
 
     func testEntriesHaveAliasesAndUniqueIds() {
-        let outline = AndroidOutlineRenderer.render(root: makeFixture())
+        let outline = AndroidOutlineRenderer.render(root: Self.makeFixture())
         XCTAssertFalse(outline.entries.isEmpty)
         let aliases = outline.entries.map { $0.aliases.at }
         XCTAssertEqual(aliases, Array(1...outline.entries.count))
@@ -148,7 +148,7 @@ final class AndroidOutlineRendererTests: XCTestCase {
     }
 
     func testListDetectorAssignsListAliases() {
-        let outline = AndroidOutlineRenderer.render(root: makeFixture())
+        let outline = AndroidOutlineRenderer.render(root: Self.makeFixture())
         // RecyclerView with 2 cells → one Tier-1 list, both cells get aliases.
         let cellAliases = outline.entries.compactMap { $0.aliases.list }
         XCTAssertGreaterThanOrEqual(cellAliases.count, 2)
