@@ -75,6 +75,7 @@ docs/ai/NNN-<slug>/
 | 040 | [panel-edge-rows](040-panel-edge-rows/000-investigation.md) | 2026-12-25 | Check the outer rows of a clipped column on a simulator sheet. |
 | 041 | [scroll-timeout](041-scroll-timeout/000-plan.md) | 2026-12-25 | Use the remaining search time to confirm each scroll. |
 | 046 | [launch-front-app](046-launch-front-app/000-investigation.md) | 2026-12-25 | Wait for the launched app to come to the front before its first screen is read. |
+| 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
 
 ## History
 
