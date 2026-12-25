@@ -12,11 +12,23 @@ public enum AndroidActionSettle {
         let baseline: ActionSettle.Baseline
         let wholeScreen: Bool
 
+        /// Nil when nothing is expected. A fresh read that does not write
+        /// the alias cache: the caller's `@N` stay as they are.
+        public func expect(
+            _ expectation: ActionExpectation?,
+            controller: AndroidDeviceController = AndroidDeviceController()
+        ) throws -> ExpectationWatch? {
+            guard let expectation else { return nil }
+            let outline = try controller.observe(serial: udid).outline
+            return try expectation.begin(before: WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries))
+        }
+
         /// Never throws: the action has been sent. Only the last, stable
         /// read becomes the alias table, and only when its numbers are
         /// offered.
         public func observe(
             withholdText: Bool = false,
+            expecting: ExpectationWatch? = nil,
             controller: AndroidDeviceController = AndroidDeviceController()
         ) async -> ActionObservation {
             let clock = ContinuousClock()
@@ -26,6 +38,7 @@ public enum AndroidActionSettle {
                 baseline: baseline.items,
                 highest: baseline.highest,
                 settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText, wholeScreen: wholeScreen),
+                expecting: expecting,
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
                 fetch: { _ in

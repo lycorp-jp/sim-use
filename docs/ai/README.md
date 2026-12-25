@@ -68,7 +68,10 @@ docs/ai/NNN-<slug>/
 | 030 | [accessibility-tree-reader](030-accessibility-tree-reader/000-plan.md) | 2026-12-25 | sim-use sends its own accessibility requests to a simulator, without idb and the Mac elements of the framework; five idb patches are gone, and a request without an answer fails the read. |
 | 031 | [cut-off-elements](031-cut-off-elements/000-plan.md) | 2026-12-25 | `ui` leaves out the rows that a panel cuts off and that a touch does not reach, and says how many. |
 | 032 | [rounded-share-sheet](032-rounded-share-sheet/000-investigation.md) | 2026-12-25 | Locate share sheet actions when a hit-test crosses the rounded corners. |
+| 034 | [scroll-until](034-scroll-until/000-plan.md) | 2026-12-25 | Scroll once or until a target appears on iOS Simulator and Android. |
+| 035 | [tap-expect](035-tap-expect/000-design.md) | 2026-12-25 | `tap --expect` and `--expect-gone`: one command sends one tap and confirms its result, and sends nothing when the screen already shows it. |
 | 037 | [app-commands](037-app-commands/000-plan.md) | 2026-12-25 | `launch`, `terminate` and `install` for the simulator and Android: the launch gives the first screen, and an app that sim-use stops is not reported as a crash. |
+| 040 | [panel-edge-rows](040-panel-edge-rows/000-investigation.md) | 2026-12-25 | Check the outer rows of a clipped column on a simulator sheet. |
 
 ## History
 

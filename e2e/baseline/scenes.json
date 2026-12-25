@@ -150,9 +150,7 @@
     "id": "ios-sheet-scrolled",
     "platform": "ios",
     "screen": "baseline-sheet-scrolled",
-    "known": {
-      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: the row is above the edge of the sheet, but a hit-test there returns it", "devices": ["iPad"]}
-    }
+    "known": {}
   },
   {
     "id": "ios-sheet-keyboard",

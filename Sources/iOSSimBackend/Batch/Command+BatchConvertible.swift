@@ -40,6 +40,9 @@ extension IOSSimTapCommand: BatchConvertible {
             // A batch prints the localized description, which `ValidationError` does not have.
             throw CLIError(errorDescription: "--deep-read is not supported in batch steps. Set it on `ios batch`.")
         }
+        guard expect.expectation == nil else {
+            throw CLIError(errorDescription: "--expect options are not supported in batch steps. Use `sim-use tap` for a step whose result must be confirmed.")
+        }
         // Dispatch coordinates: framebuffer space for AX-resolved
         // selectors (issue #34) and for explicit --point/-x/-y through the
         // batch-wide calibration, unless `--coordinate-space native` keeps

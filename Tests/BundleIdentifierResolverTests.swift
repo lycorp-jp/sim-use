@@ -139,3 +139,79 @@ struct BundleIdentifierResolverTests {
         #expect(resolved == "")
     }
 }
+
+@Suite("BundleIdentifierResolver — path of the process")
+struct ProcessPathBundleIdentifierTests {
+    private static let launchctlOutput = """
+    PID	Status	Label
+    42	0	UIKitApplication:com.example.launchctl[1234][b-xyz]
+    """
+
+    /// Resolves pid 42, which runs `executable` in a new directory that has
+    /// the given Info.plist beside it.
+    private func resolve(executable: String, info: Data?) throws -> (id: String, asksLaunchctl: Bool) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent(executable)
+        let directory = path.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try info?.write(to: directory.appendingPathComponent("Info.plist"))
+        var asksLaunchctl = false
+        let id = BundleIdentifierResolver.foregroundBundleId(
+            pid: 42,
+            executablePath: { $0 == 42 ? path.path : nil },
+            launchctlList: {
+                asksLaunchctl = true
+                return Self.launchctlOutput
+            }
+        )
+        return (id, asksLaunchctl)
+    }
+
+    private func info(_ id: String) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": id], format: .binary, options: 0)
+    }
+
+    @Test("The Info.plist of the app gives the id without launchctl")
+    func appBundle() throws {
+        let result = try resolve(executable: "Example.app/Example", info: info("com.example.app"))
+        #expect(result.id == "com.example.app")
+        #expect(!result.asksLaunchctl)
+    }
+
+    @Test("A process that is not directly in an app bundle is looked up in launchctl", arguments: [
+        "usr/libexec/exampled",
+        "Example.app/PlugIns/Share.appex/Share",
+    ])
+    func outsideAnApp(executable: String) throws {
+        let result = try resolve(executable: executable, info: info("com.example.other"))
+        #expect(result.id == "com.example.launchctl")
+    }
+
+    @Test("An Info.plist that is missing or not readable falls back to launchctl", arguments: [nil, Data("no plist".utf8)])
+    func unreadableInfo(info: Data?) throws {
+        #expect(try resolve(executable: "Example.app/Example", info: info).id == "com.example.launchctl")
+    }
+
+    @Test("An empty id falls back to launchctl")
+    func emptyId() throws {
+        #expect(try resolve(executable: "Example.app/Example", info: info("")).id == "com.example.launchctl")
+    }
+
+    @Test("A process that has gone falls back to launchctl, and nothing found is an empty id")
+    func noProcess() {
+        func resolve(_ launchctlList: @escaping () throws -> String) -> String {
+            BundleIdentifierResolver.foregroundBundleId(pid: 42, executablePath: { _ in nil }, launchctlList: launchctlList)
+        }
+        #expect(resolve { Self.launchctlOutput } == "com.example.launchctl")
+        #expect(resolve { "PID Status Label" } == "")
+        #expect(resolve { throw CocoaError(.fileReadUnknown) } == "")
+    }
+
+    @Test("The path of a live process is its executable")
+    func livePath() throws {
+        let path = try #require(BundleIdentifierResolver.executablePath(pid: Int(getpid())))
+        #expect(FileManager.default.isExecutableFile(atPath: path))
+        #expect(BundleIdentifierResolver.executablePath(pid: -1) == nil)
+    }
+}

@@ -87,6 +87,7 @@ struct SimUseLinux: AsyncParsableCommand {
             AndroidPasteCommand.self,
             AndroidKeyboardStateCommand.self,
             AndroidWaitCommand.self,
+            AndroidScrollUntilCommand.self,
             AndroidSwipeCommand.self,
             AndroidButtonCommand.self,
             AndroidTouchCommand.self,

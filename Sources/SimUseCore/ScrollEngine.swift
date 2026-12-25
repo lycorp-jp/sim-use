@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: Apache-2.0
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+import Foundation
+
+struct ScrollFailure: LocalizedError, HintProviding {
+    let errorDescription: String?
+    let hint: String?
+
+    init(_ message: String, _ hint: String) {
+        errorDescription = message
+        self.hint = hint
+    }
+}
+
+public struct ScrollResult: Codable {
+    struct Match: Codable {
+        let aliases: Outline.Aliases
+        let role: String
+        let label: String
+        let frame: Outline.Frame
+    }
+
+    let scrolls: Int
+    let matches: [Match]
+    let settle: ActionObservation?
+
+    package func output(for options: ScrollOptions) -> CommandOutput {
+        let lines = matches.map {
+            "Found @\($0.aliases.at) \($0.role) \($0.label.debugDescription) after \(scrolls) "
+                + "\(scrolls == 1 ? "scroll" : "scrolls") \(options.direction.rawValue)."
+        }
+        return CommandOutput.lines(lines).adding(settle)
+    }
+}
+
+/// Only the fetch may skip deep elements during motion. A settled screen
+/// and its alias table must still satisfy the caller's original mode.
+package struct ScrollRead {
+    package let mode: DeepReadMode
+    let wanted: DeepReadMode
+
+    package func screen(
+        outline: Outline, udid: String, region: ScrollRegion, orientation: String?,
+        appPackage: String?, processID: Int?, report: DeepReadReport?
+    ) -> ScrollScreen {
+        let payload = OutlineCache.makePayload(
+            outline: outline, udid: udid, orientation: orientation, appPackage: appPackage,
+            processID: processID, deepRead: wanted)
+        return ScrollScreen(outline: outline, payload: payload, region: region,
+                            partial: report?.isPartial(for: wanted) == true)
+    }
+}
+
+package struct ScrollScreen {
+    let outline: Outline
+    let payload: OutlineCache.Payload
+    let region: ScrollRegion
+    let snapshot: WaitSnapshot
+
+    package init(outline: Outline, payload: OutlineCache.Payload, region: ScrollRegion, partial: Bool = false) {
+        self.outline = outline
+        self.payload = payload
+        self.region = region
+        snapshot = WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries,
+                                comparesDeepElements: false, isPartial: partial)
+    }
+
+    func entries(in area: CGRect) -> [Outline.Entry] {
+        outline.entries.filter {
+            let frame = $0.frame.scrollRect
+            return $0.frame.width > 0 && $0.frame.height > 0
+                && area.contains(CGPoint(x: frame.midX, y: frame.midY)) && area.contains(ScrollRegion.point($0))
+        }
+    }
+
+    func progress(in area: CGRect) -> [WaitSnapshot.Signature] {
+        let content = entries(in: area).filter { $0.region.kind != "Top" && $0.role != "StatusBar" }
+        return WaitSnapshot(appLabel: outline.appLabel, entries: content).signature
+    }
+
+    /// A changed label alone does not establish that a list moved.
+    /// Look for a shared, unambiguous row that moved with the finger.
+    func advanced(from before: ScrollScreen, in area: CGRect, direction: ScrollDirection) -> Bool {
+        func positions(_ screen: ScrollScreen) -> [String: [Outline.Entry]] {
+            Dictionary(grouping: screen.entries(in: area)) { $0.uniqueId ?? $0.resourceId ?? $0.label }
+        }
+        let old = positions(before)
+        return positions(self).contains { key, rows in
+            guard !key.isEmpty, rows.count == 1, let prior = old[key], prior.count == 1 else { return false }
+            let a = prior[0].frame.scrollRect
+            let b = rows[0].frame.scrollRect
+            switch direction {
+            case .down: return b.midY < a.midY
+            case .up: return b.midY > a.midY
+            case .right: return b.midX < a.midX
+            case .left: return b.midX > a.midX
+            }
+        }
+    }
+
+    func publish(
+        matches: [Outline.Entry], count: Int, baseline: ActionSettle.Baseline, first: ScrollScreen,
+        seconds: Double, reads: Int, quiet: Double, home: URL
+    ) throws -> ScrollResult {
+        let result = ActionSettle.compare(
+            snapshot, baseline: baseline.items ?? first.outline.entries.map(OutlineDiff.Item.init),
+            highest: baseline.items == nil ? nil : baseline.highest, settled: true,
+            seconds: seconds, reads: reads, settings: .init(quiet: quiet))
+        let (observation, numbers) = ActionSettle.publish(
+            result, baseline: baseline, payload: payload, screen: outline.text, udid: payload.udid, home: home)
+        let found = try matches.map { entry in
+            guard let number = numbers?[entry.aliases.at] else {
+                throw ScrollFailure("scroll_alias: Found a match but could not save its number.",
+                                    "Run sim-use ui before using a number.")
+            }
+            return ScrollResult.Match(aliases: .init(at: number, list: entry.aliases.list), role: entry.role,
+                                      label: entry.label, frame: entry.frame)
+        }
+        return ScrollResult(scrolls: count, matches: found, settle: count == 0 ? nil : observation)
+    }
+}
+
+package enum ScrollEngine {
+    package static func run(
+        _ options: ScrollOptions, udid: String, quiet: TimeInterval,
+        home: URL = OutlineCache.homeDirectory,
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        sleep: (TimeInterval) async throws -> Void = { try await HostWait.poll(for: .seconds($0)) },
+        fetch: (ScrollRead) async throws -> ScrollScreen,
+        swipe: (CGPoint, CGPoint) async throws -> Void
+    ) async throws -> ScrollResult {
+        let start = now()
+        let deadline = start + (options.timeout ?? 15)
+        let published = ActionSettle.Baseline.read(udid: udid, home: home)
+        let mode = published.deepRead ?? .auto
+        let selector = options.selector
+        let requested = try options.rectangle
+        let limit = options.maxScrolls ?? 6
+        let direction = options.direction.rawValue
+        var count = 0
+        var reads = 0
+        var lastRead = 0.0
+        let advice = "Run sim-use ui before scrolling again. Limit the content area with --in x,y,width,height."
+        var distance: String { "\(count) \(count == 1 ? "scroll" : "scrolls") \(direction)" }
+        func unknown(_ reason: String) -> ScrollFailure {
+            ScrollFailure("scroll_unknown: Scroll \(count) may have been sent. \(reason) Result unknown.", advice)
+        }
+        func timeout(unsettled: Bool = false) -> ScrollFailure {
+            let duration = String(format: "%.2fs", lastRead)
+            let state = unsettled ? " The last swipe's result is unknown." : ""
+            return ScrollFailure(
+                "scroll_timeout: Time limit after \(distance). Last screen read took \(duration).\(state)",
+                "Check sim-use ui before retrying. Limit the area with --in x,y,width,height or increase --timeout.")
+        }
+
+        // Private reads must never replace the table an agent still uses.
+        var latest: ScrollScreen?
+        func read(_ complete: Bool) async throws -> WaitSnapshot {
+            try Task.checkCancellation()
+            guard now() < deadline else { throw timeout() }
+            let readStart = now()
+            defer { lastRead = now() - readStart }
+            let next = try await fetch(ScrollRead(mode: complete ? mode : .off, wanted: mode))
+            if let previous = latest {
+                guard previous.payload.appPackage == next.payload.appPackage,
+                      previous.payload.processID == next.payload.processID,
+                      previous.payload.orientation == next.payload.orientation,
+                      previous.outline.screen == next.outline.screen else {
+                    throw ScrollFailure("The foreground app or display changed.", advice)
+                }
+            }
+            reads += 1
+            latest = next
+            return next.snapshot
+        }
+
+        if selector.isEmpty {
+            _ = try await read(true)
+        } else {
+            let initial = WaitRequest(selector: nil, absent: false, stable: true, quiet: quiet,
+                                      timeout: options.timeout ?? 15, pollInterval: 0.25)
+            guard case .met = try await WaitEngine.observe(initial, now: now, sleep: sleep, fetch: { try await read(true) }) else {
+                if now() >= deadline { throw timeout() }
+                throw ScrollFailure("scroll_unstable: The initial screen did not settle. No scroll sent.", advice)
+            }
+        }
+        guard let first = latest, !first.snapshot.isPartial else {
+            throw ScrollFailure("scroll_read: Incomplete initial screen. No scroll sent.", advice)
+        }
+        var area = try first.region.resolve(in: first.outline, requested: requested)
+        var advanced = false
+        var correction: ScrollFailure?
+        var previous: ScrollScreen?
+        while let current = latest {
+            guard now() <= deadline else { throw timeout() }
+            let matches = selector.isEmpty ? [] : try selector.matches(in: current.entries(in: area))
+            if let correction, matches.isEmpty { throw correction }
+            let blocked = matches.lazy.compactMap {
+                current.region.obstruction(of: $0, in: area, outline: current.outline, previous: previous?.outline)
+            }.first
+            if let blocked {
+                let point = ScrollRegion.point(matches[0])
+                let (start, end) = try ScrollRegion.stroke(in: area, direction: options.direction)
+                let inward = (start.x - end.x) * (point.x - area.midX) + (start.y - end.y) * (point.y - area.midY)
+                guard correction == nil, count < limit, matches.count == 1, inward > 0 else { throw blocked }
+            }
+            if (!matches.isEmpty && blocked == nil) || (selector.isEmpty && count == 1) {
+                return try current.publish(matches: matches, count: count, baseline: published, first: first,
+                                           seconds: now() - start, reads: reads, quiet: quiet, home: home)
+            }
+            if let previous, blocked == nil {
+                if previous.progress(in: area) == current.progress(in: area) {
+                    if advanced {
+                        throw ScrollFailure("scroll_end: Reached the end of the list after \(distance). No match.",
+                                            "Check the target or scroll in the opposite direction.")
+                    }
+                    throw ScrollFailure("scroll_no_movement: No match. No visible movement on scroll \(count) \(direction).",
+                                        "Check the direction or select a list with --in x,y,width,height.")
+                }
+                advanced = advanced || current.advanced(from: previous, in: area, direction: options.direction)
+            }
+            guard count < limit else {
+                throw ScrollFailure("scroll_limit: No match after \(distance).",
+                                    "Check the direction or raise --max-scrolls.")
+            }
+            guard now() < deadline else { throw timeout() }
+            try Task.checkCancellation()
+            correction = blocked
+            let (from, to) = try ScrollRegion.stroke(in: area, direction: options.direction, short: blocked != nil)
+            previous = current
+            count += 1
+            do {
+                try await swipe(from, to)
+            } catch {
+                throw unknown(error.localizedDescription)
+            }
+            let remaining = deadline - now()
+            guard remaining > 0 else { throw timeout(unsettled: true) }
+            // Large trees can take seconds per read. Give the normal
+            // stability check room for two reads within the total budget.
+            let watch = max(3, lastRead * 2 + quiet)
+            let settings = ActionSettle.Settings(quiet: quiet, timeout: min(watch, remaining), idle: min(1, remaining))
+            let step = await ActionSettle.observe(
+                baseline: current.outline.entries.map(OutlineDiff.Item.init),
+                settings: settings, now: now, sleep: sleep, fetch: read)
+            guard now() < deadline else { throw timeout(unsettled: true) }
+            guard step.settled != nil, let next = latest else {
+                if let error = step.observation.readError { throw unknown(error) }
+                if step.observation.outcome == .notSettled { throw timeout(unsettled: true) }
+                throw unknown("The screen did not settle.")
+            }
+            guard next.region.panels == first.region.panels,
+                  let nextArea = try? next.region.resolve(in: next.outline, requested: requested),
+                  nextArea.intersects(area) else {
+                throw unknown("The scroll area changed.")
+            }
+            area = nextArea
+        }
+        throw ScrollFailure("scroll_read: Missing screen.", advice)
+    }
+}
