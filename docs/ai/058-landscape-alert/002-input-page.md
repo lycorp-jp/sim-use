@@ -25,4 +25,4 @@ edited field, so that other code for such keyboards can use the same one.
 ## Limit
 
 A keyboard on the portrait axes without Undo and Redo, on a page where all
-texts are narrow, is still taken for an alert.
+texts are narrow, can still be mistaken for an alert.
