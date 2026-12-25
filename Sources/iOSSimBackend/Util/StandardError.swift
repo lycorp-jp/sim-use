@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import SimUseCore
 
 // Stream that writes TextOutputStream data to stderr without extending FileHandle
 struct StandardErrorStream: TextOutputStream {
     func write(_ string: String) {
-        guard let data = string.data(using: .utf8) else { return }
-        FileHandle.standardError.write(data)
+        OutputStreamWriter.write(string, to: .standardError)
     }
 }
 

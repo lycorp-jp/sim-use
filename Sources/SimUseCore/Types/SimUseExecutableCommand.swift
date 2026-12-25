@@ -122,10 +122,10 @@ extension SimUseExecutableCommand {
                 // crash signal (issue #81).
                 if let processAdvisory = resolved.processAdvisory,
                    let banner = ProcessAdvisoryRenderer.banner(for: processAdvisory) {
-                    FileHandle.standardOutput.write(Data((banner + "\n").utf8))
+                    OutputStreamWriter.write(banner + "\n")
                 }
                 if let advisory = resolved.advisory {
-                    FileHandle.standardOutput.write(Data((CommandAdvisoryRenderer.banner(for: advisory) + "\n").utf8))
+                    OutputStreamWriter.write(CommandAdvisoryRenderer.banner(for: advisory) + "\n")
                 }
                 let output = format(result)
                 let tFormatted = DispatchTime.now()
@@ -150,9 +150,9 @@ extension SimUseExecutableCommand {
                 // format and tack a `Hint:` line on for hint-bearing
                 // errors so agents reading stderr get the same fix-it
                 // text the JSON envelope carries.
-                FileHandle.standardError.write(Data("Error: \(error.localizedDescription)\n".utf8))
+                OutputStreamWriter.write("Error: \(error.localizedDescription)\n", to: .standardError)
                 if let hint = (error as? HintProviding)?.hint {
-                    FileHandle.standardError.write(Data("Hint: \(hint)\n".utf8))
+                    OutputStreamWriter.write("Hint: \(hint)\n", to: .standardError)
                 }
                 Darwin.exit(1)
             }

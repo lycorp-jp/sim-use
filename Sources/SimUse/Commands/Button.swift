@@ -105,7 +105,7 @@ struct Button: SimUseExecutableCommand {
             // Android dispatch goes through `GLOBAL_ACTION_*` on the
             // a11y service, which is instantaneous — there's no
             // "hold for N seconds" semantic to honour.
-            FileHandle.standardError.write(Data("warning: --duration is ignored on Android (global-action dispatch is instantaneous)\n".utf8))
+            OutputStreamWriter.write("warning: --duration is ignored on Android (global-action dispatch is instantaneous)\n", to: .standardError)
         }
         try AndroidButtonCommand.performPress(udid: device.resolved, keyCode: keyCode)
         var execution = ExecutionResult()

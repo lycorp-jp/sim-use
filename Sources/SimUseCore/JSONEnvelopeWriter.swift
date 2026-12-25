@@ -32,8 +32,7 @@ public enum JSONEnvelopeWriter {
             process: nonEmpty(processAdvisory),
             stats: stats
         ))
-        handle.write(encoded)
-        handle.write(Data([0x0A]))
+        OutputStreamWriter.write(encoded + Data([0x0A]), to: handle)
     }
 
     /// Emit `{ok: false, error: "...", hint?: "..."}` followed by a
@@ -51,8 +50,7 @@ public enum JSONEnvelopeWriter {
             hint: (error as? HintProviding)?.hint
         )
         guard let encoded = try? makeEncoder().encode(envelope) else { return }
-        handle.write(encoded)
-        handle.write(Data([0x0A]))
+        OutputStreamWriter.write(encoded + Data([0x0A]), to: handle)
     }
 
     /// Direct access for callers that need the encoded bytes without

@@ -2,6 +2,7 @@
 import AppKit
 import ArgumentParser
 import Foundation
+import SimUseCore
 
 /// Launches the Viewer: a tiny local HTTP server that hosts the
 /// React/Vite SPA bundled into this binary's resources, plus three API
@@ -71,8 +72,8 @@ struct Viewer: AsyncParsableCommand {
         let boundPort = server.boundPort
         let url = URL(string: "http://127.0.0.1:\(boundPort)/")!
 
-        FileHandle.standardOutput.write(Data("sim-use viewer listening on \(url.absoluteString)\n".utf8))
-        FileHandle.standardOutput.write(Data("Press Ctrl-C to stop.\n".utf8))
+        OutputStreamWriter.write("sim-use viewer listening on \(url.absoluteString)\n")
+        OutputStreamWriter.write("Press Ctrl-C to stop.\n")
 
         if !noOpen {
             NSWorkspace.shared.open(url)

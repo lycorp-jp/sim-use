@@ -17,10 +17,10 @@ public struct CommandOutput: Equatable {
 
     public func emit() {
         if !stderr.isEmpty {
-            FileHandle.standardError.write(Data(stderr.utf8))
+            OutputStreamWriter.write(stderr, to: .standardError)
         }
         if !stdout.isEmpty {
-            FileHandle.standardOutput.write(Data(stdout.utf8))
+            OutputStreamWriter.write(stdout)
         }
     }
 
