@@ -39,6 +39,8 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 
 | Task | Command |
 |---|---|
+| Open an app | `sim-use launch com.example.app` prints the first screen; `--restart` for a new process |
+| Stop, install | `sim-use terminate com.example.app`, `sim-use install MyApp.app` (or `.apk`). Not `simctl` or `adb`: their stop looks like a crash |
 | Scroll down the page | `sim-use gesture scroll-up` (the content moves up) |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500` |
 | Type ASCII | `sim-use type 'hello'` |

@@ -10,6 +10,7 @@ public enum AndroidActionSettle {
     public struct Watch: Sendable {
         let udid: String
         let baseline: ActionSettle.Baseline
+        let wholeScreen: Bool
 
         /// Never throws: the action has been sent. Only the last, stable
         /// read becomes the alias table, and only when its numbers are
@@ -24,7 +25,7 @@ public enum AndroidActionSettle {
             let result = await ActionSettle.observe(
                 baseline: baseline.items,
                 highest: baseline.highest,
-                settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText),
+                settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText, wholeScreen: wholeScreen),
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
                 fetch: { _ in
@@ -40,8 +41,8 @@ public enum AndroidActionSettle {
     }
 
     /// Nil with `--no-wait`.
-    public static func begin(udid: String, options: SettleOptions) -> Watch? {
-        options.noWait ? nil : Watch(udid: udid, baseline: .read(udid: udid))
+    public static func begin(udid: String, options: SettleOptions, wholeScreen: Bool = false) -> Watch? {
+        options.noWait ? nil : Watch(udid: udid, baseline: .read(udid: udid), wholeScreen: wholeScreen)
     }
 
     /// The cache form and the text of the latest read, kept beside the

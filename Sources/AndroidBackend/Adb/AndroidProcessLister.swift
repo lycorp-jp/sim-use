@@ -121,6 +121,29 @@ public enum AndroidProcessLister {
         return AppSnapshot(appsByPid: parse(psOutput: result.stdout, installedPackages: installedPackages))
     }
 
+    /// The main processes of all packages, with the system apps, as
+    /// `[pid: process name]`.
+    static func allProcesses(serial: String, adb: Adb) throws -> [Int: String] {
+        parseAll(psOutput: try adb.shell(serial: serial, args: ["ps", "-A", "-o", "PID,NAME"]).stdout)
+    }
+
+    static func parseAll(psOutput: String) -> [Int: String] {
+        Dictionary(psOutput.split(whereSeparator: \.isNewline).compactMap { line in
+            let columns = line.split(separator: " ")
+            guard columns.count >= 2, let pid = Int(columns[0]) else { return nil }
+            return (pid, String(columns[1]))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    static func pids(of package: String, serial: String, adb: Adb) throws -> Set<Int> {
+        Set(try allProcesses(serial: serial, adb: adb).filter { $0.value == package }.keys)
+    }
+
+    /// After an installation, the cached list does not have the new app.
+    static func forgetPackages(serial: String) {
+        packageCache[serial] = nil
+    }
+
     /// Per-serial cache of the third-party allowlist. The daemon serves a
     /// single device one command at a time (`DaemonServer` FIFO chain), so
     /// this unsynchronised access is genuinely single-threaded; the TTL

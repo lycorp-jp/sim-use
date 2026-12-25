@@ -10,6 +10,7 @@ public enum IOSSimActionSettle {
     public struct Watch: Sendable {
         let udid: String
         let baseline: ActionSettle.Baseline
+        let wholeScreen: Bool
 
         /// Never throws: the action has been sent. The reads are the ones
         /// `ui` makes, and only the last, stable one becomes the alias
@@ -23,7 +24,7 @@ public enum IOSSimActionSettle {
             let result = await ActionSettle.observe(
                 baseline: baseline.items,
                 highest: baseline.highest,
-                settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, withholdText: withholdText),
+                settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, withholdText: withholdText, wholeScreen: wholeScreen),
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
                 fetch: { complete in
@@ -49,8 +50,8 @@ public enum IOSSimActionSettle {
     }
 
     /// Nil with `--no-wait`.
-    public static func begin(udid: String, options: SettleOptions) -> Watch? {
-        options.noWait ? nil : Watch(udid: udid, baseline: .read(udid: udid))
+    public static func begin(udid: String, options: SettleOptions, wholeScreen: Bool = false) -> Watch? {
+        options.noWait ? nil : Watch(udid: udid, baseline: .read(udid: udid), wholeScreen: wholeScreen)
     }
 
     /// The cache form and the text of the latest read, kept beside the

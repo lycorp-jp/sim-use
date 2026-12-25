@@ -6,7 +6,7 @@ Examples only. `sim-use <verb> --help` has the options of the installed version.
 
 | Namespace | Scope | Examples |
 |---|---|---|
-| `sim-use <verb>` | Cross-platform (iOS + Android) | `ui`, `tap`, `swipe`, `type`, `button`, `gesture`, `screenshot`, `record-video`, `stream-video`, `app-state` |
+| `sim-use <verb>` | Cross-platform (iOS + Android) | `ui`, `tap`, `swipe`, `type`, `button`, `gesture`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state` |
 | `sim-use ios <verb>` | iOS Simulator only | `key`, `key-combo`, `key-sequence`, `batch` |
 | `sim-use android <verb>` | Android device only | `init`, `devices`, `ping` |
 
@@ -17,6 +17,17 @@ A Linux build drives Android only: `sim-use ios …`, `record-video`, `stream-vi
 `--device` is optional. Resolution order: `--device` flag → `$SIM_USE_DEVICE` env → only live daemon → only booted simulator.
 
 When multiple devices exist, pass `--device <UDID>` explicitly. Run `sim-use devices` to list all connected devices across platforms.
+
+## Apps
+
+```bash
+sim-use install build/MyApp.app         # .apk on Android; stops the app, keeps its data, does not launch it
+sim-use launch com.example.app          # prints the first screen with @N; a running app comes to the front
+sim-use launch com.example.app --restart -- -SkipOnboarding YES   # app arguments: iOS Simulator only
+sim-use terminate com.example.app       # not running is not an error
+```
+
+If `launch` says that the process exited, treat it as a crash: see `crash-awareness.md`.
 
 ## Selectors
 

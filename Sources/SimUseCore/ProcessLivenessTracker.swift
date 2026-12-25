@@ -160,6 +160,17 @@ public final class ProcessLivenessTracker {
         return events
     }
 
+    /// Takes over the state of one app that sim-use itself launched,
+    /// stopped or installed, so that the change is not reported as a crash.
+    /// Other apps keep their baseline and their pending events.
+    public func accept(_ bundleId: String, from current: AppSnapshot) {
+        pending[bundleId] = nil
+        guard let previous else { return }
+        self.previous = AppSnapshot(
+            appsByPid: previous.appsByPid.filter { $0.value != bundleId }
+                .merging(current.appsByPid.filter { $0.value == bundleId }) { _, new in new })
+    }
+
     /// Re-baseline to `current` and clear the latch. This is the single
     /// primitive behind `app-state --reset`: acknowledging an accepted
     /// crash, establishing a baseline after an external launch, or

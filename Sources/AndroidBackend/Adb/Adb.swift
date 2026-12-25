@@ -152,12 +152,14 @@ public struct Adb: Sendable {
     }
 
     @discardableResult
-    public func install(serial: String, apkPath: String, reinstall: Bool = true, grantPermissions: Bool = true) throws -> RunResult {
+    public func install(serial: String, apkPath: String, reinstall: Bool = true, grantPermissions: Bool = true, allowTestOnly: Bool = false, timeout: TimeInterval = 60) throws -> RunResult {
         var args = ["-s", serial, "install"]
         if reinstall { args.append("-r") }
         if grantPermissions { args.append("-g") }
+        // Android Studio marks the builds that it runs as test-only.
+        if allowTestOnly { args.append("-t") }
         args.append(apkPath)
-        return try run(args: args, timeout: max(defaultTimeout, 60))
+        return try run(args: args, timeout: max(defaultTimeout, timeout))
     }
 
     @discardableResult

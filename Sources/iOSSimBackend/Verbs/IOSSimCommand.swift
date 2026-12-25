@@ -51,6 +51,9 @@ public struct IOSSimCommand: ParsableCommand {
             IOSSimMultiTouchCommand.self,
             IOSSimRecordVideoCommand.self,
             IOSSimStreamVideoCommand.self,
+            IOSSimLaunchCommand.self,
+            IOSSimTerminateCommand.self,
+            IOSSimInstallCommand.self,
             // iOS-only verbs — reachable only here.
             IOSSimKeyCommand.self,
             IOSSimKeyComboCommand.self,
