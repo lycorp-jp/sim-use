@@ -8,9 +8,11 @@ left rotation, where the old fallback selected the opposite direction.
 [LandscapeInputView](../../../Sources/iOSSimBackend/A11y/LandscapeInputView.swift)
 looks for a landscape app with an active editor, Undo and Redo stacked
 vertically, and a button beyond the short edge of the display. It looks
-only at direct children. In portrait coordinates, buttons in a keypad row
-share a horizontal interval. A row with members on both sides of that
-edge is a candidate for verification.
+only at direct children. Buttons on opposite sides of that edge must
+share both a horizontal interval and a height in portrait coordinates.
+The height gives the displayed key width, rounded to the nearest point
+to allow for fractional layout. This keeps a small app button aligned
+with a keypad row out of the verification budget.
 
 A full read asks for the element at the proposed center in UI points.
 The hit must match the process, unique identifier, role and original frame.
@@ -23,7 +25,9 @@ dispatch a tap to the old center.
 ## Limits
 
 The check addresses the flat tree seen on the iPad mini. A keyboard with
-no input assistant or no such rows may still report incorrect frames.
+no input assistant or keys of different widths in a row may still report
+incorrect frames. A regular button with the same interval and size as a
+key can still be mistaken for a candidate.
 The check does not establish where every other control in the keyboard
 window belongs. For example, the disabled Paste shortcut on iOS 26.5 still
 reported a portrait frame. The original report used an older build. In the current
@@ -61,3 +65,9 @@ The editing shortcut label varied between `Undo` and `undo` in the raw
 trees of separate app launches. Keeping the same app running on 27.2
 and restarting only the daemon for each build (new, original, new)
 gave identical outlines, entries and counts on all three reads.
+
+After narrowing the row check, an offline replay inserted a 32-point
+square app button before the keys in both 26.5 trees. The button kept
+its frame and activation point on full and point reads. All 12 keys in
+each tree matched the recorded frames using 12 probes. The 27.2 tree
+still skipped correction.

@@ -26,16 +26,26 @@ struct LandscapeInputView {
 
         let frames = children.compactMap(Self.buttonFrame)
         let outside = Set(frames.filter { $0.minY >= display.height && $0.maxY <= display.width }
-            .map { $0.minX..<$0.maxX })
+            .map(KeyRow.init))
         guard !outside.isEmpty else { return nil }
-        rows = outside.intersection(frames.filter { $0.minY < display.height }.map { $0.minX..<$0.maxX })
+        rows = outside.intersection(frames.filter { $0.minY < display.height }.map(KeyRow.init))
         self.display = display
         self.editor = editor
     }
 
-    // Keys in a row share the same x interval on the portrait axes.
-    // An off-screen member identifies a suspect row, never a verified key.
-    private let rows: Set<Range<CGFloat>>
+    // A normal app button can share a row's x interval. On portrait axes,
+    // frame height gives the key width, with subpixel variation across keys.
+    private struct KeyRow: Hashable {
+        let span: Range<CGFloat>
+        let keyWidth: CGFloat
+
+        init(_ frame: CGRect) {
+            span = frame.minX..<frame.maxX
+            keyWidth = frame.height.rounded()
+        }
+    }
+
+    private let rows: Set<KeyRow>
     private static let probeLimit = 12
 
     private static func buttonFrame(_ node: Node) -> CGRect? {
@@ -45,7 +55,7 @@ struct LandscapeInputView {
     }
 
     private func suspect(_ node: Node) -> CGRect? {
-        guard let frame = Self.buttonFrame(node), rows.contains(frame.minX..<frame.maxX) else { return nil }
+        guard let frame = Self.buttonFrame(node), rows.contains(KeyRow(frame)) else { return nil }
         return frame
     }
 

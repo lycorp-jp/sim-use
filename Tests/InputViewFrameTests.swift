@@ -56,6 +56,45 @@ struct InputViewFrameTests {
         #expect(middle["AXFrame"] as? String == NSStringFromRect(CGRect(x: left ? 381 : 382, y: 608, width: 370, height: 32)))
     }
 
+    @Test(arguments: [DisplayOrientation.landscapeRight, .landscapeLeft])
+    func appButtonInTheSameXRangeKeepsItsFrameAndCostsNoProbe(_ side: DisplayOrientation) async throws {
+        let left = side == .landscapeLeft
+        let x = left ? 688.0 : 24.0
+        var info = button("info", x: x, y: 190)
+        info["frame"] = ["x": x, "y": 190, "width": 32, "height": 32]
+        let activation = ["x": x + 12, "y": 201.0]
+        info["activation_point"] = activation
+
+        var keys: [Node] = []
+        for row in 0..<4 {
+            let rowX = left ? 568 + row * 40 : 144 - row * 40
+            for y in [4.0, 382.0, 759.0] {
+                keys.append(button("digit-\(keys.count)", x: Double(rowX), y: y))
+            }
+        }
+        let roots = tree(keys: [info] + keys)
+        let view = try #require(LandscapeInputView(roots: roots, display: display))
+        let mapping = calibration(side)
+        var probes = 0
+        let root = try await view.place(roots[0], using: mapping) { point in
+            probes += 1
+            let native = mapping.probeCGPoint(point)
+            return keys.first { OrientationCalibrator.frameRect(of: $0)?.contains(native) == true }
+        }
+        let children = try #require(root["children"] as? [Node])
+        let hit = view.placeHit(info, at: CGPoint(x: x + 16, y: 206), using: mapping)
+        for node in [children[4], hit] {
+            #expect(OrientationCalibrator.frameRect(of: node) == CGRect(x: x, y: 190, width: 32, height: 32))
+            #expect(node["activation_point"] as? [String: Double] == activation)
+        }
+        #expect(probes == 12)
+        #expect(children.dropFirst(5).count == 12)
+        for key in children.dropFirst(5) {
+            let frame = try #require(OrientationCalibrator.frameRect(of: key))
+            #expect(frame.width == 370 && frame.height == 32 && display.contains(frame))
+        }
+    }
+
     @Test func pointQueryUsesTheHitOnlyWhereTheKeyWouldBe() throws {
         let key = button("digit", x: 104, y: 382)
         let roots = tree(keys: [key, button("edge", x: 104, y: 759)])
