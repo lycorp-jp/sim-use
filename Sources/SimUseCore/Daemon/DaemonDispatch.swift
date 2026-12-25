@@ -34,6 +34,9 @@ public enum DaemonDispatch {
     /// accepting requests.
     public static var platformStaleCleanup: ((String) -> Void)?
 
+    /// Android can have a different default launcher on each device.
+    public static var homePackage: (@Sendable () -> String?)?
+
     public struct Snapshot {
         public let pid: pid_t
         public let startTime: Date
@@ -176,7 +179,8 @@ public enum DaemonDispatch {
         let advisory = await processAdvisory(for: executable)
         do {
             let data = try await executable.executeAsDaemonResponse(
-                id: request.id, processAdvisory: advisory, stats: request.stats ? OperationStats() : nil
+                id: request.id, processAdvisory: advisory, stats: request.stats ? OperationStats() : nil,
+                homePackage: homePackage
             )
             return Outcome(responseData: data, shouldStopDaemon: false)
         } catch {

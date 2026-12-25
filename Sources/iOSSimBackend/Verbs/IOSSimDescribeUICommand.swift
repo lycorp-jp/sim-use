@@ -82,7 +82,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
     /// in dominance order so agents that prefer to reason explicitly
     /// about lists can skip the entries walk. See
     /// `DESCRIBE_UI_OUTLINE.md` §4.
-    public struct ExecutionResult: Codable, CommandAdvisoryProviding {
+    public struct ExecutionResult: Codable, CommandAdvisoryProviding, ForegroundAppProviding {
         public let platform: String
         /// "physical" on physical-iOS results routed through the
         /// top-level verb; absent otherwise. Additive key mirroring the

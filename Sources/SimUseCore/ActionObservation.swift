@@ -565,6 +565,7 @@ extension ActionSettle {
         _ result: Result, baseline: Baseline, payload: OutlineCache.Payload?, screen: String?, udid: String, home: URL
     ) -> (observation: ActionObservation, numbers: [Int: Int]?) {
         var result = result
+        ProcessReminder.current?.observe(result.settled == nil ? nil : payload?.appPackage)
         result.observation.baselineSnapshotId = baseline.snapshotId
 
         var whole = result.whole
