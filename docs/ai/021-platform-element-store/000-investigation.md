@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Implemented |
+| **Status** | Superseded by [030-accessibility-tree-reader](../030-accessibility-tree-reader/000-plan.md): sim-use makes no platform elements now, so there is nothing to keep |
 | **Anchor date** | 2026-12-24 |
 | **Primary PRs** | (fill in on merge) |
 | **Related** | [001 daemon](../001-daemon-and-hid-lifecycle/000-design.md) |
