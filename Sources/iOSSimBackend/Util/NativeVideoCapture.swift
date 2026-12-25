@@ -62,6 +62,9 @@ struct NativeVideoCapture {
         let completion = Task { [stream] in
             do {
                 try await stream.awaitCompletion()
+            } catch is CancellationError where Task.isCancelled {
+                // We cancelled the waiter because stop already failed.
+                return
             } catch {
                 FileHandle.standardError.write(Data("Stream terminated with error: \(error)\n".utf8))
                 failure.set(error)
@@ -75,8 +78,9 @@ struct NativeVideoCapture {
             try await stream.stopStreaming()
         } catch {
             // A failed stop need not signal completion. Never wait for it here.
+            let cause = failure.first ?? error
             completion.cancel()
-            throw failure.first ?? error
+            throw cause
         }
         await completion.value
         if let error = failure.first { throw error }

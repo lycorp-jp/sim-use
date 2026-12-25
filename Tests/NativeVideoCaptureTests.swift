@@ -79,4 +79,52 @@ struct NativeVideoCaptureTests {
         }
         #expect(await stream.stops == 0)
     }
+
+    /// Start the stop path only after the completion task is running. The
+    /// negative case deliberately never gets a completion signal from stop.
+    private actor StoppingStream: FBVideoStream {
+        let flag = CancellationFlag()
+        private let stopFails: Bool
+        private let stopped = AsyncStream<Void>.makeStream()
+        private(set) var exited = false
+
+        init(stopFails: Bool) { self.stopFails = stopFails }
+
+        nonisolated func startStreaming(_ consumer: any FBDataConsumer) async throws {}
+
+        func awaitCompletion() async throws {
+            defer { exited = true }
+            flag.cancel()
+            for await _ in stopped.stream {}
+            try Task.checkCancellation()
+            throw Failure.completion
+        }
+
+        func stopStreaming() async throws {
+            if stopFails { throw Failure.stop }
+            stopped.continuation.finish()
+        }
+    }
+
+    @Test("a failed stop cancels the pending completion waiter", .timeLimit(.minutes(1)))
+    func failedStop() async throws {
+        let stream = StoppingStream(stopFails: true)
+        await #expect(throws: Failure.stop) {
+            try await NativeVideoCapture(stream: stream).runStream(untilCancelled: stream.flag) {}
+        }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while await !stream.exited && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await stream.exited)
+    }
+
+    @Test("a completion error after a successful stop reaches the caller", .timeLimit(.minutes(1)))
+    func failedCompletionAfterStop() async {
+        let stream = StoppingStream(stopFails: false)
+        await #expect(throws: Failure.completion) {
+            try await NativeVideoCapture(stream: stream).runStream(untilCancelled: stream.flag) {}
+        }
+        #expect(await stream.exited)
+    }
 }
