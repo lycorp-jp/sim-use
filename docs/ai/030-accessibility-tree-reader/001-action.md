@@ -41,8 +41,9 @@ of idb does not list two classes that the reader uses.
   | iPhone Duo | 19 | `--json --no-raw` | 1890 | 960 |
   | | | `--json` | 3736 | 960 |
 
-- **Web pages.** The eight web scenes, which include the ones of 028, on the iPhone 17
-  and the iPad: the output is equal to a build of 028 on the old reader.
+- **After the merge of `main`** (028 and the new type names). All scenes, with the
+  web scenes of 028, are equal again on the iPhone 17 (25) and the iPad mini (26).
+  The old side was a build of 028 before that merge.
 - **No answer** (accessibility service stopped with `SIGSTOP`). The new build fails
   after 5.3 s and says why. The old one failed after 5.5 s with "No translation
   object". A tap at a point after a `ui` took 5.8 s; the old build took 11.2 s. Both
@@ -50,6 +51,12 @@ of idb does not list two classes that the reader uses.
 - **Roles.** All 322 combinations of role, subrole and remote content give the
   values that the framework gives. The steps of 021 in the daemon give the new
   roles.
+- **iPhone Duo suites.** 46 of 49 tests pass. The old reader has two of the three
+  failures too, on the same simulator: `S5-001` records the size of the other panel,
+  and `--full-resolution` gives a landscape image of the cover in two orientations.
+  The third is the display that sometimes does not switch
+  ([010.006](../010-display-routing/006-transient-fold-black-screen.md)).
+  `FoldTests` passed when it ran again.
 
 ## Things to know
 
@@ -58,6 +65,9 @@ of idb does not list two classes that the reader uses.
   covers it now.
 - `try?` and `catch` hid a missing answer in several steps after the tree.
   `AccessibilityRead` records it outside of them, so a new step cannot hide it.
+- To compare scenes after tests that type, set `AutomaticMinimizationEnabled` back
+  (see the README of the baseline). Without the software keyboard,
+  `ios-sheet-keyboard` does not start.
 - After a crash of SpringBoard, the iPad simulator did not rotate until it was
   restarted. That is a fault of the simulator: both builds read the same screen.
 
