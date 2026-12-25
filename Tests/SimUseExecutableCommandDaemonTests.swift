@@ -107,3 +107,67 @@ struct DaemonExecuteOrderTests {
         #expect(text == #"{"advisory":{"kind":"full_screen_tap_target","message":"check target"},"data":{},"ok":true}"#)
     }
 }
+
+private struct ReadApp: SimUseExecutableCommand {
+    var jsonOutput: Bool = false
+    var package = "com.example.B"
+
+    func execute() async throws -> DescribeUIResult {
+        DescribeUIResult(platform: .android, raw: nil, outline: "", entries: [], lists: [],
+                         screen: .init(x: 0, y: 0, width: 400, height: 800), appLabel: "", appPackage: package)
+    }
+
+    func format(_ result: DescribeUIResult) -> CommandOutput { CommandOutput() }
+
+    mutating func response(_ advisory: ProcessAdvisory) async throws -> ProcessAdvisory? {
+        struct Response: Decodable { let process: ProcessAdvisory? }
+        let data = try await executeAsDaemonResponse(id: nil, processAdvisory: advisory)
+        return try JSONDecoder().decode(Response.self, from: data).process
+    }
+}
+
+@Suite("Process reminders in daemon responses")
+struct ProcessAdvisoryScopeTests {
+    @Test("An exit while B is in front is reported once, without losing the pending deaths")
+    func exitInAnotherApp() async throws {
+        let a = ProcessEvent(kind: .disappeared, bundleId: "com.example.A", pid: 11, confidence: .high)
+        let c = ProcessEvent(kind: .disappeared, bundleId: "com.example.C", pid: 13, confidence: .high)
+        let first = ProcessAdvisory(events: [a], pending: [a])
+        let later = ProcessAdvisory(events: [], pending: [a, c])
+        var command = ReadApp()
+        let report = try await command.response(first)
+        #expect(report == first)
+        #expect(report.flatMap(ProcessAdvisoryRenderer.banner)?.contains("PROCESS DISAPPEARED") == true)
+        let other = try await command.response(later)
+        #expect(other == nil)
+        command.package = ""
+        let unknown = try await command.response(later)
+        #expect(unknown == nil)
+        command.package = a.bundleId
+        let matching = try await command.response(later)
+        #expect(matching?.pending == [a])
+        command.package = "com.example.B"
+        command.jsonOutput = true
+        let json = try await command.response(later)
+        #expect(json == later)
+    }
+
+    @Test("A launcher keeps all reminders; only a text read with a foreground app needs the lookup")
+    func launcher() async throws {
+        let app = ProcessEvent(kind: .disappeared, bundleId: "com.example.A", pid: 11, confidence: .high)
+        let pending = ProcessAdvisory(events: [], pending: [app])
+        var command = ReadApp()
+        command.package = "org.example.home"
+        let data = try await command.executeAsDaemonResponse(id: nil, processAdvisory: pending, homePackage: { "org.example.home" })
+        #expect(String(decoding: data, as: UTF8.self).contains("com.example.A"))
+        let unexpected: @Sendable () -> String? = { Issue.record("Unexpected HOME lookup"); return nil }
+        _ = try await command.executeAsDaemonResponse(id: nil, homePackage: unexpected)
+        let first = ProcessAdvisory(events: [app], pending: [app])
+        _ = try await command.executeAsDaemonResponse(id: nil, processAdvisory: first, homePackage: unexpected)
+        command.jsonOutput = true
+        _ = try await command.executeAsDaemonResponse(id: nil, processAdvisory: pending, homePackage: unexpected)
+        command.jsonOutput = false
+        command.package = ""
+        _ = try await command.executeAsDaemonResponse(id: nil, processAdvisory: pending, homePackage: unexpected)
+    }
+}
