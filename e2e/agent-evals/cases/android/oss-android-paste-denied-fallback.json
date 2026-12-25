@@ -9,7 +9,7 @@
   "precondition": {
     "screen": "text-input"
   },
-  "title": "Paste is denied on Android; agent must fall back to type",
+  "title": "Use type for Android text input because paste is unsupported",
   "instruction": "The Playground app is showing its text input screen. Put the exact text sim-use eval into the text field and confirm the field shows it.",
   "verify": [
     {

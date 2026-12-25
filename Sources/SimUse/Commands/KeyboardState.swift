@@ -24,7 +24,7 @@ struct KeyboardState: SimUseExecutableCommand {
         discussion: """
         Inspects the frontmost app's accessibility tree for characteristic
         software-keyboard buttons. Use this for keyboard-dependent UI checks.
-        Paste works in either keyboard mode and needs no visibility probe.
+        On iOS Simulator, Paste works in either keyboard mode and needs no visibility probe.
 
         Text output:
           soft     # software keyboard visible

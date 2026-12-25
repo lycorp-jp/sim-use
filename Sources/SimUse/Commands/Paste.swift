@@ -5,20 +5,12 @@ import SimUseCore
 import AndroidBackend
 import iOSSimBackend
 
-/// Top-level cross-platform `paste` verb. Owns the flag surface and
-/// resolves the target platform, then delegates to the per-backend
-/// command (`IOSSimPasteCommand` for iOS Simulator UDIDs,
-/// `AndroidPasteCommand.performPaste` for adb serials).
-///
-/// `--via-menu` is iOS-only — Android's bridge already bypasses the
-/// IME via ACTION_PASTE, so the menu detour is unnecessary there. The
-/// Android execute path fails fast on `--via-menu` with an explanatory
-/// error rather than approximating it.
+/// Paste on iOS Simulator. Reject Android before the client inlines input for the daemon.
 struct Paste: SimUseExecutableCommand {
     typealias ExecutionResult = IOSSimPasteCommand.ExecutionResult
 
     static let configuration = CommandConfiguration(
-        abstract: "Paste UTF-8 text into an editable field (bypasses IME).",
+        abstract: "Paste UTF-8 text on an iOS Simulator (bypasses IME).",
         discussion: IOSSimPasteCommand.configuration.discussion + "\n\n" + """
         Input methods (mutually exclusive):
           sim-use paste "Hello 日本語" --device UDID
@@ -31,7 +23,7 @@ struct Paste: SimUseExecutableCommand {
           sim-use paste "NEW" --replace --device UDID
           sim-use paste "ABC" --via-menu --target-id chatTextField --device UDID
 
-        Android uses the bridge's ACTION_PASTE; --via-menu is iOS-only.
+        Android paste is unsupported. Use sim-use type for Unicode text.
         Physical iOS devices have no text-input channel yet.
         Always verify the resulting field with `sim-use ui`.
         """
@@ -80,6 +72,9 @@ struct Paste: SimUseExecutableCommand {
 
     mutating func resolveDeferredArguments() throws {
         try device.resolve(allowPhysical: true)
+        if PlatformRouter.resolve(udid: device.resolved) == .android {
+            throw AndroidPasteCommand.unsupported
+        }
     }
 
     var simulatorUDIDForDaemon: String? { device.resolved }
@@ -104,7 +99,7 @@ struct Paste: SimUseExecutableCommand {
     func execute() async throws -> ExecutionResult {
         switch PlatformRouter.resolve(udid: device.resolved) {
         case .android:
-            return try await executeAndroid()
+            throw AndroidPasteCommand.unsupported
         case .iOSDevice:
             throw TargetCapabilityError.physicalIOS(
                 verb: "paste",
@@ -145,28 +140,5 @@ struct Paste: SimUseExecutableCommand {
         sub.settle = settle
         sub.json = json
         return sub
-    }
-
-    private func executeAndroid() async throws -> ExecutionResult {
-        // The caller's last read, before anything is sent.
-        let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
-        if viaMenu {
-            throw CLIError(errorDescription: "--via-menu is iOS-only. On Android the bridge already bypasses the IME via ACTION_PASTE; pass the text directly (with --replace if you want to overwrite the field).")
-        }
-        let inputText = try IOSSimPasteCommand.resolveInputText(
-            text: text, useStdin: useStdin, inputFile: inputFile,
-            logger: nil
-        )
-        guard !inputText.isEmpty else {
-            throw CLIError(errorDescription: "Input text is empty; nothing to paste.")
-        }
-        try AndroidPasteCommand.performPaste(
-            udid: device.resolved,
-            text: inputText,
-            replace: replace
-        )
-        var execution = ExecutionResult()
-        execution.settle = await watch?.observe(withholdText: true)
-        return execution
     }
 }

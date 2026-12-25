@@ -10,8 +10,7 @@ import iOSSimBackend
 /// command (`IOSSimTypeCommand` for iOS Simulator UDIDs,
 /// `AndroidTypeCommand.performType` for adb serials).
 ///
-/// Android dispatch defaults to `clear: false` (append at caret) so
-/// it matches iOS HID's natural append behaviour. Callers wanting
+/// Android defaults to appending to the field's text. Callers wanting
 /// replace-mode on Android should use `sim-use android type --clear`
 /// directly.
 struct Type: SimUseExecutableCommand {
@@ -35,7 +34,9 @@ struct Type: SimUseExecutableCommand {
         • Use single quotes for text with special characters: 'Hello!'
         • For complex text or automation, prefer --stdin or --file methods
 
-        Character Support:
+        Android accepts Unicode, including CJK and emoji, without the clipboard.
+
+        iOS Simulator character support:
         • Only US keyboard characters are supported via HID keycodes
         • Supported: A-Z, a-z, 0-9, and symbols: !@#$%^&*()_+-={}[]|\\:";'<>?,./`~
         • Not supported: International characters (£€¥), accented letters (éñü), etc.

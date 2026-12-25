@@ -144,6 +144,7 @@ struct AndroidTypeFocusWaitTests {
                 Issue.record("expected applicationError")
                 continue
             }
+            #expect(message?.contains("sim-use paste") == false)
             #expect(mapped == code)
             #expect(message?.contains(needle) == true)
             if code == "no_focused_input" {
