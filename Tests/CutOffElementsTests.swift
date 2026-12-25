@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 @testable import iOSSimBackend
 import Foundation
+import SimUseCore
 import Testing
 
 /// A list of rows, 40 points high, in a panel that shows a part of the screen.
@@ -172,6 +173,29 @@ struct CutOffElementsTests {
         let roots = [node("App", y: 0, children: [node("Back", y: 40), node("Back", y: 40)])]
         #expect(CutOffElements.remove([element("Back", y: 40)], from: roots).count == 0)
         #expect(CutOffElements.remove([element("Back", y: 40), element("Back", y: 40)], from: roots).count == 2)
+    }
+
+    @Test("a search that fails keeps the tree")
+    func failedSearch() async throws {
+        struct Failure: Error {}
+        let result = try await AccessibilityRead.run {
+            try await CutOffElements.leaveOut(of: [node("App", y: 0, children: [node("A", y: 40)])], logger: SimUseLogger()) {
+                try await AccessibilityRead.requests(udid: "U") { throw Failure() }
+            }
+        }
+        #expect(CutOffElements.leafCount(of: result.roots) == 1)
+        #expect(result.count == 0)
+    }
+
+    @Test("a search without an answer fails the read")
+    func searchWithoutAnswer() async {
+        await #expect(throws: AccessibilityNoAnswerError(udid: "U", detail: "No answer.")) {
+            try await AccessibilityRead.run {
+                _ = try await CutOffElements.leaveOut(of: [node("App", y: 0, children: [node("A", y: 40)])], logger: SimUseLogger()) {
+                    try await AccessibilityRead.requests(udid: "U") { throw CLIError(errorDescription: "No answer.") }
+                }
+            }
+        }
     }
 
     @Test("counts the elements without children")

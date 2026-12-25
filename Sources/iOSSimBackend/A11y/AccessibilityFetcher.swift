@@ -359,19 +359,14 @@ public struct AccessibilityFetcher {
         var cutOffAdvisory: CommandAdvisory?
         if maxProbes > 0, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
-            do {
-                let cutOff = try cutOffElements(
+            let remaining = try await CutOffElements.leaveOut(of: roots, logger: logger) {
+                try await cutOffElements(
                     of: target, roots: roots, display: display,
                     displayId: routing.accessibilityDisplayID, calibration: calibration)
-                let remaining = CutOffElements.remove(cutOff, from: roots)
-                tree = remaining.roots as NSArray
-                cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
-                perf.note("cut off found=\(cutOff.count) removed=\(remaining.count)")
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                logger.info().log("Could not look for elements that are cut off, keeping the tree: \(error.localizedDescription)")
             }
+            tree = remaining.roots as NSArray
+            cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
+            perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
         }
         let data = try serializeAccessibilityInfo(tree)
@@ -410,7 +405,7 @@ public struct AccessibilityFetcher {
     /// The elements of the frontmost app that have a place on the screen but do not get a touch there.
     private static func cutOffElements(
         of target: Simulator, roots: [[String: Any]], display: CGRect, displayId: UInt32, calibration: OrientationCalibration
-    ) throws -> [CutOffElements.Element] {
+    ) async throws -> [CutOffElements.Element] {
         struct ID: Hashable {
             let pid: Int32
             let object: UInt64
@@ -419,31 +414,33 @@ public struct AccessibilityFetcher {
         try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         let client = TranslatorClient(device: target.device)
         defer { OperationStats.count { $0.otherReads += client.requestCount } }
-        try Task.checkCancellation()
-        let front = try client.frontmostApplication(display: 0)
-        try Task.checkCancellation()
-        // Another app came to the front after the tree was read.
-        guard let app = front, Int(app.pid) == (roots[0]["pid"] as? NSNumber)?.intValue else { return [] }
-        func list(_ attribute: Int) throws -> [AXPTranslationObject] {
+        return try await AccessibilityRead.requests(udid: target.udid) {
             try Task.checkCancellation()
-            return try client.guestAttribute(attribute, of: app) as? [AXPTranslationObject] ?? []
+            let front = try client.frontmostApplication(display: 0)
+            try Task.checkCancellation()
+            // Another app came to the front after the tree was read.
+            guard let app = front, Int(app.pid) == (roots[0]["pid"] as? NSNumber)?.intValue else { return [] }
+            func list(_ attribute: Int) throws -> [AXPTranslationObject] {
+                try Task.checkCancellation()
+                return try client.guestAttribute(attribute, of: app) as? [AXPTranslationObject] ?? []
+            }
+            let visible = Set(try list(WebControlRecovery.visibleElementsAttribute).map(ID.init))
+            try Task.checkCancellation()
+            guard !visible.isEmpty else { return [] }
+            let all = try list(CutOffElements.allElementsAttribute)
+            let elements = Dictionary(all.map { (ID($0), $0) }, uniquingKeysWith: { first, _ in first })
+            var read: [ID: CutOffElements.Element] = [:]
+            let found = try CutOffElements.find(
+                all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
+                frame: { id in
+                    guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
+                          let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
+                    read[id] = .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
+                    return frame
+                },
+                hitTest: { try client.hitTest(calibration.probeCGPoint($0), display: displayId).map(ID.init) })
+            return found.compactMap { read[ID(all[$0])] }
         }
-        let visible = Set(try list(WebControlRecovery.visibleElementsAttribute).map(ID.init))
-        try Task.checkCancellation()
-        guard !visible.isEmpty else { return [] }
-        let all = try list(CutOffElements.allElementsAttribute)
-        let elements = Dictionary(all.map { (ID($0), $0) }, uniquingKeysWith: { first, _ in first })
-        var read: [ID: CutOffElements.Element] = [:]
-        let found = try CutOffElements.find(
-            all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
-            frame: { id in
-                guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
-                      let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
-                read[id] = .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
-                return frame
-            },
-            hitTest: { try client.hitTest(calibration.probeCGPoint($0), display: displayId).map(ID.init) })
-        return found.compactMap { read[ID(all[$0])] }
     }
 
     /// Reads the tree that the app gives to a test client, finds the elements to

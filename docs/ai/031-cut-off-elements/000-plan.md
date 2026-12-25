@@ -5,7 +5,7 @@
 | **Status** | Implemented, in review |
 | **Anchor date** | 2026-12-25 |
 | **Primary PRs** | (fill in on merge) |
-| **Related** | [016 UI baseline](../016-ui-baseline/000-plan.md) (`sheet`, `sheet-scrolled`), [028 web elements](../028-web-visible-elements/000-plan.md) (attribute 3015, `TranslatorClient`) |
+| **Related** | [016 UI baseline](../016-ui-baseline/000-plan.md) (`sheet`, `sheet-scrolled`), [028 web elements](../028-web-visible-elements/000-plan.md) (attribute 3015, `TranslatorClient`), [030 tree reader](../030-accessibility-tree-reader/000-plan.md) |
 
 ## Background
 
@@ -58,6 +58,10 @@ The time for the two lists grows with the number of elements. On an iPad mini
 (iOS 26.5, median of 5) it was 19 ms for 91 elements, the densest native scene
 of the baseline, 57 ms for 500, 134 ms for 1,000 and 412 ms for 3,000. So a tree
 with more than 500 leaves is not checked.
+
+**Errors.** The requests run in `AccessibilityRead.requests` (see 030). When the
+service does not answer, the whole read fails. After another error, the tree
+stays as it is.
 
 **Off switch.** `--max-probes 0` turns the step off.
 

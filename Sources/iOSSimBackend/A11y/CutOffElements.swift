@@ -146,6 +146,23 @@ enum CutOffElements {
         return (result, count)
     }
 
+    /// Takes the elements that `find` returns out of `roots`. When it fails, `roots` stay as they are.
+    /// When the service does not answer, `AccessibilityRead` keeps that, and the read of the screen fails.
+    static func leaveOut(
+        of roots: [[String: Any]], logger: SimUseLogger, find: () async throws -> [Element]
+    ) async throws -> (roots: [[String: Any]], found: Int, count: Int) {
+        do {
+            let elements = try await find()
+            let remaining = remove(elements, from: roots)
+            return (remaining.roots, elements.count, remaining.count)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            logger.info().log("Could not look for elements that are cut off, keeping the tree: \(error.localizedDescription)")
+            return (roots, 0, 0)
+        }
+    }
+
     static func advisory(count: Int) -> CommandAdvisory? {
         guard count > 0 else { return nil }
         let subject = count == 1 ? "1 element is" : "\(count) elements are"
