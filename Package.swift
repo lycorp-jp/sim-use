@@ -67,7 +67,10 @@ let fbLinkerFlags: [String] = frameworks.filter { $0.policy == "force-load" }.fl
     ]
 } + privateModules.filter { $0.policy == "weak-link" }.flatMap {
     ["-Xlinker", "-weak_library", "-Xlinker", "\(privateHeadersDir)/\($0.name)/\($0.name).tbd"]
-}
+} + [
+    // The stub of idb does not list the classes that TranslatorClient uses.
+    "-Xlinker", "-weak_library", "-Xlinker", "\(Context.packageDirectory)/LinkerStubs/AccessibilityPlatformTranslation.tbd",
+]
 #endif
 
 #if os(Linux)

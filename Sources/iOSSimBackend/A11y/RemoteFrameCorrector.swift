@@ -40,6 +40,8 @@ final class RemoteFrameCorrector {
     struct Result {
         let tree: AnyObject
         let advisory: CommandAdvisory?
+        /// Some frames in `tree` are not the ones that their elements report.
+        var hasMovedFrames = false
     }
 
     static let unknownPlaceAdvisory = CommandAdvisory(
@@ -83,12 +85,12 @@ final class RemoteFrameCorrector {
             recovered = try await recovery(corrector.treeWithSceneRoots(tree)) { try await corrector.probe($0) }
         }
         guard !corrector.unplaced.isEmpty, let roots = recovered as? [[String: Any]] else {
-            return Result(tree: recovered, advisory: nil)
+            return Result(tree: recovered, advisory: nil, hasMovedFrames: !corrector.scenes.isEmpty)
         }
         if verifyWebFocus {
             corrector.verifiedEditor = await corrector.verifyEditor(in: roots)
         }
-        return Result(tree: roots.map(corrector.withoutUnknownFrames) as NSArray, advisory: unknownPlaceAdvisory)
+        return Result(tree: roots.map(corrector.withoutUnknownFrames) as NSArray, advisory: unknownPlaceAdvisory, hasMovedFrames: true)
     }
 
     /// Corrects the result of one hit-test at `point`.

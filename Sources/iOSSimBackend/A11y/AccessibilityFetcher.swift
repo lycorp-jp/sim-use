@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import CompanionUtilities
 import FBControlCore
+import AccessibilityPlatformTranslation
 import FBSimulatorControl
 import Foundation
 import SimUseCore
@@ -341,6 +342,20 @@ public struct AccessibilityFetcher {
         if !confirmed.isEmpty, let base = tree as? [[String: Any]] {
             tree = DeepRead.append(confirmed, to: base) as NSArray
         }
+
+        // `maxProbes` 0 asks for the tree without a search. In a moved scene, the frames of the
+        // list and of the tree are not in the same space.
+        var webAdvisory: CommandAdvisory?
+        if maxProbes > 0, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
+            let completed = try await WebControlRecovery.complete(
+                roots, display: display, logger: logger,
+                list: { try visibleWebElements(of: target, appPid: (roots[0]["pid"] as? NSNumber)?.intValue) },
+                probe: recoveryProbe)
+            tree = completed.roots as NSArray
+            webAdvisory = completed.advisory
+            perf.note("web controls listed=\(completed.listed) added=\(completed.added)")
+            perf.stage("web controls")
+        }
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {
@@ -349,9 +364,27 @@ public struct AccessibilityFetcher {
         }
         perf.finish()
         return FetchResult(
-            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory, routing: routing,
+            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory ?? webAdvisory, routing: routing,
             displayTag: displayTag, deepRead: deepReport
         )
+    }
+
+    /// The visible elements of the web pages of the frontmost app, with the attributes that show
+    /// which ones the tree does not have.
+    private static func visibleWebElements(
+        of target: Simulator, appPid: Int?
+    ) throws -> WebControlRecovery.Listing {
+        try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
+        let client = TranslatorClient(device: target.device)
+        defer { OperationStats.count { $0.otherReads += client.requestCount } }
+        // Another app came to the front after the tree was read.
+        guard let app = try client.frontmostApplication(display: 0), Int(app.pid) == appPid else { return .init() }
+        let visible = try client.guestAttribute(WebControlRecovery.visibleElementsAttribute, of: app) as? [AXPTranslationObject] ?? []
+        return try WebControlRecovery.listing(of: visible.filter { Int($0.pid) != appPid }) { element in
+            let values = try client.values([.frame, .role], of: element)
+            guard let frame = (values?[.frame] as? NSValue)?.rectValue, let role = values?[.role] as? NSNumber else { return nil }
+            return .init(pid: Int(element.pid), frame: frame, isText: role.intValue == WebControlRecovery.staticTextRole)
+        }
     }
 
     /// Reads the tree that the app gives to a test client, finds the elements to
