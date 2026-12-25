@@ -184,37 +184,6 @@ private struct FakeRetryOptOutCommand: SimUseExecutableCommand {
 @MainActor
 struct DaemonClientInvokeErrorRoutingTests {
 
-    private func startTestDaemon(
-        udid: String,
-        baseDirectory: URL
-    ) async throws -> (DaemonPaths, Task<Void, Error>) {
-        let paths = DaemonPaths(udid: udid, baseDirectory: baseDirectory)
-        try paths.ensureBaseDirectory()
-        let server = DaemonServer(udid: udid, idleTimeout: 30, paths: paths)
-        let task = Task { try await server.run() }
-        for _ in 0..<50 {
-            if FileManager.default.fileExists(atPath: paths.socketURL.path),
-               paths.readPidfile() != nil {
-                return (paths, task)
-            }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        task.cancel()
-        throw TestError.daemonNeverReady
-    }
-
-    enum TestError: Error { case daemonNeverReady }
-
-    // Delegates to the shared gate so this suite's parser window can't
-    // overlap another suite's (they all mutate the process-global
-    // `DaemonDispatch.commandParser` across `await`s).
-    private func withParser(
-        _ parser: ((@MainActor ([String]) throws -> ParsableCommand))?,
-        body: () async throws -> Void
-    ) async throws {
-        try await withExclusiveCommandParser(parser, body: body)
-    }
-
     private struct SuccessEnvelope: Decodable {
         let ok: Bool
         let data: FakeFlakyCommand.Payload
@@ -225,12 +194,10 @@ struct DaemonClientInvokeErrorRoutingTests {
         let tmp = try makeTempDirectory()
         defer { removeTempDirectory(tmp) }
         let udid = "TEST-PASTE-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(udid: udid, baseDirectory: tmp)
-        defer { task.cancel() }
         FakePasteState.executions = 0
         FakePasteState.actions = []
         FakePasteState.failDuringSend = failDuringSend
-        try await withParser({ _ in FakePasteCompletionCommand() }) {
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakePasteCompletionCommand() }) { _ in
             do {
                 _ = try await DaemonClient.invoke(
                     command: command, args: [], udid: udid,
@@ -246,11 +213,10 @@ struct DaemonClientInvokeErrorRoutingTests {
                 #expect(message.contains("Verify the field before retrying"))
                 #expect(!message.contains("No translation object"))
             }
+
+            #expect(FakePasteState.executions == 1)
+            #expect(FakePasteState.actions == ["Paste"])
         }
-        #expect(FakePasteState.executions == 1)
-        #expect(FakePasteState.actions == ["Paste"])
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2)
-        _ = try? await task.value
     }
 
     @Test("A later batch failure never replays a completed or ambiguous Paste", arguments: [false, true])
@@ -258,12 +224,10 @@ struct DaemonClientInvokeErrorRoutingTests {
         let tmp = try makeTempDirectory()
         defer { removeTempDirectory(tmp) }
         let udid = "TEST-BATCH-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(udid: udid, baseDirectory: tmp)
-        defer { task.cancel() }
         FakeBatchReplayState.executions = 0
         FakeBatchReplayState.actions = []
         FakeBatchReplayState.continueOnError = continueOnError
-        try await withParser({ _ in FakeMultiStepBatchCommand() }) {
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakeMultiStepBatchCommand() }) { _ in
             do {
                 _ = try await DaemonClient.invoke(
                     command: "batch", args: [], udid: udid,
@@ -283,11 +247,10 @@ struct DaemonClientInvokeErrorRoutingTests {
                     #expect(message.contains("Verify the field before retrying"))
                 }
             }
+
+            #expect(FakeBatchReplayState.executions == 1)
+            #expect(FakeBatchReplayState.actions == ["first Paste"])
         }
-        #expect(FakeBatchReplayState.executions == 1)
-        #expect(FakeBatchReplayState.actions == ["first Paste"])
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2)
-        _ = try? await task.value
     }
 
     @Test("Parsed iOS batches opt out of transient request replay")
@@ -302,7 +265,7 @@ struct DaemonClientInvokeErrorRoutingTests {
     ])
     func optedOutFailureRouting(message: String) async throws {
         FakeCommandState.reset(failures: 1, message: message)
-        try await withParser({ _ in FakeRetryOptOutCommand() }) {
+        try await withExclusiveCommandParser({ _ in FakeRetryOptOutCommand() }) {
             let outcome = await DaemonDispatch.handle(
                 DaemonRequest(cmd: "batch", args: []),
                 snapshot: .init(pid: getpid(), startTime: Date(), udid: "TEST-RETRY-POLICY", simUseVersion: "fixture")
@@ -331,13 +294,11 @@ struct DaemonClientInvokeErrorRoutingTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-REMOTE-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(udid: udid, baseDirectory: tmp)
-        defer { task.cancel() }
-        let pidBefore = paths.readPidfile()
 
         FakeCommandState.reset(failures: .max, message: "fixture: element not found")
 
-        try await withParser({ _ in FakeFlakyCommand() }) {
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakeFlakyCommand() }) { paths in
+            let pidBefore = paths.readPidfile()
             do {
                 _ = try await DaemonClient.invoke(
                     command: "fake-flaky",
@@ -354,16 +315,13 @@ struct DaemonClientInvokeErrorRoutingTests {
                 #expect(message.contains("fixture: element not found"))
                 #expect(kind == .other)
             }
+
+            // The daemon answered; it is healthy. Its files must survive
+            // and the command must have executed exactly once.
+            #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
+            #expect(paths.readPidfile() == pidBefore)
+            #expect(FakeCommandState.executeCount == 1)
         }
-
-        // The daemon answered; it is healthy. Its files must survive
-        // and the command must have executed exactly once.
-        #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
-        #expect(paths.readPidfile() == pidBefore)
-        #expect(FakeCommandState.executeCount == 1)
-
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
     }
 
     @Test("transient_booting is retried once against the same daemon, then succeeds")
@@ -372,9 +330,6 @@ struct DaemonClientInvokeErrorRoutingTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-TRANSIENT-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(udid: udid, baseDirectory: tmp)
-        defer { task.cancel() }
-        let pidBefore = paths.readPidfile()
 
         // Message shape matches DaemonErrorKind.classify's
         // transient_booting detection.
@@ -383,7 +338,8 @@ struct DaemonClientInvokeErrorRoutingTests {
             message: "Simulator is unavailable as it is not booted"
         )
 
-        try await withParser({ _ in FakeFlakyCommand() }) {
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakeFlakyCommand() }) { paths in
+            let pidBefore = paths.readPidfile()
             let responseData = try await DaemonClient.invoke(
                 command: "fake-flaky",
                 args: [],
@@ -394,13 +350,10 @@ struct DaemonClientInvokeErrorRoutingTests {
             let envelope = try JSONDecoder().decode(SuccessEnvelope.self, from: responseData)
             #expect(envelope.ok == true)
             #expect(envelope.data.value == "ok")
+
+            #expect(FakeCommandState.executeCount == 2)
+            #expect(paths.readPidfile() == pidBefore)
         }
-
-        #expect(FakeCommandState.executeCount == 2)
-        #expect(paths.readPidfile() == pidBefore)
-
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
     }
 
     @Test("Cancellation during the retry delay propagates without killing the daemon")
@@ -409,19 +362,14 @@ struct DaemonClientInvokeErrorRoutingTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-CANCEL-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(udid: udid, baseDirectory: tmp)
-        defer { task.cancel() }
-        let pidBefore = paths.readPidfile()
 
         FakeCommandState.reset(
             failures: .max,
             message: "Simulator is unavailable as it is not booted"
         )
 
-        // The closure handles every error itself (invoke runs in an
-        // unstructured Task whose result is consumed by do/catch); the
-        // `try` is for `withParser` acquiring the shared parser gate.
-        try await withParser({ _ in FakeFlakyCommand() }) {
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakeFlakyCommand() }) { paths in
+            let pidBefore = paths.readPidfile()
             // Long retry delay so the cancel lands inside the retry
             // sleep — the only suspension point on the fast path.
             let invokeTask = Task {
@@ -445,16 +393,13 @@ struct DaemonClientInvokeErrorRoutingTests {
             } catch {
                 Issue.record("expected CancellationError, got \(error)")
             }
+
+            // A cancelled call must not be misread as a stale daemon: no
+            // file cleanup, no respawn, no re-execution.
+            #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
+            #expect(paths.readPidfile() == pidBefore)
+            #expect(FakeCommandState.executeCount == 1)
         }
-
-        // A cancelled call must not be misread as a stale daemon: no
-        // file cleanup, no respawn, no re-execution.
-        #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
-        #expect(paths.readPidfile() == pidBefore)
-        #expect(FakeCommandState.executeCount == 1)
-
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
     }
 
     @Test("Non-finite retry delay is tolerated instead of trapping")
@@ -463,8 +408,6 @@ struct DaemonClientInvokeErrorRoutingTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-INF-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(udid: udid, baseDirectory: tmp)
-        defer { task.cancel() }
 
         FakeCommandState.reset(
             failures: 1,
@@ -474,7 +417,7 @@ struct DaemonClientInvokeErrorRoutingTests {
         // `transientRetryDelay` is public API: a non-finite value must
         // not trap in the nanosecond conversion. Semantics: skip the
         // pause and retry immediately.
-        try await withParser({ _ in FakeFlakyCommand() }) {
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakeFlakyCommand() }) { _ in
             let responseData = try await DaemonClient.invoke(
                 command: "fake-flaky",
                 args: [],
@@ -484,11 +427,9 @@ struct DaemonClientInvokeErrorRoutingTests {
             )
             let envelope = try JSONDecoder().decode(SuccessEnvelope.self, from: responseData)
             #expect(envelope.ok == true)
-        }
-        #expect(FakeCommandState.executeCount == 2)
 
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
+            #expect(FakeCommandState.executeCount == 2)
+        }
     }
 
     @Test("transient_booting persisting past one retry propagates without further attempts")
@@ -497,15 +438,13 @@ struct DaemonClientInvokeErrorRoutingTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-TRANSIENT2-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(udid: udid, baseDirectory: tmp)
-        defer { task.cancel() }
 
         FakeCommandState.reset(
             failures: .max,
             message: "Simulator is unavailable as it is not booted"
         )
 
-        try await withParser({ _ in FakeFlakyCommand() }) {
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakeFlakyCommand() }) { paths in
             do {
                 _ = try await DaemonClient.invoke(
                     command: "fake-flaky",
@@ -522,15 +461,12 @@ struct DaemonClientInvokeErrorRoutingTests {
                 }
                 #expect(kind == .transientBooting)
             }
+
+            // Exactly one retry: original attempt + one re-send.
+            #expect(FakeCommandState.executeCount == 2)
+            // The daemon stays up — booting is the simulator's problem,
+            // not the daemon's.
+            #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
         }
-
-        // Exactly one retry: original attempt + one re-send.
-        #expect(FakeCommandState.executeCount == 2)
-        // The daemon stays up — booting is the simulator's problem,
-        // not the daemon's.
-        #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
-
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
     }
 }
