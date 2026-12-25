@@ -394,6 +394,37 @@ The command exits 0 in all of them, because the action was sent. After `type` an
 
 A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. By default, the actions above wait for the screen to settle. If you use `--no-wait` to change pages, wait until an element that only the old page has goes away before you run `ui`. A screen that changes by itself, such as an automatic step to the next page, can give such a read too, and so can an action whose page animation is longer than about 1 s: `sent, changed … settled` can then show both pages. When a result mixes two pages, wait in the same way and read again.
 
+### Confirming the result of a tap
+
+Name the result, and `tap` confirms it in the same command:
+
+```bash
+sim-use tap @7 --expect "Order placed" --device $UDID              # this name must appear
+sim-use tap --label "Order 1024" --expect-gone "New order" --device $UDID   # this name must go away
+```
+
+```
+✓ Tap at (201.0, 700.0) completed successfully
+confirmed: StaticText "Order placed" appeared after 0.84s
+sent, changed: +2 -1 compared with your last read, settled after 1.35s
+…
+```
+
+`--expect-id` and `--expect-label-contains` are other forms of `--expect`. With `--expect` and `--expect-gone` together, both must hold. `--expect-timeout` defaults to 5 s.
+
+| Result | Exit code | Was the tap sent? |
+| --- | --- | --- |
+| Confirmed | 0 | Once |
+| The result did not come in time | 1 | Once. The output shows what changed instead. |
+| The screen could not be read after the tap | 1 | Once. Run `ui` before anything else. |
+| The screen already shows the result, or the element that must go away is not there | 1 | No, because such a result proves nothing. |
+
+The tap is never sent a second time. With `--json` the confirmed result is in `data.expect`; a failure has `sent`, and `settle` when the screen was watched after the tap.
+
+One read with the element is enough for `--expect`, so a short message counts. An element of `--expect-gone` must still be gone on the last read. For a page change use `--expect-gone` with a name that only the old page has: elements of the new page can be listed while the old page is still there. Do not use the title of the old page, because it often becomes the back button of the new one.
+
+The options are for `tap` on simulators and Android. They cannot be combined with `--no-wait` and are not available in `ios batch` steps or on physical iOS devices.
+
 ### Waiting
 
 `wait` reads the screen until a condition holds and sends nothing to the device. Use it instead of `sleep` when the result of an action arrives late.

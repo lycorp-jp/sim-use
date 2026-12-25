@@ -62,6 +62,8 @@ struct Tap: SimUseExecutableCommand {
           sim-use tap -x 540 -y 1268                                   # raw coordinates (last resort)
           sim-use tap --point 540,1268                                 # same, coordinate-pair form
           sim-use tap -x 540 -y 200 --coordinate-space ui              # outline (visual-space) coordinates on a rotated device
+          sim-use tap @7 --expect "Order placed"                       # one tap, and confirm that this name appears
+          sim-use tap @7 --expect-gone "New order"                     # one tap, and confirm that the old page is gone
           sim-use tap @11 --duration 0                                 # one combined HID event, without the default hold of 0.03 s
         """
     )
@@ -90,6 +92,8 @@ struct Tap: SimUseExecutableCommand {
 
     @OptionGroup var settle: SettleOptions
 
+    @OptionGroup var expect: ExpectOptions
+
     @OptionGroup var device: DeviceOptions
 
     @OptionGroup var json: JSONOutputOptions
@@ -113,6 +117,7 @@ struct Tap: SimUseExecutableCommand {
         try timing.validate()
         try TapTimingOptions.validateDuration(duration)
         try multiTouch.validate()
+        try expect.validate(settle: settle)
     }
 
     func execute() async throws -> ExecutionResult {
@@ -149,6 +154,7 @@ struct Tap: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
+            expectation: expect.expectation,
             deepRead: deepRead.mode,
             touch: .activation
         )
@@ -181,6 +187,7 @@ struct Tap: SimUseExecutableCommand {
         )
         let explicit = try TapCoordinateResolver.resolve(x: targeting.pointX, y: targeting.pointY, point: targeting.point)
         let watch = AndroidActionSettle.begin(udid: device.resolved, options: settle)
+        let expecting = try watch?.expect(expect.expectation)
         let result = try AndroidTapCommand.performTap(
             udid: device.resolved,
             alias: alias,
@@ -191,7 +198,9 @@ struct Tap: SimUseExecutableCommand {
             multiTouch: multiTouch
         )
         var execution = ExecutionResult(x: Double(result.x), y: Double(result.y))
-        execution.settle = await watch?.observe()
+        let observation = await watch?.observe(expecting: expecting)
+        execution.settle = observation
+        execution.expect = observation.flatMap { expecting?.result($0) }
         return execution
     }
 
@@ -208,7 +217,8 @@ struct Tap: SimUseExecutableCommand {
             targeting: targeting,
             duration: duration,
             timing: timing,
-            multiTouch: multiTouch
+            multiTouch: multiTouch,
+            expectation: expect.expectation
         ) {
             throw rejection
         }
@@ -254,7 +264,8 @@ struct Tap: SimUseExecutableCommand {
         targeting: TapTargetingOptions,
         duration: Double?,
         timing: TapTimingOptions,
-        multiTouch: MultiTouchOptions
+        multiTouch: MultiTouchOptions,
+        expectation: ActionExpectation? = nil
     ) -> TargetCapabilityError? {
         let interact = "Interact through accessibility actions instead: `sim-use ui` reads the outline, then `sim-use tap '#<id>'` or `--label` activates an element."
         if targeting.hasExplicitCoordinates {
@@ -304,6 +315,13 @@ struct Tap: SimUseExecutableCommand {
                 verb: "tap --wait-timeout",
                 reason: "element polling would re-read the multi-second device tree on every tick.",
                 alternative: "Re-run the tap after the UI settles (a full tree read costs seconds on this channel)."
+            )
+        }
+        if expectation != nil {
+            return .physicalIOS(
+                verb: "tap --expect",
+                reason: "one read of the device tree takes seconds on this channel, too long to watch for the result of a tap.",
+                alternative: "Run the tap without --expect options, then read the screen with `sim-use ui`."
             )
         }
         switch alias.flatMap(OutlineAliasResolver.parse) {

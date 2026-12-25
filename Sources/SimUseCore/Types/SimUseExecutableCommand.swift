@@ -99,6 +99,15 @@ extension SimUseExecutableCommand {
                 try resolveDeferredArguments()
                 await clientPreflight()
                 let resolved = try await resolveExecutionResult()
+                if let failure = (resolved.result as? ActionFailureProviding)?.actionFailure {
+                    JSONEnvelopeWriter.writeError(
+                        failure,
+                        processAdvisory: resolved.processAdvisory,
+                        advisory: resolved.advisory,
+                        stats: resolved.stats
+                    )
+                    Darwin.exit(1)
+                }
                 try emitJSONSuccess(
                     resolved.result,
                     processAdvisory: resolved.processAdvisory,
@@ -141,6 +150,7 @@ extension SimUseExecutableCommand {
                                resolveMs, formatMs, emitMs, output.stdout.utf8.count).utf8
                     ))
                 }
+                if let failure = (result as? ActionFailureProviding)?.actionFailure { throw failure }
                 return
             } catch {
                 // Text-mode error path. ArgumentParser would otherwise

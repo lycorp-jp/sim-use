@@ -571,6 +571,10 @@ public struct AccessibilityFetcher {
     ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
         let result = try await fetchAccessibilityInfo(
             for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false, deepRead: deepRead)
+        return (try roots(of: result), result.calibration)
+    }
+
+    static func roots(of result: FetchResult) throws -> [AccessibilityElement] {
         let decoder = JSONDecoder()
 
         // The root shape is normally an array of elements (nested-format output
@@ -579,11 +583,10 @@ public struct AccessibilityFetcher {
         // root should trigger the fallback; any other decoding error must bubble
         // up so we don't silently hide real bugs in element decoding.
         do {
-            return (try decoder.decode([AccessibilityElement].self, from: result.data), result.calibration)
+            return try decoder.decode([AccessibilityElement].self, from: result.data)
         }
         catch let DecodingError.typeMismatch(_, context) where context.codingPath.isEmpty {
-            let root = try decoder.decode(AccessibilityElement.self, from: result.data)
-            return ([root], result.calibration)
+            return [try decoder.decode(AccessibilityElement.self, from: result.data)]
         }
     }
 
