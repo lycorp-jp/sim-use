@@ -255,7 +255,7 @@ When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -720,6 +720,20 @@ The outline uses region banding (`[Top]` / `[Content]` / `[Bottom]` / declared `
 
 A list cluster detector runs on every snapshot and attaches `#N` aliases to detected list cells — outline lines render as `@N #M` (dominant list) or `@N #M@S` (scope `S>1`). The `--json` envelope adds a `lists` array (one summary per cluster, ordered by detector score, dominant first) and per-cell membership under `entries[*].aliases.list`.
 
+### Apps: install, launch, terminate
+
+```bash
+sim-use install build/MyApp.app --device $UDID                 # .apk on Android
+sim-use launch com.example.app --device $UDID                  # comes to the front if it is running
+sim-use launch com.example.app --restart --device $UDID        # always a new process
+sim-use launch com.example.app --device $UDID -- -SkipOnboarding YES   # app arguments, iOS Simulator only
+sim-use terminate com.example.app --device $UDID
+```
+
+`launch` waits until the screen stops changing (up to 3 s) and prints it with `@N` numbers, so no `ui` is necessary before the first tap; `--no-wait` returns at once. It fails when the process exits during that time, and does not launch the app again. A running app cannot get new arguments, so `launch … -- <arguments>` then needs `--restart`.
+
+Unlike `simctl` and `adb`, these commands tell the crash detection which app they stopped, so the next command prints no `PROCESS DISAPPEARED` for it. Crashes of this app after the launch, and of other apps, are still reported. `install` keeps the data of an installed version. To remove an app or its data, use `simctl` or `adb`.
+
 ### App state & crash detection
 
 ```bash
@@ -728,7 +742,7 @@ sim-use app-state --bundle-id com.example.app --device $UDID  # running | not_ru
 sim-use app-state --reset --device $UDID                      # re-baseline crash detection
 ```
 
-While the daemon drives a device, it watches for the target process disappearing between commands and surfaces a banner on the next `ui` call. The signal is process liveness (not foreground identity), so backgrounding for a permission dialog or share sheet never false-fires. On Android, `ui` also detects the AOSP system crash dialog directly from the accessibility tree. Call `app-state --reset` after an intentional relaunch; `SIM_USE_NO_CRASH_DETECT=1` disables detection entirely.
+While the daemon drives a device, it watches for the target process disappearing between commands and surfaces a banner on the next `ui` call. The signal is process liveness (not foreground identity), so backgrounding for a permission dialog or share sheet never false-fires. On Android, `ui` also detects the AOSP system crash dialog directly from the accessibility tree. Call `app-state --reset` after you stopped or launched an app with another tool; `SIM_USE_NO_CRASH_DETECT=1` disables detection entirely.
 
 ### Daemon
 
@@ -816,6 +830,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 | `button`, `keyboard-state`, `wait` | ✅ | ✅ | ❌ |
 | `record-video`, `stream-video` | ✅ | ✅ | ❌ use `screenshot` |
 | `ios key` / `key-combo` / `key-sequence` / `batch` | ✅ | ❌ | ❌ |
+| `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ❌ use `xcrun devicectl device` |
 | `app-state` | ✅ | ✅ | ❌ |
 
 Pass a physical UDID to a `sim-use ios <verb>` (simulator-only by contract) and it fails fast with a pointer back to the routed verbs.

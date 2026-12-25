@@ -142,6 +142,9 @@ struct SimUse: AsyncParsableCommand {
             RecordVideo.self,
             StreamVideo.self,
             Screenshot.self,
+            Launch.self,
+            Terminate.self,
+            Install.self,
             AppState.self,
             Viewer.self,
             // Daemon + spike helpers.

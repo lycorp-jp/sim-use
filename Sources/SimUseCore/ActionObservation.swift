@@ -129,11 +129,13 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         case .changed:
             out.append("sent, changed: \(counts) compared with your last read, settled after \(after)s")
         case .noChange:
+            // The screen itself is the answer of a launch, so it needs no advice.
+            let explains = advice && (screen == nil || appChange != nil)
             out.append("sent, no change compared with your last read, settled after \(after)s"
-                + (advice ? ". This does not prove that the action had no effect." : "") + waitAdvice)
+                + (explains ? ". This does not prove that the action had no effect." + waitAdvice : advice ? "." : ""))
         case .noBaseline:
-            out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements. "
-                + "There was no earlier read to compare with: run `sim-use ui` to see the screen.")
+            out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements."
+                + (screen == nil ? " There was no earlier read to compare with: run `sim-use ui` to see the screen." : ""))
         case .notSettled:
             out.append("sent, not settled: the screen was still changing after \(after)s"
                 + (counts.isEmpty ? "" : " (\(counts) so far)")
@@ -152,6 +154,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         if let screen {
             out.append("The screen now:")
             out.append(screen.trimmingCharacters(in: .newlines))
+            if outcome == .noBaseline { return out.joined(separator: "\n") }
             out.append(appChange == nil
                 ? "Your earlier @N still name the same elements; new elements have new numbers."
                 : "Every @N above is new, and your earlier ones name nothing now.")
@@ -187,6 +190,9 @@ public enum ActionSettle {
         public var lineLimit: Int
         /// Set for actions that enter text.
         public var withholdText: Bool
+        /// Give the whole screen, also when it did not change or there was
+        /// no earlier read. Set for a launch: its answer is the first screen.
+        public var wholeScreen: Bool
 
         public init(
             quiet: TimeInterval,
@@ -194,7 +200,8 @@ public enum ActionSettle {
             pollInterval: TimeInterval = 0.25,
             idle: TimeInterval = 1,
             lineLimit: Int = 20,
-            withholdText: Bool = false
+            withholdText: Bool = false,
+            wholeScreen: Bool = false
         ) {
             self.quiet = quiet
             self.timeout = timeout
@@ -202,6 +209,7 @@ public enum ActionSettle {
             self.idle = idle
             self.lineLimit = lineLimit
             self.withholdText = withholdText
+            self.wholeScreen = wholeScreen
         }
     }
 
@@ -248,9 +256,13 @@ public enum ActionSettle {
         fetch: (_ complete: Bool) async throws -> WaitSnapshot
     ) async -> Result {
         await OperationStats.settle(end: { $0.observation.settleEnd }) {
-            await watch(
-                baseline: baseline, highest: highest, settings: settings, expecting: expecting,
-                now: now, sleep: sleep, fetch: fetch)
+            guard settings.wholeScreen, baseline == nil else {
+                return await watch(baseline: baseline, highest: highest, settings: settings, expecting: expecting, now: now, sleep: sleep, fetch: fetch)
+            }
+            // Against an empty screen, every element is new and gets a number.
+            var result = await watch(baseline: [], highest: highest, settings: settings, expecting: expecting, now: now, sleep: sleep, fetch: fetch)
+            if [.changed, .noChange].contains(result.observation.outcome) { result.observation = result.observation.withoutBaseline }
+            return result
         }
     }
 
@@ -421,7 +433,7 @@ public enum ActionSettle {
         let usable = settled && !settings.withholdText && !emptied
         // More than the limit changed: the lines would repeat the old
         // screen, so the caller gives the new one instead.
-        let whole = usable && diff.changes.count > settings.lineLimit
+        let whole = usable && (settings.wholeScreen || diff.changes.count > settings.lineLimit)
         // The elements that stayed keep their number, the new ones get
         // numbers above every number of the last read. When most of the
         // screen changed, an element at the place of an old one is another
@@ -633,6 +645,13 @@ extension OutlineCache.Payload {
 }
 
 private extension ActionObservation {
+    /// The same observation without counts that no earlier read stands behind.
+    var withoutBaseline: ActionObservation {
+        var copy = ActionObservation(outcome: .noBaseline, seconds: seconds, reads: reads, aliasesUsable: aliasesUsable, elementCount: elementCount)
+        copy.emptied = emptied
+        return copy
+    }
+
     var settleEnd: OperationStats.SettleEnd {
         switch outcome {
         case .changed, .noChange, .noBaseline: return .settled

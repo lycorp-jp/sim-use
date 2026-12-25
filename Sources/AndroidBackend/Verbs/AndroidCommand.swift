@@ -29,6 +29,9 @@ public struct AndroidCommand: ParsableCommand {
             AndroidScrollCommand.self,
             AndroidButtonCommand.self,
             AndroidScreenshotCommand.self,
+            AndroidLaunchCommand.self,
+            AndroidTerminateCommand.self,
+            AndroidInstallCommand.self,
         ] + videoSubcommands + [
             AndroidTypeCommand.self,
         ]

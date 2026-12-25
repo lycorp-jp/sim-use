@@ -10,6 +10,7 @@ public enum IOSSimActionSettle {
     public struct Watch: Sendable {
         let udid: String
         let baseline: ActionSettle.Baseline
+        let wholeScreen: Bool
 
         /// How the screen is read, before and after the action.
         let deepRead: DeepReadMode
@@ -44,7 +45,7 @@ public enum IOSSimActionSettle {
             let result = await ActionSettle.observe(
                 baseline: baseline.items,
                 highest: baseline.highest,
-                settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, withholdText: withholdText),
+                settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, withholdText: withholdText, wholeScreen: wholeScreen),
                 expecting: expecting,
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
@@ -69,11 +70,11 @@ public enum IOSSimActionSettle {
     }
 
     /// Nil with `--no-wait`. `deepRead` replaces the mode of the last read.
-    public static func begin(udid: String, options: SettleOptions, deepRead: DeepReadMode? = nil) -> Watch? {
+    public static func begin(udid: String, options: SettleOptions, deepRead: DeepReadMode? = nil, wholeScreen: Bool = false) -> Watch? {
         guard !options.noWait else { return nil }
         let baseline = ActionSettle.Baseline.read(udid: udid)
         // Another way to read would show differences that the action did not make.
-        return Watch(udid: udid, baseline: baseline, deepRead: deepRead ?? baseline.deepRead ?? .auto)
+        return Watch(udid: udid, baseline: baseline, wholeScreen: wholeScreen, deepRead: deepRead ?? baseline.deepRead ?? .auto)
     }
 
     /// The cache form and the text of the latest read, kept beside the

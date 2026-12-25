@@ -105,6 +105,37 @@ struct ProcessLivenessTrackerTests {
         #expect(events.isEmpty)
     }
 
+    @Test("an app that sim-use stopped is no crash, and a crash of another app still is")
+    func acceptTouchesOneApp() {
+        let tracker = ProcessLivenessTracker(activeWindow: 120)
+        _ = tracker.evaluate(current: snap([1: "com.mine", 2: "com.other"]), now: t0)
+        // Both are gone when sim-use reads the processes after its own `terminate`.
+        tracker.accept("com.mine", from: snap([:]))
+        let events = tracker.evaluate(current: snap([:]), now: t0.addingTimeInterval(1))
+        #expect(events.map(\.bundleId) == ["com.other"])
+        #expect(Array(tracker.pending.keys) == ["com.other"])
+    }
+
+    @Test("a launched app that dies before the next command is a crash, and its earlier one is forgotten")
+    func acceptKeepsWatching() {
+        let tracker = ProcessLivenessTracker(activeWindow: 120)
+        _ = tracker.evaluate(current: snap([1: "com.mine"]), now: t0)
+        _ = tracker.evaluate(current: snap([:]), now: t0.addingTimeInterval(1))
+        #expect(tracker.pending["com.mine"] != nil)
+        tracker.accept("com.mine", from: snap([9: "com.mine", 10: "com.new"]))
+        #expect(tracker.pending.isEmpty)
+        #expect(tracker.previous == snap([9: "com.mine"]))
+        let events = tracker.evaluate(current: snap([:]), now: t0.addingTimeInterval(2))
+        #expect(events.map(\.pid) == [9])
+    }
+
+    @Test("without a baseline there is nothing to take over")
+    func acceptWithoutBaseline() {
+        let tracker = ProcessLivenessTracker(activeWindow: 120)
+        tracker.accept("com.mine", from: snap([9: "com.mine"]))
+        #expect(tracker.previous == nil)
+    }
+
     // MARK: - Multiple apps
 
     @Test("Only the disappearing app emits; survivors are silent")
