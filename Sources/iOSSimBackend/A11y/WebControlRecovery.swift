@@ -47,17 +47,18 @@ enum WebControlRecovery {
     }
 
     /// Adds the missed controls to `roots`. A list that cannot be read leaves `roots` as they are.
+    /// When the service does not answer, `AccessibilityRead` keeps that, and the read of the screen fails.
     static func complete(
         _ roots: [[String: Any]],
         display: CGRect,
         logger: SimUseLogger,
-        list: () throws -> Listing,
+        list: () async throws -> Listing,
         probe: CollapsedChildrenRecovery.PointProbe
     ) async throws -> Result {
         guard hasWebContent(roots) else { return Result(roots: roots) }
         do {
             try Task.checkCancellation()
-            let listing = try list()
+            let listing = try await list()
             let added = try await missing(from: roots, elements: listing.elements, display: display, probe: probe)
             return Result(
                 roots: append(added, to: roots), advisory: listing.isComplete ? nil : limitAdvisory,

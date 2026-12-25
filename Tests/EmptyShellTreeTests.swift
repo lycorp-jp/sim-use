@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 @testable import iOSSimBackend
-import FBControlCore
 import Foundation
 import Testing
 
@@ -163,67 +162,5 @@ struct RemoteContentSamplingRegionTests {
         // identity keeps the pre-scale sampling behaviour.
         let bareShell = [["pid": 123, "role": "AXApplication"]] as AnyObject
         #expect(AccessibilityFetcher.uiScaleFromRawTree(bareShell, native: mini).isIdentity)
-    }
-}
-
-// The retry request must NOT enable the frame-coverage grid. The grid
-// is created and filled with UI-space frames while its isFilled gate
-// consumes the retry's portrait-axes sample points — under rotation
-// a discovered element's UI frame shadows a numerically-overlapping but
-// visually unrelated portrait-axes band, skipping later sample points.
-// And on the only path that runs discovery (an empty shell), the gate's
-// upside is zero anyway: the grid starts empty, so it can never save a
-// probe — it can only mis-skip one.
-
-@Suite("LegacyAccessibilityRequestBuilder")
-struct LegacyAccessibilityRequestBuilderTests {
-
-    @Test("Outline reads keep activation points and exclude only raw details")
-    func outlineKeys() {
-        let rawOnly: Set<FBAXKeys> = [.title, .help, .customActions, .roleDescription, .subrole, .contentRequired]
-        let full = FBAXKeys.defaultSet.union([.activationPoint])
-        for includeRaw in [false, true, false] {
-            let options = LegacyAccessibilityRequestBuilder.options(
-                nestedFormat: true, includeRemoteContent: false, remoteSamplingRegion: nil, includeRaw: includeRaw)
-            #expect(options.keys == (includeRaw ? full : full.subtracting(rawOnly)))
-        }
-    }
-
-    @Test("Point reads exclude raw details unless the raw tree is shown")
-    func pointKeys() {
-        let rawOnly: Set<FBAXKeys> = [.title, .help, .customActions, .roleDescription, .subrole, .contentRequired]
-        for nested in [false, true] {
-            let outline = LegacyAccessibilityRequestBuilder.pointOptions(nestedFormat: nested, includeRaw: false)
-            #expect(outline.keys == FBAXKeys.defaultSet.subtracting(rawOnly))
-            #expect(outline.nestedFormat == nested)
-            let raw = LegacyAccessibilityRequestBuilder.pointOptions(nestedFormat: nested, includeRaw: true)
-            #expect(raw.keys == FBAXKeys.defaultSet)
-        }
-    }
-
-    @Test("A plain fetch requests neither discovery nor the coverage grid")
-    func plainFetchIsBare() {
-        let options = LegacyAccessibilityRequestBuilder.options(
-            nestedFormat: true, includeRemoteContent: false, remoteSamplingRegion: nil)
-        #expect(options.nestedFormat)
-        #expect(!options.collectFrameCoverage)
-        #expect(options.remoteContentOptions == nil)
-    }
-
-    @Test("The remote retry samples the given region without the coverage grid")
-    func retryHasRegionButNoGrid() {
-        let region = CGRect(x: 0, y: 0, width: 1032, height: 1376)
-        let options = LegacyAccessibilityRequestBuilder.options(
-            nestedFormat: true, includeRemoteContent: true, remoteSamplingRegion: region)
-        #expect(!options.collectFrameCoverage)
-        #expect(options.remoteContentOptions?.region == region)
-    }
-
-    @Test("A retry without a known region keeps upstream's default")
-    func retryWithoutRegionUsesUpstreamDefault() {
-        let options = LegacyAccessibilityRequestBuilder.options(
-            nestedFormat: true, includeRemoteContent: true, remoteSamplingRegion: nil)
-        #expect(!options.collectFrameCoverage)
-        #expect(options.remoteContentOptions?.region.isNull == true)
     }
 }

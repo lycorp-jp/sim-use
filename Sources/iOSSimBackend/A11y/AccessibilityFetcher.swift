@@ -101,10 +101,9 @@ public struct AccessibilityFetcher {
         includeRaw: Bool = true,
         deepRead: DeepReadMode = .off
     ) async throws -> FetchResult {
-        // The tree and its hit-tests ask one time only for the role of an element they share.
-        try await PlatformElementStore.withStore {
-            try await fetchInCurrentStore(
-                for: simulatorUDID,
+        try await AccessibilityRead.run {
+            try await read(
+                simulatorUDID: simulatorUDID,
                 point: point,
                 logger: logger,
                 maxProbes: maxProbes,
@@ -118,8 +117,8 @@ public struct AccessibilityFetcher {
         }
     }
 
-    private static func fetchInCurrentStore(
-        for simulatorUDID: String,
+    private static func read(
+        simulatorUDID: String,
         point: AccessibilityPoint?,
         logger: SimUseLogger,
         maxProbes: Int,
@@ -169,7 +168,7 @@ public struct AccessibilityFetcher {
         // unfolded iPhone Duo), its calibration and the place of an inset
         // scene all come from it (R158-02, R158-05). A cached routing
         // answer alone could describe the main display's SpringBoard.
-        var info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
+        var info: AnyObject = try await target.legacyAccessibilityElements(includeRaw: includeRaw)
         perf.stage("tree fetch XPC")
         // The signs are those of the tree as the app gave it, so this comes before all hit-tests.
         var deepReport = point == nil
@@ -229,7 +228,6 @@ public struct AccessibilityFetcher {
             let canvas = fixedCalibration?.native ?? native
             let samplingScale = canvas.map { uiScaleFromRawTree(info, native: $0) } ?? .identity
             if let retried = try? await target.legacyAccessibilityElements(
-                    nestedFormat: true,
                     includeRemoteContent: true,
                     remoteSamplingRegion: remoteContentSamplingRegion(native: canvas, uiScale: samplingScale),
                     displayId: routing.accessibilityDisplayID,
@@ -349,7 +347,7 @@ public struct AccessibilityFetcher {
         if maxProbes > 0, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
             let completed = try await WebControlRecovery.complete(
                 roots, display: display, logger: logger,
-                list: { try visibleWebElements(of: target, appPid: (roots[0]["pid"] as? NSNumber)?.intValue) },
+                list: { try await visibleWebElements(of: target, appPid: (roots[0]["pid"] as? NSNumber)?.intValue) },
                 probe: recoveryProbe)
             tree = completed.roots as NSArray
             webAdvisory = completed.advisory
@@ -361,19 +359,14 @@ public struct AccessibilityFetcher {
         var cutOffAdvisory: CommandAdvisory?
         if maxProbes > 0, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
-            do {
-                let cutOff = try cutOffElements(
+            let remaining = try await CutOffElements.leaveOut(of: roots, logger: logger) {
+                try await cutOffElements(
                     of: target, roots: roots, display: display,
                     displayId: routing.accessibilityDisplayID, calibration: calibration)
-                let remaining = CutOffElements.remove(cutOff, from: roots)
-                tree = remaining.roots as NSArray
-                cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
-                perf.note("cut off found=\(cutOff.count) removed=\(remaining.count)")
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                logger.info().log("Could not look for elements that are cut off, keeping the tree: \(error.localizedDescription)")
             }
+            tree = remaining.roots as NSArray
+            cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
+            perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
         }
         let data = try serializeAccessibilityInfo(tree)
@@ -393,24 +386,26 @@ public struct AccessibilityFetcher {
     /// which ones the tree does not have.
     private static func visibleWebElements(
         of target: Simulator, appPid: Int?
-    ) throws -> WebControlRecovery.Listing {
+    ) async throws -> WebControlRecovery.Listing {
         try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         let client = TranslatorClient(device: target.device)
         defer { OperationStats.count { $0.otherReads += client.requestCount } }
-        // Another app came to the front after the tree was read.
-        guard let app = try client.frontmostApplication(display: 0), Int(app.pid) == appPid else { return .init() }
-        let visible = try client.guestAttribute(WebControlRecovery.visibleElementsAttribute, of: app) as? [AXPTranslationObject] ?? []
-        return try WebControlRecovery.listing(of: visible.filter { Int($0.pid) != appPid }) { element in
-            let values = try client.values([.frame, .role], of: element)
-            guard let frame = (values?[.frame] as? NSValue)?.rectValue, let role = values?[.role] as? NSNumber else { return nil }
-            return .init(pid: Int(element.pid), frame: frame, isText: role.intValue == WebControlRecovery.staticTextRole)
+        return try await AccessibilityRead.requests(udid: target.udid) {
+            // Another app came to the front after the tree was read.
+            guard let app = try client.frontmostApplication(display: 0), Int(app.pid) == appPid else { return .init() }
+            let visible = try client.guestAttribute(WebControlRecovery.visibleElementsAttribute, of: app) as? [AXPTranslationObject] ?? []
+            return try WebControlRecovery.listing(of: visible.filter { Int($0.pid) != appPid }) { element in
+                let values = try client.values([.frame, .role], of: element)
+                guard let frame = (values?[.frame] as? NSValue)?.rectValue, let role = values?[.role] as? NSNumber else { return nil }
+                return .init(pid: Int(element.pid), frame: frame, isText: role.intValue == WebControlRecovery.staticTextRole)
+            }
         }
     }
 
     /// The elements of the frontmost app that have a place on the screen but do not get a touch there.
     private static func cutOffElements(
         of target: Simulator, roots: [[String: Any]], display: CGRect, displayId: UInt32, calibration: OrientationCalibration
-    ) throws -> [CutOffElements.Element] {
+    ) async throws -> [CutOffElements.Element] {
         struct ID: Hashable {
             let pid: Int32
             let object: UInt64
@@ -419,31 +414,33 @@ public struct AccessibilityFetcher {
         try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         let client = TranslatorClient(device: target.device)
         defer { OperationStats.count { $0.otherReads += client.requestCount } }
-        try Task.checkCancellation()
-        let front = try client.frontmostApplication(display: 0)
-        try Task.checkCancellation()
-        // Another app came to the front after the tree was read.
-        guard let app = front, Int(app.pid) == (roots[0]["pid"] as? NSNumber)?.intValue else { return [] }
-        func list(_ attribute: Int) throws -> [AXPTranslationObject] {
+        return try await AccessibilityRead.requests(udid: target.udid) {
             try Task.checkCancellation()
-            return try client.guestAttribute(attribute, of: app) as? [AXPTranslationObject] ?? []
+            let front = try client.frontmostApplication(display: 0)
+            try Task.checkCancellation()
+            // Another app came to the front after the tree was read.
+            guard let app = front, Int(app.pid) == (roots[0]["pid"] as? NSNumber)?.intValue else { return [] }
+            func list(_ attribute: Int) throws -> [AXPTranslationObject] {
+                try Task.checkCancellation()
+                return try client.guestAttribute(attribute, of: app) as? [AXPTranslationObject] ?? []
+            }
+            let visible = Set(try list(WebControlRecovery.visibleElementsAttribute).map(ID.init))
+            try Task.checkCancellation()
+            guard !visible.isEmpty else { return [] }
+            let all = try list(CutOffElements.allElementsAttribute)
+            let elements = Dictionary(all.map { (ID($0), $0) }, uniquingKeysWith: { first, _ in first })
+            var read: [ID: CutOffElements.Element] = [:]
+            let found = try CutOffElements.find(
+                all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
+                frame: { id in
+                    guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
+                          let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
+                    read[id] = .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
+                    return frame
+                },
+                hitTest: { try client.hitTest(calibration.probeCGPoint($0), display: displayId).map(ID.init) })
+            return found.compactMap { read[ID(all[$0])] }
         }
-        let visible = Set(try list(WebControlRecovery.visibleElementsAttribute).map(ID.init))
-        try Task.checkCancellation()
-        guard !visible.isEmpty else { return [] }
-        let all = try list(CutOffElements.allElementsAttribute)
-        let elements = Dictionary(all.map { (ID($0), $0) }, uniquingKeysWith: { first, _ in first })
-        var read: [ID: CutOffElements.Element] = [:]
-        let found = try CutOffElements.find(
-            all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
-            frame: { id in
-                guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
-                      let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
-                read[id] = .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
-                return frame
-            },
-            hitTest: { try client.hitTest(calibration.probeCGPoint($0), display: displayId).map(ID.init) })
-        return found.compactMap { read[ID(all[$0])] }
     }
 
     /// Reads the tree that the app gives to a test client, finds the elements to
@@ -461,18 +458,14 @@ public struct AccessibilityFetcher {
         nestedProbe: CollapsedChildrenRecovery.PointProbe
     ) async throws -> (base: AnyObject, confirmed: [DeepRead.Node], screenChanged: Bool) {
         let outcome = try await DeepRead.asTestClient {
-            let deeper = try await PlatformElementStore.withStore(isNew: true) {
-                try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
-            }
+            let deeper = try await target.legacyAccessibilityElements(includeRaw: includeRaw)
             return await DeepRead.confirm(
                 base: rawRoots(of: info), extra: rawRoots(of: deeper), display: display,
                 maxProbes: maxProbes, probe: probe, nestedProbe: nestedProbe
             )
         }
         guard !outcome.added.isEmpty || outcome.screenChanged else { return (info, [], false) }
-        let again = try await PlatformElementStore.withStore(isNew: true) {
-            try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: includeRaw)
-        }
+        let again = try await target.legacyAccessibilityElements(includeRaw: includeRaw)
         let hasChanged = outcome.screenChanged || DeepRead.hasScreenChanged(
             adding: outcome.added, from: rawRoots(of: info), to: rawRoots(of: again), display: display)
         // The hit-tests that follow fit the new tree better, also when the screen changed. The
@@ -617,7 +610,7 @@ public struct AccessibilityFetcher {
         }
         perf.stage("calibration: sim lookup")
         let native = NativePortraitSize(screenInfo: target.screenInfo)
-        let info: AnyObject = try await target.legacyAccessibilityElements(nestedFormat: true, includeRaw: false)
+        let info: AnyObject = try await target.legacyAccessibilityElements(includeRaw: false)
         perf.stage("calibration: tree fetch XPC")
         let rootFrame = rawDisplayFrame(in: rawRoots(of: info))
         // The same session and topology signals as the full fetch: a scene

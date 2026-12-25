@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Implemented |
+| **Status** | Superseded by [030-accessibility-tree-reader](../030-accessibility-tree-reader/000-plan.md): the rule is the same, now in `AccessibilityTreeReader` and by the id of the element; the idb patch is gone |
 | **Anchor date** | 2026-12-24 |
 | **Primary PRs** | (fill in on merge) |
 | **Related** | #160 |

@@ -149,12 +149,27 @@ struct WebControlRecoveryTests {
         #expect(result.advisory == (extra == 0 ? nil : WebControlRecovery.limitAdvisory))
     }
 
-    @Test("a list that does not come in time keeps the tree")
+    @Test("a list that cannot be read keeps the tree")
     func failedList() async throws {
-        struct Timeout: Error {}
-        let result = try await complete(FakePage.app([FakePage.node("known", small)])) { throw Timeout() }
+        struct Failure: Error {}
+        let result = try await AccessibilityRead.run {
+            try await complete(FakePage.app([FakePage.node("known", small)])) {
+                try await AccessibilityRead.requests(udid: "U") { throw Failure() }
+            }
+        }
         #expect((result.roots[0]["children"] as? [[String: Any]])?.count == 1)
         #expect(result.advisory == nil)
+    }
+
+    @Test("a list without an answer fails the read")
+    func listWithoutAnswer() async {
+        await #expect(throws: AccessibilityNoAnswerError(udid: "U", detail: "No answer.")) {
+            try await AccessibilityRead.run {
+                try await complete(FakePage.app([FakePage.node("known", small)])) {
+                    try await AccessibilityRead.requests(udid: "U") { throw CLIError(errorDescription: "No answer.") }
+                }
+            }
+        }
     }
 
     @Test("a dialog of the page, which hides the page, does not read the list")
@@ -172,7 +187,7 @@ struct WebControlRecoveryTests {
     }
 
     private func complete(
-        _ roots: [[String: Any]], list: () throws -> WebControlRecovery.Listing
+        _ roots: [[String: Any]], list: () async throws -> WebControlRecovery.Listing
     ) async throws -> WebControlRecovery.Result {
         try await WebControlRecovery.complete(roots, display: FakePage.display, logger: SimUseLogger(), list: list) { _ in nil }
     }

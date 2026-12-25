@@ -101,3 +101,7 @@ switches. It covers the time only, and an agent must know it.
 - The paste suite needs a simulator in English: it finds the edit menu by its
   English labels. On a simulator in Chinese it fails with and without this
   change.
+
+## Amendments
+
+- Updated 2026-12-25: sim-use reads the activation point with its own request, and `activation-point.patch` is gone — see [030](../030-accessibility-tree-reader/000-plan.md)

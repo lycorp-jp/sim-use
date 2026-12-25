@@ -1,95 +1,121 @@
 // SPDX-License-Identifier: Apache-2.0
-import Foundation
+import AccessibilityPlatformTranslation
 import FBSimulatorControl
+import Foundation
 import SimUseCore
 
-/// Legacy-shaped wrappers over the typed `FBAccessibilityElement` API.
-///
-/// Upstream idb replaced the dictionary-returning accessibility calls with an
-/// opaque element handle plus an explicit serialize step. The serializer's
-/// output shapes are unchanged (frontmost tree → array of dictionaries, point
-/// query → single dictionary — "mirror the old SimulatorBridge implementation
-/// for downstream compatibility" per upstream), so the whole downstream
-/// pipeline (serialization, collapsed-children recovery, orientation
-/// calibration) keeps consuming the same raw structures through these
-/// wrappers.
-extension Simulator {
+/// The client type of the accessibility requests that a task makes.
+enum AccessibilityClientType {
+    static let test: UInt64 = 4
+    @TaskLocal static var current: UInt64 = 0
+}
 
-    /// The frontmost application's accessibility tree, in the same shape the
-    /// pre-Swiftification `accessibilityElements(withNestedFormat:)` returned:
-    /// an array of dictionaries (a single root for the nested format).
+/// Reads the screen with `TranslatorClient`. The dictionaries have the shape
+/// that the serializer of idb gave, so the code that uses them did not change.
+extension Simulator {
+    /// The tree of the frontmost application, as an array with one root.
     ///
-    /// `includeRemoteContent` opts into upstream's coverage-grid discovery
-    /// of elements owned by other processes (grid hit-testing over screen
-    /// regions the frontmost tree does not cover). Off by default: on a
-    /// healthy full-coverage tree it probes nothing, but on sparse (yet
-    /// perfectly valid) trees it burns a grid of hit-test XPCs — callers
-    /// enable it only when the plain fetch came back as an empty shell
-    /// (issue #64).
+    /// `includeRemoteContent` also looks for elements of other processes, with
+    /// a grid of hit-tests. A grid costs many requests, so callers use it only
+    /// when the plain tree is an empty shell (issue #64).
     ///
-    /// `remoteSamplingRegion` overrides upstream's default sampling region
-    /// (the root's UI-space frame). Pass the hit-test canvas's portrait
-    /// bounds: the grid points feed the point hit-test, which runs on
-    /// native-portrait AXES (issue #34) in the UI point METRIC
-    /// (`NativePortraitSize.uiMetric`), so a rotated UI-space region
-    /// samples the wrong band, and a pixels/scale region leaves a
-    /// downscaled panel's right/bottom edge unsampled.
+    /// `remoteSamplingRegion` is the region of the grid. Pass the portrait
+    /// bounds of the hit-test canvas: the hit-test uses native-portrait axes
+    /// (issue #34) in the UI point metric (`NativePortraitSize.uiMetric`). The
+    /// default is the frame of the root, which is wrong when the app is rotated.
     ///
-    /// `displayId` names the accessibility display (the CoreDevice display
-    /// id; 0 is the main display) — the display the remote-content grid
-    /// probes run on. The tree itself follows the frontmost app either way.
+    /// `displayId` names the accessibility display (the CoreDevice display id;
+    /// 0 is the main display) of the hit-tests. The tree is that of the
+    /// frontmost app on any display.
     func legacyAccessibilityElements(
-        nestedFormat: Bool,
         includeRemoteContent: Bool = false,
         remoteSamplingRegion: CGRect? = nil,
         displayId: UInt32 = 0,
         includeRaw: Bool = true
     ) async throws -> AnyObject {
         OperationStats.count { $0.treeReads += 1 }
-        return try await PlatformElementStore.withStore {
-            let element: FBAccessibilityElement
-            do {
-                element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
-            } catch {
-                throw FrontmostAccessibilityError.mapping(error, udid: udid)
+        return try await withTranslatorClient { client in
+            let reader = AccessibilityTreeReader(includeRaw: includeRaw, read: client.values)
+            var (root, tree) = try await frontmostApplication(of: client, display: displayId) { root in
+                let tree = try reader.tree(from: root)
+                return (tree, hasFrame: tree["AXFrame"] as? String != NSStringFromRect(.zero))
             }
-            defer { element.close() }
-            let options = LegacyAccessibilityRequestBuilder.options(
-                nestedFormat: nestedFormat,
-                includeRemoteContent: includeRemoteContent,
-                remoteSamplingRegion: remoteSamplingRegion,
-                includeRaw: includeRaw
-            )
-            let response = try element.serialize(with: options)
-            return response.elements as AnyObject
+            if includeRemoteContent {
+                let region = remoteSamplingRegion ?? NSRectFromString(tree["AXFrame"] as? String ?? "")
+                let found = try reader.remoteElements(
+                    at: AccessibilityTreeReader.gridPoints(in: region), excluding: AccessibilityTreeReader.pids(in: tree).union([root.pid])
+                ) { try client.hitTest($0, display: displayId) }
+                tree["children"] = (tree["children"] as? [[String: Any]] ?? []) + found
+            }
+            return [tree] as AnyObject
         }
     }
 
-    /// The frontmost application's frame, without serializing its tree —
-    /// the root size the routing checks need, for a few milliseconds
-    /// instead of a tree fetch. Follows the frontmost app like
-    /// `legacyAccessibilityElements`.
+    /// The frame of the frontmost application: the root size that the routing
+    /// checks need, for two requests instead of a tree.
     func frontmostApplicationFrame(displayId: UInt32 = 0) async throws -> CGRect {
         OperationStats.count { $0.otherReads += 1 }
-        return try await PlatformElementStore.withStore {
-            let element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
-            defer { element.close() }
-            return try element.frame()
+        return try await withTranslatorClient { client in
+            try await frontmostApplication(of: client, display: displayId) { root in
+                let frame = AccessibilityTreeReader.frame(in: try client.values([.frame], of: root) ?? [:])
+                return (frame, hasFrame: frame != .zero)
+            }.value
         }
     }
 
-    /// The accessibility element at `point`, in the same single-dictionary
-    /// shape the pre-Swiftification `accessibilityElement(at:nestedFormat:)`
-    /// returned. `point` is in the unrotated points of display `displayId`
-    /// (0 is the main display).
+    /// The element at `point`, which is in the unrotated points of display
+    /// `displayId` (0 is the main display).
     func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0, includeRaw: Bool = false) async throws -> AnyObject {
         OperationStats.count { $0.pointReads += 1 }
-        return try await PlatformElementStore.withStore {
-            let element = try await accessibilityElement(at: point, displayId: displayId)
-            defer { element.close() }
-            let response = try element.serialize(with: LegacyAccessibilityRequestBuilder.pointOptions(nestedFormat: nestedFormat, includeRaw: includeRaw))
-            return response.elements as AnyObject
+        return try await withTranslatorClient { client in
+            guard let element = try client.hitTest(point, display: displayId) else { throw FBAccessibilityError.noTranslationObject }
+            return try AccessibilityTreeReader(includeRaw: includeRaw, read: client.values).element(element, nested: nestedFormat) as AnyObject
         }
+    }
+
+    private func withTranslatorClient<T>(_ body: (TranslatorClient) async throws -> T) async throws -> T {
+        guard state == .booted else { throw FBAccessibilityError.simulatorNotBooted(description: "\(self)") }
+        try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(logger)
+        let client = TranslatorClient(device: device, clientType: AccessibilityClientType.current)
+        return try await AccessibilityRead.requests(udid: udid) { try await body(client) }
+    }
+
+    private func frontmostApplication<T>(
+        of client: TranslatorClient, display: UInt32, read: (AXPTranslationObject) throws -> (T, hasFrame: Bool)
+    ) async throws -> (root: AXPTranslationObject, value: T) {
+        let found = try await FrontmostApplicationReader.read(
+            find: { try client.frontmostApplication(display: display) },
+            read: read,
+            recover: {
+                do {
+                    try await accessibilityElementForFrontmostApplication().close()
+                } catch {
+                    throw FrontmostAccessibilityError.mapping(error, udid: udid)
+                }
+            }
+        )
+        guard let found else { throw FrontmostAccessibilityError(udid: udid) }
+        return found
+    }
+}
+
+enum FrontmostApplicationReader {
+    /// Finds the frontmost application and reads it. Nil when there is none.
+    ///
+    /// After a crash of SpringBoard, the accessibility bridge of the simulator
+    /// can stay bound to the dead process: it gives no application, or one
+    /// without a frame. idb finds this state, restarts the bridge or says what
+    /// is wrong. So in that case idb looks first (`recover`), and then the read
+    /// is repeated one time.
+    static func read<Root, Value>(
+        find: () throws -> Root?, read: (Root) throws -> (Value, hasFrame: Bool), recover: () async throws -> Void
+    ) async throws -> (root: Root, value: Value)? {
+        if let root = try find() {
+            let (value, hasFrame) = try read(root)
+            if hasFrame { return (root, value) }
+        }
+        try await recover()
+        return try find().map { ($0, try read($0).0) }
     }
 }
 
@@ -130,55 +156,5 @@ public struct FrontmostAccessibilityError: LocalizedError, HintProviding, Equata
             return FrontmostAccessibilityError(udid: udid)
         }
         return error
-    }
-}
-
-/// Options assembly for the legacy tree fetch, factored out so the
-/// remote-retry request contract stays unit-testable without a
-/// simulator.
-enum LegacyAccessibilityRequestBuilder {
-    /// Only the raw tree of `ui --json` shows these. Most of them cost one request each.
-    private static let rawOnlyKeys: Set<FBAXKeys> = [
-        .title, .help, .customActions, .roleDescription, .subrole, .contentRequired,
-    ]
-
-    /// A hit-test needs no activation point.
-    static func pointOptions(nestedFormat: Bool, includeRaw: Bool) -> FBAccessibilityRequestOptions {
-        var options = FBAccessibilityRequestOptions(nestedFormat: nestedFormat)
-        if !includeRaw { options.keys = FBAXKeys.defaultSet.subtracting(rawOnlyKeys) }
-        return options
-    }
-
-    static func options(
-        nestedFormat: Bool,
-        includeRemoteContent: Bool,
-        remoteSamplingRegion: CGRect?,
-        includeRaw: Bool = true
-    ) -> FBAccessibilityRequestOptions {
-        var options = FBAccessibilityRequestOptions(nestedFormat: nestedFormat)
-        // The centre of a frame is not always where a touch activates the
-        // element: a row that hosts a switch answers only on the switch.
-        let full = FBAXKeys.defaultSet.union([.activationPoint])
-        options.keys = includeRaw ? full : full.subtracting(rawOnlyKeys)
-        if includeRemoteContent {
-            // Deliberately WITHOUT collectFrameCoverage: the coverage grid
-            // is created and filled with UI-space frames while its
-            // isFilled gate consumes the discovery grid's
-            // portrait-axes sample points — under rotation a
-            // discovered element's UI frame would shadow a numerically
-            // overlapping but visually unrelated portrait-axes band,
-            // skipping later sample points. On the only path that runs
-            // discovery (an empty shell) the gate's upside is zero anyway:
-            // the grid starts empty, so it can never save a probe — it
-            // can only mis-skip one. Duplicate hits are already collapsed
-            // by upstream's frame-key dedup, which compares UI-space
-            // frames against UI-space frames.
-            var remote = FBAccessibilityRemoteContentOptions()
-            if let remoteSamplingRegion {
-                remote.region = remoteSamplingRegion
-            }
-            options.remoteContentOptions = remote
-        }
-        return options
     }
 }
