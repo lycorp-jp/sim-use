@@ -83,6 +83,18 @@ struct TapExpectTests {
         #expect(result.output.contains("did not go away for good"), "Output: \(result.output)")
     }
 
+    // The home page has no sign of a deeper tree, so `auto` does not read it there.
+    @Test("an element of the deeper tree is gone after a change to a page without that tree")
+    func deepElementIsGone() async throws {
+        let udid = try #require(defaultSimulatorUDID)
+        try await TestHelpers.launchPlaygroundApp(to: "baseline-dense-controls")
+        let ui = try await TestHelpers.runSimUseCommand("ui", simulatorUDID: udid)
+        #expect(ui.output.contains("\"Week\""))
+        let result = try await tap("--id BackButton --expect-gone Week")
+        #expect(result.exitCode == 0, "Output: \(result.output)")
+        #expect(result.output.contains("\"Week\" went away after "), "Output: \(result.output)")
+    }
+
     @Test("the read before the tap does not give a number to the element that took the place")
     func numberKeepsItsElement() async throws {
         let udid = try #require(defaultSimulatorUDID)

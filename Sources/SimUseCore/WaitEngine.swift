@@ -120,9 +120,8 @@ public struct WaitSnapshot: Sendable {
     let comparesDeepElements: Bool
     /// A deep read of this screen can have more elements. The screen then does not count as stable yet.
     let isPartial: Bool
-    /// The deeper tree can have elements that this read does not list. Unlike
-    /// `isPartial` also after a deep read that failed: another one would
-    /// most likely fail too, but the elements are still not known.
+    /// This read did not get the deeper tree, for any reason. The screen can
+    /// count as stable then, but nothing is known about the elements of that tree.
     let missesDeepElements: Bool
 
     public init(

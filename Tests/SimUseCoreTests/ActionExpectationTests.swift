@@ -299,6 +299,15 @@ struct ActionExpectationTests {
         #expect(settle.outcome == .changed)
     }
 
+    @Test("of two elements with the name, the one of the deeper tree counts too")
+    func normalAndDeep() async throws {
+        let normal = entry("New order", at: 2, y: 200), deep = entry("New order", at: 3, y: 300, deep: true)
+        let stage = Stage { [button] in $0 < 0.2 ? [button, normal, deep] : [button, deep] }
+        stage.deepFailsFrom = 0
+        let (_, expect) = try await stage.run("--expect-gone", "New order", before: [button, normal, deep])
+        #expect(try #require(expect.failure).error.contains("its result is unknown"))
+    }
+
     @Test("an element of a deep read that really goes away is confirmed")
     func deepGoes() async throws {
         let deep = entry("New order", at: 2, deep: true)

@@ -55,7 +55,9 @@ public final class ExpectationWatch {
     let expectation: ActionExpectation
     private let before: WaitSnapshot
     private let leaving: Outline.Entry?
-    private let leavingIsDeep: Bool
+    /// The element that must go away is, or is also, in the deeper tree. Only
+    /// a read of that tree can then show that it is gone.
+    public let needsDeeperTree: Bool
 
     private var appeared: ExpectationResult.Element?
     private var gone: ExpectationResult.Element?
@@ -67,7 +69,7 @@ public final class ExpectationWatch {
         self.expectation = expectation
         self.before = before
         self.leaving = leaving.first
-        self.leavingIsDeep = leaving.allSatisfy { $0.deep == true }
+        self.needsDeeperTree = leaving.contains { $0.deep == true }
     }
 
     /// `started` and `seconds` are the start and the end of the read. As in
@@ -81,14 +83,14 @@ public final class ExpectationWatch {
             if let match = matches.first(where: { !(before.missesDeepElements && $0.deep == true) }) {
                 appeared = ExpectationResult.Element(role: match.role, label: match.label, frame: match.frame, after: seconds)
             } else if !matches.isEmpty {
-                unclearAppearance = "the read before it did not get the deeper tree, so \(target.option) can have been there"
+                unclearAppearance = "the read before it did not get the deeper tree, so \(target.option) can have been there; `--deep-read on` reads that tree also before the action"
             }
         }
         if let target = expectation.goes, let leaving {
             unclearLeaving = nil
             if try !target.selector.matches(in: snapshot.entries).isEmpty {
                 gone = nil
-            } else if snapshot.missesDeepElements, leavingIsDeep {
+            } else if snapshot.missesDeepElements, needsDeeperTree {
                 // Not a sign that it came back: the next read decides.
                 unclearLeaving = "the last read did not get the deeper tree, so \(target.option) can still be there"
             } else if gone == nil, isInTime {

@@ -258,7 +258,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 rootsProvider = { _ in
                     let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
                         for: device.resolved, logger: logger, includeRaw: false, deepRead: deepReadMode)
-                    before = watch.snapshot(fetched, outline: IOSSimDescribeUICommand.render(fetched, udid: device.resolved).outline)
+                    before = watch.snapshot(report: fetched.deepRead, outline: IOSSimDescribeUICommand.render(fetched, udid: device.resolved).outline)
                     return (try AccessibilityFetcher.roots(of: fetched), fetched.calibration)
                 }
             }

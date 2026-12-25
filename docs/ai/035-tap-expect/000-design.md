@@ -66,9 +66,16 @@ same element as before, also when another element took its place.
 
 Some elements are only in the deeper tree (023). A read that did not get that
 tree cannot show that such an element was absent before the tap, or that it
-went away after the tap. This is so for a normal read and for a deep read that
-failed. The result is then "unknown" and not "confirmed". `--deep-read` is for
-the reads before and after the tap when a result is named.
+went away after the tap. This is so for a deep read that failed, and also for
+`auto` on a page without a sign of that tree: the sign can come from another
+element than the one that the caller named. The result is then "unknown" and not
+"confirmed". Two things keep this rare:
+
+- When the element of `--expect-gone` is in the deeper tree, the reads after the
+  tap always get that tree.
+- `--deep-read` is for the reads before and after the tap when a result is named.
+  With `on`, an element of the deeper tree can also be confirmed as new on a page
+  change from a page without a sign.
 
 ### The reads after the tap
 
