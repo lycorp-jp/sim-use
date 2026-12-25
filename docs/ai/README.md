@@ -65,6 +65,7 @@ docs/ai/NNN-<slug>/
 | 027 | [android-webview](027-android-webview/000-investigation.md) | 2026-12-25 | Read a fresh Android WebView and show hints on unnamed web inputs. |
 | 028 | [web-visible-elements](028-web-visible-elements/000-plan.md) | 2026-12-25 | `ui` completes a web page with the small controls that the hit-test search missed, from the list of visible elements that iOS keeps. |
 | 029 | [android-paste](029-android-paste/000-investigation.md) | 2026-12-25 | Reject Android paste before it can change the clipboard. |
+| 031 | [cut-off-elements](031-cut-off-elements/000-plan.md) | 2026-12-25 | `ui` leaves out the rows that a panel cuts off and that a touch does not reach, and says how many. |
 
 ## History
 

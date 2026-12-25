@@ -144,24 +144,14 @@
     "id": "ios-sheet",
     "platform": "ios",
     "screen": "baseline-sheet",
-    "known": {
-      "sheet-row-13": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
-      "sheet-row-14": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
-      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]},
-      "sheet-row-16": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off are in the tree with their full frame", "devices": ["iPad"]}
-    }
+    "known": {}
   },
   {
     "id": "ios-sheet-scrolled",
     "platform": "ios",
     "screen": "baseline-sheet-scrolled",
     "known": {
-      "sheet-row-11": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPhone-Duo"]},
-      "sheet-row-12": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad", "iPhone-Duo"]},
-      "sheet-row-13": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
-      "sheet-row-14": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
-      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPad"]},
-      "sheet-row-16": {"problems": ["unwanted"], "why": "limit: rows that the sheet cuts off or that are behind its bar are in the tree with their full frame", "devices": ["iPhone-Duo"], "sometimes": true}
+      "sheet-row-15": {"problems": ["unwanted"], "why": "limit: the row is above the edge of the sheet, but a hit-test there returns it", "devices": ["iPad"]}
     }
   },
   {
