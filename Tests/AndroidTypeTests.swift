@@ -71,20 +71,17 @@ struct AndroidTypeTests {
         #expect(entry?.states.contains(#"value="hello android""#) == true)
     }
 
-    @Test("paste returns the documented Android clipboard error pointing at type")
+    @Test("Android paste refuses input on the host without a focused field or bridge")
     func pasteReturnsClipboardHint() async throws {
-        try await AndroidE2E.launch(screen: "text-input")
-        try await AndroidE2E.run("tap '#focus_button'")
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-
-        // Android 10+ blocks background clipboard writes, so `paste` is
-        // expected to fail with a clipboard_write_failed error whose hint
-        // steers the caller to `type`. Asserting that error path is the
-        // point — it is the contract agents rely on to self-correct.
-        let result = try await AndroidE2E.run("paste \"hello world\" --json", allowFailure: true)
-        #expect(result.exitCode != 0)
-        #expect(result.output.contains("\"ok\":false"))
-        #expect(result.output.contains("clipboard_write_failed"))
-        #expect(result.output.lowercased().contains("type"))
+        for verb in ["paste", "android paste"] {
+            let result = try await AndroidE2E.run("\(verb) private-input --json", allowFailure: true)
+            #expect(result.exitCode == 1)
+            #expect(result.output.contains(#""ok":false"#))
+            #expect(result.output.contains("not supported on Android"))
+            #expect(result.output.contains("clipboard untouched"))
+            #expect(result.output.contains("(paste_unsupported)"))
+            #expect(result.output.contains("sim-use type"))
+            #expect(!result.output.contains("private-input"))
+        }
     }
 }
