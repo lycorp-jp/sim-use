@@ -17,20 +17,23 @@ struct HardwareKeyboardPreparationTests {
 
     private func prepare(
         refused: Bool = false,
-        shown: [Bool],
-        polls: Int = 3
+        shown: [Bool]
     ) async throws -> (connects: Int, pauses: Int) {
+        var now = ContinuousClock.now
         var answers = shown
         var connects = 0
         var pauses = 0
         try await HIDInteractor.connectHardwareKeyboard(
             udid: "FAKE-UDID",
             logger: SimUseLogger(writeToStdErr: false),
-            polls: polls,
+            now: { now },
             checkDelivery: { if refused { throw Refused() } },
             softwareKeyboardShown: { answers.isEmpty ? true : answers.removeFirst() },
             connect: { connects += 1 },
-            pause: { pauses += 1 }
+            pause: { delay in
+                pauses += 1
+                now = now.advanced(by: delay)
+            }
         )
         return (connects, pauses)
     }
@@ -46,7 +49,7 @@ struct HardwareKeyboardPreparationTests {
                 checkDelivery: { throw Refused() },
                 softwareKeyboardShown: { reads += 1; return true },
                 connect: { connects += 1 },
-                pause: {}
+                pause: { _ in }
             )
         }
         #expect(connects == 0)
@@ -69,9 +72,52 @@ struct HardwareKeyboardPreparationTests {
 
     @Test("A keyboard that never leaves ends the wait without an error")
     func neverLeaves() async throws {
-        let result = try await prepare(shown: [], polls: 3)
+        let result = try await prepare(shown: [])
         #expect(result.connects == 1)
-        #expect(result.pauses == 3)
+        #expect(result.pauses == 10)
+    }
+
+    @Test("A late wakeup cannot start another keyboard read")
+    func lateWakeup() async throws {
+        var now = ContinuousClock.now
+        var reads = 0
+        var pauses = 0
+        try await HIDInteractor.connectHardwareKeyboard(
+            udid: "FAKE-UDID",
+            logger: SimUseLogger(writeToStdErr: false),
+            now: { now },
+            checkDelivery: {},
+            softwareKeyboardShown: { reads += 1; return true },
+            connect: {},
+            pause: { _ in
+                pauses += 1
+                now = now.advanced(by: .seconds(4))
+            }
+        )
+        #expect(reads == 1)
+        #expect(pauses == 1)
+    }
+
+    @Test("A slow keyboard read counts toward the wait")
+    func slowRead() async throws {
+        var now = ContinuousClock.now
+        var reads = 0
+        var pauses = 0
+        try await HIDInteractor.connectHardwareKeyboard(
+            udid: "FAKE-UDID",
+            logger: SimUseLogger(writeToStdErr: false),
+            now: { now },
+            checkDelivery: {},
+            softwareKeyboardShown: {
+                reads += 1
+                now = now.advanced(by: .seconds(4))
+                return true
+            },
+            connect: {},
+            pause: { _ in pauses += 1 }
+        )
+        #expect(reads == 2)
+        #expect(pauses == 1)
     }
 
     @Test("A failed keyboard read is not an error of the command")
@@ -83,7 +129,7 @@ struct HardwareKeyboardPreparationTests {
             checkDelivery: {},
             softwareKeyboardShown: { throw Refused() },
             connect: { connects += 1 },
-            pause: {}
+            pause: { _ in }
         )
         #expect(connects == 0)
     }
