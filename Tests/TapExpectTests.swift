@@ -14,6 +14,14 @@ struct TapExpectTests {
         UIStateParser.findElementContainingLabel(in: try await TestHelpers.getUIState(), containing: "Tap Count:")?.label
     }
 
+    /// The process ID of the daemon, and the number of `tap` requests in its log.
+    /// A new daemon appends to the same log.
+    private func daemon() throws -> (pid: pid_t?, taps: Int) {
+        let paths = DaemonPaths(udid: try #require(defaultSimulatorUDID))
+        let log = try String(contentsOf: paths.logfileURL, encoding: .utf8)
+        return (paths.readPidfile(), log.components(separatedBy: "dispatching cmd=tap ").count - 1)
+    }
+
     @Test("a result that comes after three seconds is confirmed, and its number can be used")
     func confirmsLateResult() async throws {
         let udid = try #require(defaultSimulatorUDID)
@@ -40,8 +48,10 @@ struct TapExpectTests {
     @Test("a result that does not come fails, says that the tap was sent, and sends one tap")
     func reportsMissingResult() async throws {
         try await TestHelpers.launchPlaygroundApp(to: "tap-test")
+        let before = try daemon()
         let result = try await tap("-x 200 -y 400 --expect 'Order placed' --expect-timeout 2")
         #expect(result.exitCode == 1)
+        #expect(try daemon() == (before.pid, before.taps + 1))
         #expect(result.output.contains("✓ Tap at (200.0, 400.0)"), "Output: \(result.output)")
         #expect(result.output.contains("Error: The action was sent once, but in 2s no element matched"), "Output: \(result.output)")
         #expect(result.output.contains("Hint: "), "Output: \(result.output)")
@@ -63,8 +73,10 @@ struct TapExpectTests {
         try await TestHelpers.launchPlaygroundApp(to: "tap-test")
         try await TestHelpers.runSimUseCommand("ui", simulatorUDID: udid)
         let table = try OutlineCache.read(udid: udid)
+        let before = try daemon()
         let result = try await tap("-x 200 -y 400 \(expectation) --json")
         #expect(result.exitCode == 1)
+        #expect(try daemon() == (before.pid, before.taps + 1))
         #expect(result.output.contains("\"sent\":false"), "Output: \(result.output)")
         #expect(result.output.contains("Nothing was sent."), "Output: \(result.output)")
         #expect(try OutlineCache.read(udid: udid) == table)

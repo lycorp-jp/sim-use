@@ -72,6 +72,7 @@ docs/ai/NNN-<slug>/
 | 035 | [tap-expect](035-tap-expect/000-design.md) | 2026-12-25 | `tap --expect` and `--expect-gone`: one command sends one tap and confirms its result, and sends nothing when the screen already shows it. |
 | 037 | [app-commands](037-app-commands/000-plan.md) | 2026-12-25 | `launch`, `terminate` and `install` for the simulator and Android: the launch gives the first screen, and an app that sim-use stops is not reported as a crash. |
 | 040 | [panel-edge-rows](040-panel-edge-rows/000-investigation.md) | 2026-12-25 | Check the outer rows of a clipped column on a simulator sheet. |
+| 041 | [scroll-timeout](041-scroll-timeout/000-plan.md) | 2026-12-25 | Use the remaining search time to confirm each scroll. |
 
 ## History
 

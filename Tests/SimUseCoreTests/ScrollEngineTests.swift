@@ -18,6 +18,9 @@ private final class ScrollFixture {
     var coverX = 130
     var lastDistance = 0.0
     var readTime = 0.0
+    var afterSwipeReadTime: Double?
+    var reads = [0]
+    var changing = false
     var pages = [["First"], ["Second"], ["Goal"]]
     var region = ScrollRegion()
 
@@ -45,7 +48,9 @@ private final class ScrollFixture {
         return try await ScrollEngine.run(
             options, udid: udid, quiet: 0.5, home: home, now: { self.time }, sleep: { self.time += $0 },
             fetch: { _ in
-                self.time += self.readTime
+                self.reads[self.sent] += 1
+                self.time += self.sent == 0 ? self.readTime : self.afterSwipeReadTime ?? self.readTime
+                if self.changing && self.sent > 0 { return self.screen(["Frame \(self.reads[self.sent])"]) }
                 if self.sent > 0 && self.failAfterSend { throw CocoaError(.fileReadUnknown) }
                 if self.sent == 1, let transient = self.transient {
                     self.transient = nil
@@ -55,6 +60,7 @@ private final class ScrollFixture {
             },
             swipe: { start, end in
                 self.sent += 1
+                self.reads.append(0)
                 self.lastDistance = abs(start.y - end.y)
             })
     }
@@ -200,6 +206,85 @@ struct ScrollEngineTests {
         #expect(!FileManager.default.fileExists(atPath: OutlineCache.file(for: fixture.udid, home: fixture.home).path))
     }
 
+    @Test func fastSearchKeepsTheSameReadCount() async throws {
+        let fixture = ScrollFixture()
+        let result = try await fixture.run(["down", "--until", "Goal", "--timeout", "60"])
+        #expect(result.scrolls == 2)
+        #expect(fixture.reads == [3, 3, 3])
+    }
+
+    @Test(arguments: [false, true])
+    func slowAfterFastFirstScreen(transient: Bool) async throws {
+        let fixture = ScrollFixture()
+        fixture.afterSwipeReadTime = transient ? 1.5 : 4.74
+        if transient { fixture.transient = "In motion" }
+        let result = try await fixture.run(["down", "--until", "Second", "--timeout", "12"])
+        #expect(result.matches.first?.label == "Second")
+        #expect(fixture.reads == [3, transient ? 3 : 2])
+        #expect(fixture.sent == 1)
+    }
+
+    @Test func continuousChangesUseTheBudgetWithoutAnotherSwipe() async throws {
+        let fixture = ScrollFixture()
+        fixture.changing = true
+        do {
+            _ = try await fixture.run(["down", "--until", "Goal", "--timeout", "6"])
+            Issue.record("Expected timeout")
+        } catch let failure as ScrollFailure {
+            #expect(failure.localizedDescription.contains("scroll_timeout"))
+            #expect(failure.localizedDescription.contains("kept changing"))
+            #expect(failure.localizedDescription.contains("unknown"))
+            #expect(failure.hint?.contains("--timeout") == false)
+        }
+        #expect(fixture.time == 6)
+        #expect(fixture.sent == 1)
+        #expect(!FileManager.default.fileExists(atPath: OutlineCache.file(for: fixture.udid, home: fixture.home).path))
+    }
+
+    @Test func lateMatchCannotPublishOrRenewTheBudget() async throws {
+        let fixture = ScrollFixture()
+        fixture.afterSwipeReadTime = 1
+        let old = fixture.screen(["Saved"])
+        try OutlineCache.writePayload(old.payload, udid: fixture.udid, home: fixture.home)
+        do {
+            _ = try await fixture.run(["down", "--until", "Goal", "--timeout", "4.5"])
+            Issue.record("Expected timeout")
+        } catch let failure as ScrollFailure {
+            #expect(failure.localizedDescription.contains("2 scrolls down"))
+            #expect(failure.localizedDescription.contains("unknown"))
+        }
+        #expect(fixture.reads == [3, 2, 2])
+        let table = try OutlineCache.read(udid: fixture.udid, home: fixture.home)
+        #expect(table.entries.map(\.label) == ["Saved"])
+    }
+
+    @Test func lateInitialMatchCannotPublish() async throws {
+        let fixture = ScrollFixture()
+        fixture.readTime = 1
+        do {
+            _ = try await fixture.run(["down", "--until", "First", "--timeout", "2.25"])
+            Issue.record("Expected timeout")
+        } catch let failure as ScrollFailure {
+            #expect(failure.localizedDescription.contains("No swipe sent"))
+            #expect(!failure.localizedDescription.contains("unknown"))
+        }
+        #expect(fixture.sent == 0)
+        #expect(!FileManager.default.fileExists(atPath: OutlineCache.file(for: fixture.udid, home: fixture.home).path))
+    }
+
+    @Test func untargetedSwipeKeepsItsShortWindow() async throws {
+        let fixture = ScrollFixture()
+        fixture.changing = true
+        do {
+            _ = try await fixture.run(["down"])
+            Issue.record("Expected timeout")
+        } catch let failure as ScrollFailure {
+            #expect(failure.localizedDescription.contains("scroll_timeout"))
+        }
+        #expect(fixture.time == 3)
+        #expect(fixture.sent == 1)
+    }
+
     @Test func slowReadsCanStillSettle() async throws {
         let fixture = ScrollFixture()
         fixture.readTime = 3.1
@@ -217,6 +302,7 @@ struct ScrollEngineTests {
         } catch let failure as ScrollFailure {
             #expect(failure.localizedDescription.contains("scroll_timeout"))
             #expect(failure.localizedDescription.contains("0.60s"))
+            #expect(failure.localizedDescription.contains("slow"))
             #expect(failure.localizedDescription.contains("unknown"))
             #expect(failure.hint?.contains("--timeout") == true)
         }
