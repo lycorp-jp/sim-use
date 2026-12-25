@@ -49,3 +49,9 @@ Each cell is three taps in `landscape-left` and three in `landscape-right`.
 The output of `ui` was compared between the old and the new build on iPhone:
 Calendar and Contacts in both landscapes, Settings and the same alert in
 portrait. It was identical.
+
+On iPad mini, iPadOS 27.2, the location alert of Maps and the contacts alert
+of Calendar closed in 12 of 12 taps: label, `@N` and visible point, once each
+per alert and landscape side. `ui --point` at both ends and the center of a
+button gave the frame of the full tree in 12 of 12 reads. In one of the 12
+taps the root had the portrait size; that label tap worked too.

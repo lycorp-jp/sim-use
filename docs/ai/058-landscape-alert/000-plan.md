@@ -42,6 +42,10 @@ alert. Both compare with frames that are not converted.
 
 - Texts that are upright for another reason cost one hit-test. The answer
   has the normal frame, so the ordinary calibration follows.
+- The first `ui` while the alert appears can still show the frames that are
+  not converted (8 of 8 on iPadOS 27.2). The next read, about 0.4 s later, was
+  right. Taps from that first read closed the alert in 4 of 4 tries. The cause
+  is not confirmed.
 - A tree with the portrait size at the root is not changed. A label tap
   works there.
 - An orientation that is a guess on a page with no readable element is a
