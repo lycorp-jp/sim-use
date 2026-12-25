@@ -672,11 +672,15 @@ function cmd_frameworks() {
 function cmd_install() {
   print_section "📦" "Installing Frameworks"
   local name
+  # The archives come from DerivedData, but the headers come from the checkout.
   verify_idb_identity "$DERIVED_DATA_PATH/idb-build.txt"
+  verify_idb_identity "$FBSIMCONTROL_PROJECT/idb-build.txt"
   rm -f "$BUILD_OUTPUT_DIR/Frameworks/idb-build.txt"
   for name in "${FRAMEWORKS[@]}"; do
     install_framework "$name" "$BUILD_OUTPUT_DIR"
   done
+  # The old XCFrameworks no longer form a valid pair once we replace their headers.
+  rm -f "$BUILD_OUTPUT_DIR/XCFrameworks/idb-build.txt"
   install_private_headers "$BUILD_OUTPUT_DIR"
   cp "$DERIVED_DATA_PATH/idb-build.txt" "$BUILD_OUTPUT_DIR/Frameworks/"
 }
@@ -695,7 +699,12 @@ function cmd_xcframeworks() {
 
 function cmd_executable() {
   print_section "⚡" "Building sim-use Executable"
-  verify_xcframework_inputs "$BUILD_OUTPUT_DIR"
+  # Package.swift reads from the package root even if the output goes elsewhere.
+  if [[ ! -f Package.swift ]]; then
+    echo "Run scripts/build.sh executable from the package root." >&2
+    exit 1
+  fi
+  verify_xcframework_inputs "./build_products"
   build_sim_use_executable "${BUILD_OUTPUT_DIR}"
 }
 

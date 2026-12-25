@@ -301,6 +301,60 @@ struct ReleaseScriptTests {
         #expect(result.output.contains(expected), "\(result.output)")
     }
 
+    @Test("install checks both sources and invalidates the previous XCFramework cache", arguments: [true, false])
+    func splitInstall(staleProject: Bool) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stamp = try String(contentsOfFile: "build_products/XCFrameworks/idb-build.txt", encoding: .utf8)
+        try write(stamp, to: "derived/idb-build.txt", in: root)
+        try write(staleProject ? "other checkout" : stamp,
+                  to: "checkout/FBSimulatorControl.xcodeproj/idb-build.txt", in: root)
+        let oldStamp = "out/XCFrameworks/idb-build.txt"
+        try write("previous build", to: oldStamp, in: root)
+        let header = "PrivateHeaders/CoreSimulator/module.modulemap"
+        try write("previous header", to: "out/\(header)", in: root)
+        for line in try String(contentsOfFile: "patches/idb/inputs.txt", encoding: .utf8).split(separator: "\n") {
+            let fields = line.split(separator: " ")
+            if fields[0] == "framework" || fields[0] == "force-load" {
+                try write("archive", to: "derived/Build/Products/Release/\(fields[1]).framework/\(fields[1])", in: root)
+            } else {
+                try write("new header", to: "checkout/PrivateHeaders/\(fields[1])/module.modulemap", in: root)
+            }
+        }
+        let result = try await CommandRunner.run("scripts/build.sh install", environment: [
+            "IDB_CHECKOUT_DIR": root.appendingPathComponent("checkout").path,
+            "DERIVED_DATA_PATH": root.appendingPathComponent("derived").path,
+            "BUILD_OUTPUT_DIR": root.appendingPathComponent("out").path,
+        ], allowFailure: true)
+        #expect(result.exitCode == (staleProject ? 1 : 0), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(oldStamp).path) == staleProject)
+        let content = try String(contentsOf: root.appendingPathComponent("out/\(header)"), encoding: .utf8)
+        #expect(content == (staleProject ? "previous header" : "new header"))
+    }
+
+    @Test("executable verifies the package inputs, not the output directory", arguments: [true, false])
+    func executableInputs(validPackage: Bool) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try copyScript("build.sh", to: root)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("patches"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "patches/idb"), to: root.appendingPathComponent("patches/idb"))
+        try write("#!/bin/bash\nexit 97\n", to: "bin/swift", in: root, executable: true)
+        var environment = fixtureEnvironment(root)
+        try write("fixture", to: "Package.swift", in: root)
+        let cache = URL(fileURLWithPath: "build_products")
+        if validPackage {
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("build_products"), withDestinationURL: cache)
+        }
+        environment["BUILD_OUTPUT_DIR"] = validPackage ? root.path : cache.path
+        let result = try await CommandRunner.run(
+            "cd \(quote(root.path)) && scripts/build.sh executable", environment: environment, allowFailure: true
+        )
+        // Only a valid package should reach the Swift stub.
+        #expect(result.exitCode == (validPackage ? 97 : 1), "\(result.output)")
+        if !validPackage { #expect(result.output.contains("Missing idb input:"), "\(result.output)") }
+    }
+
     private func generateFormula(notarized: Bool) async throws -> (output: String, exitCode: Int32) {
         let mode = notarized ? " --notarized" : ""
         return try await CommandRunner.run(
