@@ -42,7 +42,7 @@ docs/ai/NNN-<slug>/
 | 003 | [e2e-confidence-suite](003-e2e-confidence-suite/000-design.md) | 2026-07-11 | Layered E2E and agent-eval suites, gating model, pre-release checklist |
 | 004 | [tap-optiongroup-consolidation](004-tap-optiongroup-consolidation/000-plan.md) | 2026-07-13 | Shared OptionGroups for the tap family; no more field-by-field forwarder copies |
 | 005 | [video-capture-stack](005-video-capture-stack/000-design.md) | 2026-07-17 | H.264 capture for `record-video` and `stream-video`, the `SimUseVideo` boundary, MPEG-TS, the stdout sink, GIF export |
-| 006 | [xcode27-support](006-xcode27-support/000-investigation.md) | 2026-07-22 | Xcode 27 / dtuhidd investigation, SimulatorKit path fix, idb bump migration |
+| 006 | [xcode27-support](006-xcode27-support/000-investigation.md) | 2026-07-22 | Xcode 27 / dtuhidd investigation, SimulatorKit path fix, idb bump migration. [Static inputs and upgrade checks](006-xcode27-support/001-static-inputs.md) |
 | 007 | [physical-ios-device-backend](007-physical-ios-device-backend/000-design.md) | 2026-08-10 | Physical iPhones and iPads over the accessibility audit daemon, devicectl screenshots, capability model, top-level routing |
 | 008 | [linux-android-build](008-linux-android-build/000-design.md) | 2026-09-11 | Android-only Linux build, remote adb servers, connection-scoped daemon. Living guide: [linux-guide.md](008-linux-android-build/linux-guide.md) |
 | 009 | [resizable-app-session](009-resizable-app-session/000-investigation.md) | 2026-10-09 | Xcode 27 Resize Mode: root cause, tier-1 guard (#150). Amendment: [touch and AX routing](009-resizable-app-session/001-touch-routing.md) |
@@ -62,6 +62,7 @@ docs/ai/NNN-<slug>/
 | 024 | [tree-cycles](024-tree-cycles/000-investigation.md) | 2026-12-24 | `ui` crashed while Control Center was open, because an element was its own child; the walk skips a child that is above itself. |
 | 025 | [skill-updates](025-skill-updates/000-plan.md) | 2026-12-25 | Refresh unmodified user copies of the bundled skill on a release upgrade. [Verification](025-skill-updates/001-action.md), [release integrity](025-skill-updates/002-release-integrity.md) |
 | 026 | [screenshot-points](026-screenshot-points/000-plan.md) | 2026-12-25 | An iOS Simulator screenshot has the size and the orientation of the `ui` coordinates; `--full-resolution` gives the raw image. |
+| 027 | [android-webview](027-android-webview/000-investigation.md) | 2026-12-25 | Read a fresh Android WebView and show hints on unnamed web inputs. |
 | 028 | [web-visible-elements](028-web-visible-elements/000-plan.md) | 2026-12-25 | `ui` completes a web page with the small controls that the hit-test search missed, from the list of visible elements that iOS keeps. |
 
 ## History

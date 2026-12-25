@@ -196,7 +196,7 @@ struct UIPointScaleTests {
 struct NativePortraitSizeTests {
     @Test("screenInfo converts pixels to points via scale")
     func screenInfoConversion() {
-        let info = FBiOSTargetScreenInfo(widthPixels: 1668, heightPixels: 2420, scale: 2.0)
+        let info = TargetScreenInfo(widthPixels: 1668, heightPixels: 2420, scale: 2.0)
         let size = NativePortraitSize(screenInfo: info)
         #expect(size == NativePortraitSize(width: 834, height: 1210))
     }
@@ -204,7 +204,7 @@ struct NativePortraitSizeTests {
     @Test("nil and degenerate screenInfo are rejected")
     func degenerateScreenInfo() {
         #expect(NativePortraitSize(screenInfo: nil) == nil)
-        #expect(NativePortraitSize(screenInfo: FBiOSTargetScreenInfo(widthPixels: 0, heightPixels: 2420, scale: 2)) == nil)
-        #expect(NativePortraitSize(screenInfo: FBiOSTargetScreenInfo(widthPixels: 1668, heightPixels: 2420, scale: 0)) == nil)
+        #expect(NativePortraitSize(screenInfo: TargetScreenInfo(widthPixels: 0, heightPixels: 2420, scale: 2)) == nil)
+        #expect(NativePortraitSize(screenInfo: TargetScreenInfo(widthPixels: 1668, heightPixels: 2420, scale: 0)) == nil)
     }
 }

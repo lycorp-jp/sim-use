@@ -195,7 +195,7 @@ public struct IOSSimStreamVideoCommand: SimUseExecutableCommand {
     // MARK: - Screenshot-based streaming
 
     private func streamCompressedFrames(
-        from simulator: FBSimulator,
+        from simulator: Simulator,
         format: OutputFormat,
         cancellationFlag: CancellationFlag
     ) async throws -> ExecutionResult {
@@ -288,12 +288,12 @@ public struct IOSSimStreamVideoCommand: SimUseExecutableCommand {
     /// encoder thread past Ctrl-C, and one that closes the pipe ends the
     /// stream in an orderly way instead of killing the process with SIGPIPE.
     private func streamNative(
-        from simulator: FBSimulator,
+        from simulator: Simulator,
         source: CaptureSource?,
         format: OutputFormat,
         cancellationFlag: CancellationFlag
     ) async throws {
-        let configuration: FBVideoStreamConfiguration
+        let configuration: VideoStreamConfiguration
         switch format {
         case .h264:
             configuration = .h264Capture(fps: effectiveFPS, quality: quality, scale: scale, transport: .mpegts)
@@ -302,7 +302,7 @@ public struct IOSSimStreamVideoCommand: SimUseExecutableCommand {
             FileHandle.standardError.write(Data("Note: H.264 in MPEG-TS (carries PTS, so players pace correctly). Preview it live:\n".utf8))
             FileHandle.standardError.write(Data("  sim-use ios stream-video --format h264 --udid <UDID> | ffplay -f mpegts -probesize 32768 -i -\n".utf8))
         default:
-            configuration = FBVideoStreamConfiguration(
+            configuration = VideoStreamConfiguration(
                 format: .bgra,
                 framesPerSecond: nil,
                 rateControl: .quality(Double(quality) / 100.0),

@@ -46,7 +46,9 @@ final class RemoteFrameCorrector {
 
     static let unknownPlaceAdvisory = CommandAdvisory(
         kind: .remoteFramesUnknown,
-        message: "Some elements belong to another process and their place on the screen is unknown. They have no frame, and a tap on them fails. Take a screenshot and tap with coordinates."
+        message: "Some elements belong to another process and their place on the screen is unknown. "
+            + "They have no frame, and a tap on them fails. Run `sim-use screenshot --device <UDID> --json`. "
+            + "Use image coordinates with `tap --point` only if `data.matchesUI` is true."
     )
 
     /// Edges are found to half a point, so sizes can differ by about one point.

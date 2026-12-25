@@ -36,9 +36,7 @@ verify_arch() {
 
   [[ -f "$binary_path" ]] || fail "Binary not found: $binary_path"
 
-  local arch_info
-  arch_info="$(lipo -info "$binary_path" 2>/dev/null || true)"
-  [[ "$arch_info" == *"$expected_arch"* ]] || fail "Missing architecture '$expected_arch' in $binary_path"
+  lipo "$binary_path" -verify_arch "$expected_arch" || fail "Missing architecture '$expected_arch' in $binary_path"
 }
 
 strip_signatures() {

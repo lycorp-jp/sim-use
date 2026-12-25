@@ -277,7 +277,7 @@ extension DeviceOrientationValue {
     /// The Purple GSEvent value for this device orientation. Purple numbers
     /// landscape in interface style, so device left and right swap
     /// (upstream idb `physicalPurpleOrientation`).
-    var purpleOrientation: FBSimulatorHIDDeviceOrientation {
+    var purpleOrientation: SimulatorHIDDeviceOrientation {
         switch self {
         case .portrait: return .portrait
         case .portraitUpsideDown: return .portraitUpsideDown

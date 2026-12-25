@@ -12,7 +12,7 @@ import SimUseVideo
 /// behind it, and the command cannot be stopped short of SIGKILL. The sink
 /// writes only when the kernel has room and consults the cancellation flag
 /// while it waits, so Ctrl-C always gets the thread back.
-final class StdoutStreamConsumer: NSObject, FBDataConsumer {
+final class StdoutStreamConsumer: NSObject, DataConsumer {
     private let sink: StdoutStreamSink
     private let onHangup: @Sendable () -> Void
 

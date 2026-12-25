@@ -171,17 +171,27 @@ its launch ID, screen size and WebView origin from `getLocationOnScreen` to
 
 #### Known Android WebView behavior
 
-On an Android 16 emulator with bridge 0.16.2, both text fields
+The runner still takes the first result of each `ui` command. On Android,
+the command itself can poll an empty WebView up to three times. Check
+`treeReads` and `polls` for the cost. The text outline now includes hints
+for unnamed web fields. The name score still uses `label`. See the
+[WebView investigation](../../docs/ai/027-android-webview/000-investigation.md).
+
+Before this change, on an Android 16 emulator with bridge 0.16.2, both text fields
 had empty labels in `ui`. The runner found them by position in the warm read.
 On each fresh page for a field, the first `ui` returned only the WebView.
 The report says `not in this reading`: no tap or text entry was attempted.
 `tap.field_found` and `input.field_found` record each fresh read separately.
 Only a missing field gives `missing-before-tap` or `missing-before-input`.
-If the tool finds a field but the command fails, `tap-failed` or `input-failed`
-still counts as a new problem.
+Both now count as regressions. On API 36 the bridge wrote the Unicode
+text to the clipboard. Android blocked the bridge from reading it back for
+verification, so the bridge stopped before pasting.
+The optional `input_error` string in `scenes.json`
+limits the known `input-failed` to messages containing that string. The field
+still fails the input check. Other command failures count as new problems.
 
-To check this separately, open a fresh page with `WebPage.open` on the
-Android emulator. Wait 0, 1 or 2 seconds before calling `ui` once. In each
+To reproduce the earlier behavior with the old binary, open a fresh page
+with `WebPage.open` on the Android emulator. Wait 0, 1 or 2 seconds before calling `ui` once. In each
 case the first read gave one node. On nine more fresh pages the first read
 also gave one node. A second `ui` immediately after the first returned 25
 nodes in 0 of 3 trials, after 200 ms in 2 of 3, and after 500 ms in 3 of 3.

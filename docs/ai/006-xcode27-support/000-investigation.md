@@ -553,3 +553,7 @@ Same leg also fixed strict-concurrency noise the 26.5 compiler surfaces
 declared the conformance on what is a pure value tree — and capturing the
 `@unchecked Sendable` HID handle instead of the whole session in the
 send-deadline closure).
+
+## Amendments
+
+- Updated 2026-12-25: [Static idb inputs and upgrade checks](001-static-inputs.md).

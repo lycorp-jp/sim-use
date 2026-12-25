@@ -372,9 +372,9 @@ public struct AccessibilityFetcher {
     /// The visible elements of the web pages of the frontmost app, with the attributes that show
     /// which ones the tree does not have.
     private static func visibleWebElements(
-        of target: FBSimulator, appPid: Int?
+        of target: Simulator, appPid: Int?
     ) throws -> WebControlRecovery.Listing {
-        try FBSimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
+        try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         let client = TranslatorClient(device: target.device)
         defer { OperationStats.count { $0.otherReads += client.requestCount } }
         // Another app came to the front after the tree was read.
@@ -393,7 +393,7 @@ public struct AccessibilityFetcher {
     /// The trees are read one after the other. The hit-tests start when the
     /// deeper tree is complete, because until then they can return covered elements.
     private static func readDeeperTree(
-        of target: FBSimulator,
+        of target: Simulator,
         base info: AnyObject,
         display: CGRect,
         includeRaw: Bool,

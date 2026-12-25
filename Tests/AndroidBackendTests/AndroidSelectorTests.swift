@@ -608,6 +608,7 @@ final class AndroidSelectorTests: XCTestCase {
             XCTAssertTrue(matches[1].contains("@(240,2190)"), "Match 1 should carry the frame: \(matches[1])")
 
             let description = error.localizedDescription
+            XCTAssertTrue(description.contains("sim-use ui --device <serial>"))
             // Prose should echo the failing pattern and recommend at
             // least one of the unused disambiguator flags (we suggest
             // `--id` / `--element-type` / `--frame`; `--label` is
@@ -694,6 +695,8 @@ final class AndroidSelectorTests: XCTestCase {
             XCTAssertNotNil(suggestedAlternative, "Should suggest --label when the failed id matches a label")
             XCTAssertTrue(suggestedAlternative!.contains("--label 'Sign in'"),
                           "Suggestion should name the alternative flag: \(suggestedAlternative ?? "")")
+            XCTAssertTrue(error.localizedDescription.contains("sim-use ui --device <serial>"))
+            XCTAssertTrue(error.localizedDescription.contains("sim-use screenshot --device <serial>"))
             XCTAssertTrue(error.localizedDescription.contains("--label 'Sign in'"),
                           "Description should include the suggestion verbatim: \(error.localizedDescription)")
         }

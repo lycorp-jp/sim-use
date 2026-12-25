@@ -28,7 +28,7 @@ public func performGlobalSetup(logger: SimUseLogger) async throws {
     // Load essential private frameworks
     logger.info().log("Loading essential private frameworks via FBSimulatorControlFrameworkLoader...")
     do {
-        try FBSimulatorControlFrameworkLoader.essentialFrameworks.loadPrivateFrameworks(logger)
+        try SimulatorControlFrameworkLoader.essentialFrameworks.loadPrivateFrameworks(logger)
         logger.info().log("Successfully loaded essential private frameworks (according to FBSimulatorControlFrameworkLoader).")
 
         // Xcode 27 removed SimulatorKit; fail fast with an actionable
@@ -37,7 +37,7 @@ public func performGlobalSetup(logger: SimUseLogger) async throws {
 
         // Load Xcode frameworks (including SimulatorKit)
         logger.info().log("Loading Xcode frameworks (including SimulatorKit)...")
-        try FBSimulatorControlFrameworkLoader.xcodeFrameworks.loadPrivateFrameworks(logger)
+        try SimulatorControlFrameworkLoader.xcodeFrameworks.loadPrivateFrameworks(logger)
         logger.info().log("Successfully loaded Xcode frameworks.")
 
         // Explicitly check if the critical class is now available

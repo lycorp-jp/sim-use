@@ -62,8 +62,8 @@
     "screen": "baseline-web",
     "web": "page.html",
     "known": {
-      "unicode-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."},
-      "ascii-input": {"problems": ["misnamed", "missing-before-tap", "missing-before-input"], "why": "The field has no label. A fresh WebView read returns only the container. See Web scenes in README.md."}
+      "unicode-input": {"problems": ["misnamed", "input-failed"], "input_error": "(clipboard_write_failed)", "why": "The field has no label. On API 36 the bridge wrote the Unicode text to the clipboard. Android blocked the bridge from reading it back, so the bridge stopped before pasting."},
+      "ascii-input": {"problems": ["misnamed"], "why": "The field has no label."}
     }
   },
   {
