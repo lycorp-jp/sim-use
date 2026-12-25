@@ -485,6 +485,24 @@ function require_input() {
   fi
 }
 
+# The linker can warn about a newer deployment target and still produce a
+# macOS 14 executable. Inspect every object, including the non-host slice.
+function verify_idb_deployment_target() {
+  local archive="$1" arch="$2"
+  if ! otool -arch "$arch" -l "$archive" | awk '
+    $1 == "minos" || ($1 == "version" && legacy) {
+      seen = 1
+      split($2, v, ".")
+      if (v[1] > 14 || (v[1] == 14 && (v[2] > 0 || v[3] > 0))) invalid = 1
+    }
+    $1 == "cmd" { legacy = ($2 == "LC_VERSION_MIN_MACOSX") }
+    END { exit !seen || invalid }
+  '; then
+    echo "❌ Expected a macOS 14.0 or earlier deployment target in $archive ($arch)" >&2
+    exit 1
+  fi
+}
+
 function verify_xcframework_inputs() {
   local base="$1" name framework arch
   local xc="$base/XCFrameworks"
@@ -496,6 +514,7 @@ function verify_xcframework_inputs() {
     require_input "$framework/Headers/$name-Swift.h"
     for arch in arm64 x86_64; do
       verify_macho_has_arch "$framework/$name" "$arch"
+      verify_idb_deployment_target "$framework/$name" "$arch"
       require_input "$framework/Modules/$name.swiftmodule/$arch-apple-macos.swiftmodule"
     done
   done
@@ -629,6 +648,8 @@ Commands:
 Environment Variables:
   IDB_CHECKOUT_DIR       Directory for IDB repository (default: ./idb_checkout)
   BUILD_OUTPUT_DIR       Directory for build outputs (default: ./build_products)
+                          SwiftPM always reads ./build_products. For a full build,
+                          both paths must refer to the same inputs.
   DERIVED_DATA_PATH      Directory for derived data (default: ./build_derived_data)
   TEMP_DIR               Temporary directory (default: system temp)
 

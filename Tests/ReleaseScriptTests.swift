@@ -282,7 +282,7 @@ struct ReleaseScriptTests {
     }
 
     @Test("verify the inputs SwiftPM consumes, including both module slices", arguments: [
-        "archive", "x86_64-apple-macos.swiftmodule", "module.modulemap", "CoreSimulator.tbd", "stamp"
+        "archive", "deployment target", "x86_64-apple-macos.swiftmodule", "module.modulemap", "CoreSimulator.tbd", "stamp"
     ])
     func incompleteInputs(_ missing: String) async throws {
         let root = try makeRoot()
@@ -296,9 +296,9 @@ struct ReleaseScriptTests {
         case "stamp":
             target = root.appendingPathComponent("XCFrameworks/idb-build.txt")
             expected = "do not match"
-        case "archive":
+        case "archive", "deployment target":
             target = framework.appendingPathComponent("FBControlCore")
-            expected = "Missing architecture 'x86_64'"
+            expected = missing == "archive" ? "Missing architecture 'x86_64'" : "macOS 14.0"
         case "module.modulemap":
             target = framework.appendingPathComponent("Modules/\(missing)")
         case "CoreSimulator.tbd":
@@ -311,11 +311,21 @@ struct ReleaseScriptTests {
         try fm.removeItem(at: target)
         if missing == "stamp" {
             try "Xcode 0.0".write(to: target, atomically: true, encoding: .utf8)
+        } else if missing == "deployment target" {
+            // Both slices exist, but one member needs a newer system.
+            _ = try await CommandRunner.run("""
+            set -e
+            cd \(quote(root.path))
+            echo 'int fixture;' > input.c
+            clang -target arm64-apple-macos14 -c input.c -o arm.o
+            clang -target x86_64-apple-macos15 -c input.c -o intel.o
+            libtool -static arm.o intel.o -o \(quote(target.path))
+            """)
         } else if missing == "archive" {
             _ = try await CommandRunner.run("lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(quote(target.path))")
         }
         let result = try await CommandRunner.run(
-            "scripts/build.sh verify-xcframeworks", environment: ["BUILD_OUTPUT_DIR": root.path], allowFailure: true
+            "scripts/build.sh verify-xcframeworks", environment: ["BUILD_OUTPUT_DIR": root.path, "IDB_GIT_REF": "fixture"], allowFailure: true
         )
         #expect(result.exitCode != 0)
         #expect(result.output.contains(expected), "\(result.output)")
