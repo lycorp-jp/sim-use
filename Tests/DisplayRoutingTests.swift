@@ -920,6 +920,19 @@ struct ResizeSessionDiscoveryTests {
         #expect(await sessions.probeCount == 1)
     }
 
+    @Test("an open Duo without a virtual display routes to the inner panel without a session query")
+    func duoWithoutCanvas() async throws {
+        let open = try topology("duo-open")
+        let panels = SimulatorDisplayTopology(displays: open.integratedDisplays, deviceOrientation: open.deviceOrientation)
+        let inner = try #require(panels.activeIntegrated)
+        let sessions = sessionMonitor(.inactive)
+        let routing = await RoutingDisplayResolver.current(
+            udid: "U", sessionMonitor: sessions, topologyMonitor: topologyMonitor(.available(panels))
+        )
+        #expect(routing == .secondary(inner))
+        #expect(await sessions.probeCount == 0)
+    }
+
     @Test("a missing or unreadable display must not hide an active session")
     func uncertainTopology() async throws {
         let json = #"{"result":{"displays":[{"displayId":1,"type":{"integrated":{}},"nativeSize":[1206,2622]}, {"name":"Resizable"}]}}"#
