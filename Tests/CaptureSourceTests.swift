@@ -29,6 +29,20 @@ struct CaptureSourceTests {
         #expect(source.pixelWidth == 2007 && source.pixelHeight == 2853)
         #expect(source.crop == nil)
         #expect(source.displayName == "LCD-1")
+        #expect(source.displayUniqueID == inner.uniqueID)
+    }
+
+    @Test("equal panel sizes and names do not identify the same framebuffer")
+    func displayIdentity() throws {
+        func source(_ id: String) throws -> CaptureSource {
+            let display = try #require(SimulatorDisplayTopologyProbe.display(from: [
+                "displayId": 3, "name": "LCD-1", "uniqueId": id, "nativeSize": [2007, 2853],
+            ]))
+            return try #require(try RoutingDisplay.secondary(display).captureSource())
+        }
+        let first = try source("A")
+        let second = try source("B")
+        #expect(first != second)
     }
 
     @Test("a Resize Mode session: the canvas, cut to the scene at its origin")
@@ -37,6 +51,7 @@ struct CaptureSourceTests {
         let canvas = try #require(topology.displays.first { $0.name == "Resizable" })
         let session = ResizableAppSession(displayUniqueID: canvas.uniqueID, displayName: "Resizable", preferredWidth: 560, preferredHeight: 874)
         let source = try #require(try RoutingDisplay.resizable(session, canvas).captureSource())
+        #expect(source.displayUniqueID == session.displayUniqueID)
         #expect(source.pixelWidth == 7680 && source.pixelHeight == 4320)
         // 560x874 pt at 3x, measured live as a 1680x2622 `simctl recordVideo`.
         #expect(source.crop == CGRect(x: 0, y: 0, width: 1680, height: 2622))

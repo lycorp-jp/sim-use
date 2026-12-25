@@ -126,3 +126,8 @@ intermediate MP4. `--gif-markers` adds START/END cards.
 ## Amendments
 
 - Updated 2026-12-23: moved the emulator window measurements here from `AGENTS.md`.
+- 2026-12-25: `NativeVideoCapture` in `iOSSimBackend` owns the idb stream
+  and its lifetime. The commands resolve the display before creating output.
+  `CaptureSource` retains its boot-specific identity, native size and crop.
+  The current idb patch selects a framebuffer by size, not by UUID. The MP4
+  writer must still finish if stop fails; stdout reports stream errors.
