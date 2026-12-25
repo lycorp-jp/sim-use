@@ -43,7 +43,9 @@ struct PortraitAxesAlert {
         }
         let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height).insetBy(dx: -1, dy: -1)
         guard !texts.isEmpty, texts.allSatisfy({ $0.height > $0.width }),
-              (texts + buttons.map(\.frame)).allSatisfy(area.contains) else { return nil }
+              (texts + buttons.map(\.frame)).allSatisfy(area.contains),
+              // Here only the keyboard is on the portrait axes.
+              LandscapeInputEditor.frame(in: roots, display: display) == nil else { return nil }
 
         // A hit at the raw centre proves the portrait axes only when a landscape
         // frame at the same place would not get that touch too.
