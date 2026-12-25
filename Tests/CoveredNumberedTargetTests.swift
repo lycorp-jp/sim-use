@@ -14,6 +14,7 @@ struct CoveredNumberedTargetTests {
         var value: String?
         var id: String?
         var frame: (x: Double, y: Double, width: Double, height: Double)
+        var activation: (x: Double, y: Double)?
         var children: [Node] = []
 
         var json: [String: Any] {
@@ -23,6 +24,7 @@ struct CoveredNumberedTargetTests {
             ]
             json["AXValue"] = value
             json["AXUniqueId"] = id
+            json["activation_point"] = activation.map { ["x": $0.x, "y": $0.y] }
             return json
         }
     }
@@ -34,7 +36,8 @@ struct CoveredNumberedTargetTests {
     }
 
     /// Taps the element `name` of `cached`. `hit` gets a touch at its centre.
-    private func tap(_ name: String, in cached: [Node], live: [Node]? = nil, hit: Node) async throws -> Outcome {
+    private func tap(_ name: String, in cached: [Node], live: [Node]? = nil, hit: Node,
+                     touch: AccessibilityTargetResolver.TouchPolicy = .activation) async throws -> Outcome {
         func screen(_ nodes: [Node]) throws -> AccessibilityFetcher.FetchResult {
             try result([Node(type: "Application", label: "App", frame: (0, 0, 744, 1133), children: nodes)])
         }
@@ -43,7 +46,7 @@ struct CoveredNumberedTargetTests {
         let payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: app, processID: pid)
         let entry = try #require(payload.entries.first { $0.label == name })
         var reads = 0
-        let (match, _, advisory) = try await IOSSimTapCommand.verifiedTarget(entry, cached: payload, touch: .activation) { point in
+        let (match, _, advisory) = try await IOSSimTapCommand.verifiedTarget(entry, cached: payload, touch: touch) { point in
             reads += 1
             return try point == nil ? screen(live ?? cached) : result([hit])
         }
@@ -124,6 +127,26 @@ struct CoveredNumberedTargetTests {
         moved.frame.y = 400
         #expect(try await tap("star.rectangle", in: [row, tabBar], live: [moved, tabBar], hit: hoard).point == (201, 436))
         #expect(try await tap("star.rectangle", in: [row, tabBar], live: [row], hit: hoard).point == (201, 796))
+    }
+
+    @Test("A target that now takes its touch outside its centre is judged by that point")
+    func activationPointMoved() async throws {
+        let row = Node(type: "Button", label: "star.rectangle", frame: (141, 760, 120, 72))
+        var live = row
+        live.activation = (201, 770)
+        let outcome = try await tap("star.rectangle", in: [row, tabBar], live: [live, tabBar], hit: hoard)
+        #expect(outcome.point == (201, 796))
+        #expect(outcome.advisory == nil)
+        // A long press goes to the centre.
+        await #expect(throws: CoveredTargetError.self) {
+            try await tap("star.rectangle", in: [row, tabBar], live: [live, tabBar], hit: hoard, touch: .center)
+        }
+
+        let play = Node(type: "Button", label: "Play", frame: (180, 110, 40, 40))
+        let song = Node(type: "Cell", label: "Song", frame: (0, 100, 400, 60))
+        var moved = song
+        moved.activation = (20, 130)
+        #expect(try await tap("Song", in: [song, play], live: [moved, play], hit: play).advisory == nil)
     }
 
     @Test("The check makes no request of its own")

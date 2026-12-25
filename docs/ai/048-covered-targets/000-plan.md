@@ -20,8 +20,8 @@ The answer of the hit-test was lost.
 ## Design
 
 1. **Before a numbered tap.** Keep the answer of the hit-test. If the full read
-   has the target at the same place, and another control gets the touch there,
-   refuse and name that control. No request is added.
+   shows that this tap goes to the same point, and another control gets the
+   touch there, refuse and name that control. No request is added.
 2. **In the read.** Do not list an element whose centre another control covers.
    This also helps `--label`, `#<id>` and `scroll --until`. It is a separate
    change and extends [031](../031-cut-off-elements/000-plan.md).

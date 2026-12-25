@@ -548,9 +548,10 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             throw AliasVerification.Failure("the screen changed during the live read")
         }
         let match = try verification.resolve(in: live)
-        // The probe said who is at the old centre. That is about the target only
-        // while the target is still there.
-        guard (match.x, match.y, match.w, match.h) == (entry.x, entry.y, entry.w, entry.h) else { return (match, result, nil) }
+        // The probe said who is at the old centre. That is about this tap only
+        // when it goes to the same point.
+        let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
+        guard point == (entry.x, entry.y) else { return (match, result, nil) }
         return (match, result, try CoveredTarget.check(match, hit: hit, in: tree))
     }
 
