@@ -22,6 +22,7 @@ can get lost on a busy Mac.
 | Device, portrait | First y that the page does not get | Top of the label | Distance |
 | --- | --- | --- | --- |
 | iPhone 17 Pro, iOS 26.5 | 811 of 874 | 837 | 26 |
+| iPhone SE (3rd generation), iOS 26.5 | 604 of 667 | 630 | 26 |
 | iPhone 17, iOS 27.2 | 811 of 874 | 837 | 26 |
 | iPhone 16 Pro, iOS 18.5 | 817 of 874 | 834 | 17 |
 
@@ -54,6 +55,21 @@ A tap at coordinates is not changed.
 - **List the elements and refuse the tap.** The hit-test cannot tell, so the
   same rule would be necessary, and an agent would get numbers that never work.
 - **A fixed distance from the bottom of the screen.** It does not follow the bar.
+
+## Results
+
+On iPhone 17 Pro, iOS 26.5, release builds:
+
+| | Before | After |
+| --- | --- | --- |
+| `scroll --until` for a row in the strip, then a tap on its number | 0 of 4 taps arrived, all reported success | 4 of 4 arrived |
+| "Icon 60" of `long.html`, at most 12 commands | 3 of 5, the others reported a false success | 1 of 5, no false success |
+| The same, at most 14 commands | not measured | 5 of 5 |
+
+In the four rounds that ended at 12 commands, the last read listed the target,
+and no command was left for the tap. The additional scroll is the cost.
+
+`ios-safari`, `ios-safari-scrolled` and `ios-safari-long`: 0 worse, 0 better.
 
 ## Known limits
 

@@ -9,8 +9,8 @@ import SimUseCore
 @MainActor
 enum CollapsedAddressBar {
     /// The distance from the label up to the edge of the strip. The tree has nothing with that
-    /// edge, so it was measured with taps on a page of links: 26 points on iPhone 17 Pro (iOS 26.5)
-    /// and iPhone 17 (iOS 27.2), and 17 on iPhone 16 Pro (iOS 18.5), always in portrait. The
+    /// edge, so it was measured with taps on a page of links: 26 points on iPhone 17 Pro and
+    /// iPhone SE (iOS 26.5) and iPhone 17 (iOS 27.2), and 17 on iPhone 16 Pro (iOS 18.5), always in portrait. The
     /// larger one hides a few elements on iOS 18 that a tap could reach. See docs/ai/045 to measure again.
     static let marginAboveLabel: CGFloat = 26
 
