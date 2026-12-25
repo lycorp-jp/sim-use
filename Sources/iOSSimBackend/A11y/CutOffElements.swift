@@ -50,34 +50,37 @@ enum CutOffElements {
         frame: (ID) throws -> CGRect?,
         hitTest: (CGPoint) throws -> ID?
     ) throws -> [Int] {
+        try Task.checkCancellation()
         var verdicts: [Int: Verdict] = [:]
+
+        /// Nil when `limit` is reached.
+        func verdict(at index: Int) throws -> Verdict? {
+            if let known = verdicts[index] { return known }
+            guard verdicts.count < limit else { return nil }
+            let new = try judge(index)
+            verdicts[index] = new
+            return new
+        }
 
         func judge(_ index: Int) throws -> Verdict {
             try Task.checkCancellation()
             guard let frame = try frame(all[index]), !frame.isEmpty, frame.intersects(display) else { return .outside }
             let centre = CGPoint(x: frame.midX, y: frame.midY)
             guard display.contains(centre), keyboard?.intersects(frame) != true else { return .notChecked }
+            try Task.checkCancellation()
             return try hitTest(centre) == all[index] ? .reached : .cutOff
-        }
-
-        /// Checks the elements from `start` on, until `isLast` is true for one of them.
-        func walk(from start: Int, step: Int, until isLast: (Int, Verdict) -> Bool) throws {
-            var index = start
-            while all.indices.contains(index), verdicts[index] == nil, verdicts.count < limit {
-                let verdict = try judge(index)
-                verdicts[index] = verdict
-                if isLast(index, verdict) { return }
-                index += step
-            }
         }
 
         let isVisible = all.map(visible.contains)
         for index in all.indices.dropLast() where isVisible[index] != isVisible[index + 1] {
             let (hidden, step) = isVisible[index] ? (index + 1, 1) : (index, -1)
-            try walk(from: hidden, step: step) { index, verdict in isVisible[index] || verdict == .outside }
-            guard let verdict = verdicts[hidden], verdict == .cutOff || verdict == .reached else { continue }
-            try walk(from: hidden - step, step: -step) { _, verdict in verdict != .cutOff }
+            var next = hidden
+            while all.indices.contains(next), !isVisible[next], let found = try verdict(at: next), found != .outside { next += step }
+            guard let first = verdicts[hidden], first == .cutOff || first == .reached else { continue }
+            next = hidden - step
+            while all.indices.contains(next), isVisible[next], try verdict(at: next) == .cutOff { next -= step }
         }
+        try Task.checkCancellation()
         return verdicts.filter { $0.value == .cutOff }.keys.sorted()
     }
 
@@ -105,13 +108,27 @@ enum CutOffElements {
         return CGRect(x: area.minX, y: area.minY - height, width: area.width, height: area.height + height)
     }
 
-    /// `roots` without the nodes that match one of `elements`, and the number of those nodes.
+    /// `roots` without the leaves that match one of `elements`, and the number of those leaves.
+    ///
+    /// When more leaves match than elements were found, such as two buttons on top of each other,
+    /// one of them gets the touch. The tree does not say which one, so all of them stay.
     static func remove(_ elements: [Element], from roots: [[String: Any]]) -> (roots: [[String: Any]], count: Int) {
+        var leaves: [Element] = []
+        func collect(_ node: [String: Any]) {
+            let children = node["children"] as? [[String: Any]] ?? []
+            if children.isEmpty, let leaf = element(of: node) { leaves.append(leaf) }
+            children.forEach(collect)
+        }
+        roots.flatMap { $0["children"] as? [[String: Any]] ?? [] }.forEach(collect)
+        let certain = elements.filter { element in
+            leaves.count { isSame($0, element) } <= elements.count { isSame($0, element) }
+        }
+
         var count = 0
         func without(_ nodes: [[String: Any]]) -> [[String: Any]] {
             nodes.compactMap { node in
                 guard let children = node["children"] as? [[String: Any]], !children.isEmpty else {
-                    guard elements.contains(where: { isSame($0, node) }) else { return node }
+                    guard let leaf = element(of: node), certain.contains(where: { isSame($0, leaf) }) else { return node }
                     count += 1
                     return nil
                 }
@@ -138,11 +155,16 @@ enum CutOffElements {
         )
     }
 
-    private static func isSame(_ element: Element, _ node: [String: Any]) -> Bool {
-        guard let frame = CollapsedChildrenRecovery.rect(of: node) else { return false }
-        return abs(frame.minX - element.frame.minX) < 1 && abs(frame.minY - element.frame.minY) < 1
-            && abs(frame.width - element.frame.width) < 1 && abs(frame.height - element.frame.height) < 1
-            && text(node["AXLabel"]) == text(element.label) && text(node["AXUniqueId"]) == text(element.identifier)
+    private static func element(of node: [String: Any]) -> Element? {
+        CollapsedChildrenRecovery.rect(of: node).map {
+            Element(frame: $0, label: node["AXLabel"] as? String, identifier: node["AXUniqueId"] as? String)
+        }
+    }
+
+    private static func isSame(_ a: Element, _ b: Element) -> Bool {
+        abs(a.frame.minX - b.frame.minX) < 1 && abs(a.frame.minY - b.frame.minY) < 1
+            && abs(a.frame.width - b.frame.width) < 1 && abs(a.frame.height - b.frame.height) < 1
+            && a.label ?? "" == b.label ?? "" && a.identifier ?? "" == b.identifier ?? ""
     }
 
     private static func text(_ value: Any?) -> String { value as? String ?? "" }

@@ -44,7 +44,8 @@ complete, `AccessibilityFetcher.cutOffElements` reads both.
    centre is outside the screen, or that touches the area of the software
    keyboard, is not checked.
 4. `CutOffElements.remove` takes the leaf with the same frame, label and
-   identifier out of the tree.
+   identifier out of the tree. When more leaves match than elements were found,
+   as with two buttons on top of each other, they all stay.
 5. When it removed something, the output has the advisory `cut_off_elements`
    with the number of elements.
 

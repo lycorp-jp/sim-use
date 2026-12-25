@@ -419,12 +419,15 @@ public struct AccessibilityFetcher {
         try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         let client = TranslatorClient(device: target.device)
         defer { OperationStats.count { $0.otherReads += client.requestCount } }
+        try Task.checkCancellation()
         // Another app came to the front after the tree was read.
         guard let app = try client.frontmostApplication(display: 0), Int(app.pid) == (roots[0]["pid"] as? NSNumber)?.intValue else { return [] }
         func list(_ attribute: Int) throws -> [AXPTranslationObject] {
-            try client.guestAttribute(attribute, of: app) as? [AXPTranslationObject] ?? []
+            try Task.checkCancellation()
+            return try client.guestAttribute(attribute, of: app) as? [AXPTranslationObject] ?? []
         }
         let visible = Set(try list(WebControlRecovery.visibleElementsAttribute).map(ID.init))
+        try Task.checkCancellation()
         guard !visible.isEmpty else { return [] }
         let all = try list(CutOffElements.allElementsAttribute)
         let elements = Dictionary(all.map { (ID($0), $0) }, uniquingKeysWith: { first, _ in first })

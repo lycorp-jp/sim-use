@@ -62,6 +62,22 @@ struct CutOffElementsTests {
         #expect(found == [0, 1, 3])
     }
 
+    @Test("goes on through covered visible rows that another walk already checked")
+    func coveredFromBothSides() throws {
+        // Row 1 is hidden, and rows 1, 2 and 3 are behind row 0.
+        var probed: [Int] = []
+        let panel = FakePanel(count: 5, firstY: 100, open: 0...1000, visible: 0...4)
+        let found = try CutOffElements.find(
+            all: Array(0..<5), visible: [0, 2, 3, 4], display: panel.display, frame: { panel.rows[$0] },
+            hitTest: { point in
+                let row = Int((point.y - 100) / 40)
+                probed.append(row)
+                return row == 4 ? 4 : 0
+            })
+        #expect(found == [1, 2, 3])
+        #expect(probed.sorted() == [0, 1, 2, 3, 4])
+    }
+
     @Test("keeps a row that shows only a part, when its centre gets the touch")
     func partlyShown() throws {
         let panel = FakePanel(count: 5, firstY: 100, open: 0...1000, visible: 0...3)
@@ -108,7 +124,22 @@ struct CutOffElementsTests {
     func cancelled() async {
         let task = Task { @MainActor in
             withUnsafeCurrentTask { $0?.cancel() }
-            _ = try FakePanel(count: 10, firstY: 0, open: 0...100, visible: 0...1).find()
+            // All rows are visible, so nothing is left to check.
+            _ = try FakePanel(count: 10, firstY: 0, open: 0...1000, visible: 0...9).find()
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+    }
+
+    @Test("a cancellation during the last hit-test is not lost")
+    func cancelledAtTheEnd() async {
+        let task = Task { @MainActor in
+            _ = try CutOffElements.find(
+                all: [0, 1], visible: [0], display: CGRect(x: 0, y: 0, width: 400, height: 1000),
+                frame: { CGRect(x: 0, y: $0 * 40, width: 100, height: 40) },
+                hitTest: { point in
+                    if point.y < 40 { withUnsafeCurrentTask { $0?.cancel() } }
+                    return point.y < 40 ? 0 : nil
+                })
         }
         await #expect(throws: CancellationError.self) { try await task.value }
     }
@@ -134,6 +165,13 @@ struct CutOffElementsTests {
         #expect(result.count == 1)
         let group = try #require((result.roots[0]["children"] as? [[String: Any]])?.first)
         #expect((group["children"] as? [[String: Any]])?.compactMap { $0["AXUniqueId"] as? String } == ["b", "a"])
+    }
+
+    @Test("keeps leaves that it cannot tell apart, unless all of them are cut off")
+    func ambiguous() {
+        let roots = [node("App", y: 0, children: [node("Back", y: 40), node("Back", y: 40)])]
+        #expect(CutOffElements.remove([element("Back", y: 40)], from: roots).count == 0)
+        #expect(CutOffElements.remove([element("Back", y: 40), element("Back", y: 40)], from: roots).count == 2)
     }
 
     @Test("counts the elements without children")
