@@ -24,6 +24,11 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         /// The app does not fill the display: `ui` starts at the corner of
         /// the app, the screenshot at the corner of the display.
         case screenshotAppInset = "screenshot_app_inset"
+        /// The app and the screenshot have opposite orientations: the
+        /// interface turned during the capture.
+        case screenshotTurned = "screenshot_turned"
+        /// The app could not be read, so nothing confirms the coordinates.
+        case screenshotAppUnknown = "screenshot_app_unknown"
     }
 
     public let kind: Kind

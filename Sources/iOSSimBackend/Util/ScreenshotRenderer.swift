@@ -97,20 +97,30 @@ enum ScreenshotAdvisory {
         message: "The orientation of the simulator could not be read, so the screenshot shows it in portrait. If the device is rotated, do not tap at points from this image."
     )
 
-    /// `nil` when the app fills the display. A size that does not fit inside
-    /// the display is no proof, because the device can rotate between the
-    /// capture and the read of the app.
-    static func appInset(app: CGSize, layout: ScreenshotLayout) -> CommandAdvisory? {
-        let display = NativePortraitSize(
-            width: Double(min(layout.width, layout.height)),
-            height: Double(max(layout.width, layout.height))
-        )
-        guard app.width > 0, app.height > 0,
-              OrientationCalibrator.isInsetScene(app, native: display, uiScale: .identity)
-        else { return nil }
+    /// `nil` only when the app has the size of the image, so that both count
+    /// from the same corner. `app` is `nil` when it could not be read.
+    /// `isPanelSize`: on the inner display of an iPhone Duo the app always
+    /// has the size of the unrotated panel, so it does not show a turn.
+    static func mismatch(app: CGSize?, layout: ScreenshotLayout, isPanelSize: Bool = false) -> CommandAdvisory? {
+        guard let app, app.width > 0, app.height > 0 else {
+            return CommandAdvisory(
+                kind: .screenshotAppUnknown,
+                message: "The app could not be read, so it is not known if it fills the display. If it does, points of this image are correct for a tap."
+            )
+        }
+        func matches(_ width: Int, _ height: Int) -> Bool {
+            abs(app.width - CGFloat(width)) <= 1 && abs(app.height - CGFloat(height)) <= 1
+        }
+        if matches(layout.width, layout.height) { return nil }
+        if matches(layout.height, layout.width) {
+            return isPanelSize ? nil : CommandAdvisory(
+                kind: .screenshotTurned,
+                message: "The interface turned while the screenshot was taken. Do not tap at points from this image; take it again."
+            )
+        }
         return CommandAdvisory(
             kind: .screenshotAppInset,
-            message: "The app is \(Int(app.width.rounded()))x\(Int(app.height.rounded())) and does not fill the \(layout.width)x\(layout.height) display. `ui` counts from the corner of the app, this image from the corner of the display, so take points for a tap from `ui`."
+            message: "The app reports \(Int(app.width.rounded()))x\(Int(app.height.rounded())) on the \(layout.width)x\(layout.height) display, so this image and `ui` can count from different corners. Take points for a tap from `ui`."
         )
     }
 }

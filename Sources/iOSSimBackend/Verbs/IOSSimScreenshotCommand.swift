@@ -129,9 +129,9 @@ public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
                 try screenshotData.write(to: outputURL)
                 let panel = NativePortraitSize(screenInfo: targetSimulator.screenInfo)?
                     .canvas(deviceCapabilities: targetSimulator.device.deviceType?.capabilities)
-                let rotation = topology?.primary?.rotation
-                layout = panel.map { ScreenshotLayout(panel: $0, orientation: rotation?.interfaceOrientation ?? .portrait) }
-                if rotation == nil {
+                let display = topology?.primary
+                layout = panel.map { ScreenshotLayout(panel: $0, orientation: display?.rotation.interfaceOrientation ?? .portrait) }
+                if display?.isRotationReported != true {
                     advisories.append(ScreenshotAdvisory.orientationUnknown)
                 }
             }
@@ -160,11 +160,13 @@ public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
         }
         try ScreenshotRenderer.render(captured, layout: layout).write(to: outputURL, options: .atomic)
 
-        // A Resize Mode capture is already cut to the app.
-        if !routing.isResizable,
-           let app = try? await targetSimulator.frontmostApplicationFrame().size,
-           let inset = ScreenshotAdvisory.appInset(app: app, layout: layout) {
-            advisories.append(inset)
+        // A Resize Mode capture is already cut to the app. An unknown
+        // orientation already says that the coordinates may not match.
+        if advisories.isEmpty {
+            let app = try? await targetSimulator.frontmostApplicationFrame(displayId: routing.accessibilityDisplayID).size
+            if let mismatch = ScreenshotAdvisory.mismatch(app: app, layout: layout, isPanelSize: !routing.isMain) {
+                advisories.append(mismatch)
+            }
         }
         return ExecutionResult(
             path: outputURL.path,

@@ -80,8 +80,8 @@ struct ScreenshotTests {
         } catch {
             result = .failure(error)
         }
-        // The portrait button of the app turns only the interface, and Resize
-        // Mode does not start while the device is in landscape.
+        // The portrait button of the app turns only the interface. The device
+        // would stay in landscape for the next app.
         _ = try? await TestHelpers.runSimUseCommandAllowFailure("ios rotate portrait", simulatorUDID: udid)
         try result.get()
     }
@@ -98,17 +98,24 @@ struct ScreenshotTests {
 
         // The full image stays the raw panel: portrait, with each pixel.
         let full = try await capture(udid: udid, options: "--full-resolution")
-        let panel = try #require(full.image)
-        #expect(panel.height > panel.width)
-        #expect(panel.height > max(screen.width, screen.height))
+        #expect(!full.image.matchesUI)
+        #expect(full.image.height > full.image.width)
+        #expect(full.image.height > max(screen.width, screen.height))
     }
 
-    private static func capture(udid: String, options: String = "") async throws -> (data: Data, image: ScreenshotImage?) {
+    /// The file, and the fields that the command prints for it.
+    private static func capture(udid: String, options: String = "") async throws -> (data: Data, image: ScreenshotImage) {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("sim-use-screenshot-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: output) }
-        try await TestHelpers.runSimUseCommand("screenshot --output \(output.path) \(options)", simulatorUDID: udid)
+        struct Envelope: Decodable { let data: ScreenshotImage }
+        let (stdout, _) = try await CommandRunner.run(
+            "\(try TestHelpers.getSimUsePath()) screenshot --json --output \(output.path) \(options) --udid \(udid) 2>/dev/null"
+        )
+        let image = try JSONDecoder().decode(Envelope.self, from: Data(stdout.utf8)).data
         let data = try Data(contentsOf: output)
-        return (data, ScreenshotImage(png: data, matchesUI: !options.contains("--full-resolution")))
+        let file = try #require(ScreenshotImage(png: data, matchesUI: image.matchesUI))
+        #expect(image == file, "the printed size is the size of the file")
+        return (data, image)
     }
 
     private static func screenSize(udid: String) async throws -> (width: Int, height: Int)? {

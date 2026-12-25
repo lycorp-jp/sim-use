@@ -130,12 +130,15 @@ struct FoldTests {
     @Test("screenshots follow the active panel through closed, open, closed transitions")
     func screenshotFoldTransitions() async throws {
         guard let udid = try await Self.duoUDID() else { return }
+        // Not the home screen: on the inner display it reports the cover's size.
+        try await TestHelpers.launchPlaygroundApp(to: "tap-test")
         try await Self.preservingPosture(udid: udid) {
             let path = NSTemporaryDirectory() + "duo-capture-\(UUID().uuidString).png"
             defer { try? FileManager.default.removeItem(atPath: path) }
             for posture in ["closed", "open", "closed"] {
                 _ = try await Self.fold(posture, udid: udid)
-                _ = try await TestHelpers.runSimUseCommand("screenshot --output \(path)", simulatorUDID: udid)
+                let shot = try await TestHelpers.runSimUseCommand("screenshot --output \(path)", simulatorUDID: udid)
+                #expect(shot.output.contains("same coordinates as `ui`"), "\(posture): \(shot.output)")
                 let (size, _) = try await CommandRunner.run("sips -g pixelWidth -g pixelHeight \(path)")
                 // Orientation can change, but each panel has a distinct size.
                 let dimensions = size.split(separator: "\n").compactMap { line -> Int? in
@@ -175,7 +178,8 @@ struct FoldTests {
 
             let path = NSTemporaryDirectory() + "duo-inner-\(UUID().uuidString).png"
             defer { try? FileManager.default.removeItem(atPath: path) }
-            _ = try await TestHelpers.runSimUseCommand("screenshot --output \(path)", simulatorUDID: udid)
+            let shot = try await TestHelpers.runSimUseCommand("screenshot --output \(path)", simulatorUDID: udid)
+            #expect(shot.output.contains("same coordinates as `ui`"), "\(shot.output)")
             let (size, _) = try await CommandRunner.run("sips -g pixelWidth -g pixelHeight \(path)")
             #expect(size.contains("pixelWidth: 951"), "inner display at rot90 is 951x669: \(size)")
             #expect(size.contains("pixelHeight: 669"))

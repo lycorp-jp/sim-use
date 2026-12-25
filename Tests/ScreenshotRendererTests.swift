@@ -60,18 +60,26 @@ struct ScreenshotRendererTests {
         #expect(panel.canvas(deviceCapabilities: nil) == panel)
     }
 
-    @Test("an app that does not fill the display gets an advisory")
-    func appInset() {
+    @Test("only an app with the size of the image confirms the coordinates")
+    func mismatch() {
         let iPad = NativePortraitSize(width: 744, height: 1133)
         let portrait = ScreenshotLayout(panel: iPad, orientation: .portrait)
         let landscape = ScreenshotLayout(panel: iPad, orientation: .landscapeRight)
-        #expect(ScreenshotAdvisory.appInset(app: CGSize(width: 372, height: 1133), layout: portrait)?.kind == .screenshotAppInset)
-        #expect(ScreenshotAdvisory.appInset(app: CGSize(width: 372, height: 744), layout: landscape)?.kind == .screenshotAppInset)
-        #expect(ScreenshotAdvisory.appInset(app: CGSize(width: 744, height: 1133), layout: portrait) == nil)
-        #expect(ScreenshotAdvisory.appInset(app: CGSize(width: 1133, height: 744), layout: landscape) == nil)
-        #expect(ScreenshotAdvisory.appInset(app: .zero, layout: portrait) == nil)
-        // The device turned between the capture and the read of the app.
-        #expect(ScreenshotAdvisory.appInset(app: CGSize(width: 1133, height: 744), layout: portrait) == nil)
+        func kind(_ width: CGFloat, _ height: CGFloat, _ layout: ScreenshotLayout) -> CommandAdvisory.Kind? {
+            ScreenshotAdvisory.mismatch(app: CGSize(width: width, height: height), layout: layout)?.kind
+        }
+        #expect(kind(744, 1133, portrait) == nil)
+        #expect(kind(1133, 744, landscape) == nil)
+        #expect(kind(372, 1133, portrait) == .screenshotAppInset)
+        #expect(kind(372, 744, landscape) == .screenshotAppInset)
+        #expect(kind(1133, 744, portrait) == .screenshotTurned)
+        #expect(kind(744, 1133, landscape) == .screenshotTurned)
+        #expect(kind(0, 0, portrait) == .screenshotAppUnknown)
+        // The inner display of an iPhone Duo in landscape.
+        let inner = ScreenshotLayout(panel: NativePortraitSize(width: 669, height: 951), orientation: .landscapeLeft)
+        #expect(ScreenshotAdvisory.mismatch(app: CGSize(width: 669, height: 951), layout: inner, isPanelSize: true) == nil)
+        #expect(ScreenshotAdvisory.mismatch(app: CGSize(width: 669, height: 871), layout: inner, isPanelSize: true)?.kind == .screenshotAppInset)
+        #expect(ScreenshotAdvisory.mismatch(app: nil, layout: portrait)?.kind == .screenshotAppUnknown)
     }
 
     @Test("data that is not an image is an error")

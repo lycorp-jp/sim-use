@@ -52,9 +52,17 @@ the size and the turn, and `ScreenshotRenderer` draws the image.
   still works when `ui` does not.
 - **An app that does not fill the display** has `ui` coordinates that start at
   its own corner. An iPhone app on an iPad mini reads as 372x1133 and starts
-  186 points to the right. The image shows the whole display, so the command
-  compares the frame of the frontmost app with the display and gives an
-  advisory.
+  186 points to the right. The image shows the whole display.
+- **`matchesUI` is true only when it is confirmed:** CoreDevice gave the
+  rotation, and the frontmost app has the size of the image. In all other cases
+  an advisory gives the reason: the rotation is unknown, the app is smaller, the
+  interface turned during the capture, or the app could not be read. The
+  screenshot itself never fails for these reasons. A Resize Mode capture is cut
+  to the app and needs no check.
+- **The inner display of an iPhone Duo** gives the app the size of the unrotated
+  panel (669x951, also in landscape), so a turn during the capture cannot be
+  seen there. Its home screen gives the size of the cover (466x678), which looks
+  like a small app: `matchesUI` is false there, although the points agree.
 - `--json` gets `width`, `height` and `matchesUI`.
 
 ## Alternatives & decisions

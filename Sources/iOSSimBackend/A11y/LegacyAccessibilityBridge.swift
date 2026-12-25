@@ -69,10 +69,10 @@ extension FBSimulator {
     /// the root size the routing checks need, for a few milliseconds
     /// instead of a tree fetch. Follows the frontmost app like
     /// `legacyAccessibilityElements`.
-    func frontmostApplicationFrame() async throws -> CGRect {
+    func frontmostApplicationFrame(displayId: UInt32 = 0) async throws -> CGRect {
         OperationStats.count { $0.otherReads += 1 }
         return try await PlatformElementStore.withStore {
-            let element = try await accessibilityElementForFrontmostApplication(displayId: 0)
+            let element = try await accessibilityElementForFrontmostApplication(displayId: displayId)
             defer { element.close() }
             return try element.frame()
         }

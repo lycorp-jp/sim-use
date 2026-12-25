@@ -26,11 +26,6 @@ public enum RoutingDisplay: Equatable, Sendable {
 
     public var isMain: Bool { self == .main }
 
-    var isResizable: Bool {
-        if case .resizable = self { return true }
-        return false
-    }
-
     public var displayName: String? {
         switch self {
         case .main: return nil
