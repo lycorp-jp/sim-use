@@ -158,7 +158,7 @@ Simulator.app and Device Hub use different clipboard stacks. sim-use permits ver
 
 **Symptom:** `paste` and `android paste` report `paste_unsupported`.
 
-**Why:** The bridge cannot reliably verify clipboard contents while another app has focus. The host refuses paste before accessing the clipboard. Older versions could overwrite it even on failure.
+**Why:** The bridge cannot reliably verify clipboard contents while another app has focus. A host refusal that says `clipboard untouched` happens before clipboard access. Older versions can overwrite the clipboard even when they report `paste_unsupported`.
 
 **Recipe:** Focus the field and use `sim-use type --stdin --device <serial>` for Unicode, including CJK and emoji. Use `sim-use android type --clear` to replace the whole field. Neither sends a paste event.
 

@@ -50,7 +50,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 
 `sim-use --help` lists all verbs. `sim-use <verb> --help` has the options of the installed version and wins over any file here. `references/cheatsheet.md` has examples (pinch, long press, keys). If you do not have the `references/` files, `sim-use init` installs them next to this one.
 
-Text: verify the field after input. If paste reports that it may have been sent, check before you retry. If it refuses, do not work around it. Keep secrets out of commands; pipe them with `--stdin`. Details: `references/pitfalls.md`.
+Text: verify the field after `paste`. If paste reports that it may have been sent, check before you retry. If it refuses, do not work around it. Keep secrets out of commands; pipe them with `--stdin`. Details: `references/pitfalls.md`.
 
 ## When something is wrong
 

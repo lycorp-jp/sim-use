@@ -301,11 +301,11 @@ The key presses are those of a hardware keyboard. If the simulator shows its sof
 
 On iOS Simulators, `type` sends one key press per character through whatever keyboard the simulator has active. With an input method that composes text (pinyin, kana), the keys go into the composition and the result is not the text you passed; use `paste` there.
 
-On Android, `sim-use type` accepts Unicode, including CJK and emoji. It appends to the focused field without using the clipboard. `sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
+On Android, `sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
 
 ### Paste (IME-safe Unicode)
 
-On Android, `sim-use paste` and `sim-use android paste` return `paste_unsupported` before contacting the bridge. The device clipboard stays untouched. Use `sim-use type --stdin --device <serial>` for text entry. This does not trigger a paste event.
+On Android, `sim-use paste` and `sim-use android paste` return `paste_unsupported` before contacting the bridge. The device clipboard stays untouched. Use `sim-use type --stdin --device <serial>` to append Unicode text, including CJK and emoji, to the focused field. This does not trigger a paste event.
 
 #### iOS Simulator
 

@@ -65,7 +65,7 @@ With 0.16.1 and later, `type --stdin` and iOS Simulator `paste --stdin` reject i
 iOS `type` diagnostics omit input text in 0.16.1 and later; older builds can print it. Keep secrets out of command arguments and diagnostic output.
 
 - iOS: both modes work with software or hardware keyboards. Default paste preserves the focused field's caret and selection; explicit targeting can move them. Native editing rules apply. Verify the field and avoid concurrent shared-clipboard writers.
-- Android: Use `type` for Unicode or `android type --clear` for replacement. Paste is unsupported and leaves the clipboard untouched.
+- Android: Use `type` for Unicode or `android type --clear` for replacement. Only a host refusal that explicitly says `clipboard untouched` guarantees no clipboard access. Older builds can overwrite it even on failure, including `paste_unsupported`.
 
 ## Gestures and timing
 

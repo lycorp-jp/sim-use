@@ -62,7 +62,7 @@
     "screen": "baseline-web",
     "web": "page.html",
     "known": {
-      "unicode-input": {"problems": ["misnamed", "input-failed"], "input_error": "(paste_unsupported)", "why": "The field has no label. The adapter uses paste for Unicode. The host rejects Android paste before accessing the clipboard."},
+      "unicode-input": {"problems": ["misnamed", "input-failed"], "input_error": "clipboard untouched (paste_unsupported)", "why": "The field has no label. The adapter uses paste for Unicode. The host rejects Android paste before accessing the clipboard."},
       "ascii-input": {"problems": ["misnamed"], "why": "The field has no label."}
     }
   },

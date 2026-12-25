@@ -181,7 +181,8 @@ The report says `not in this reading`: no tap or text entry was attempted.
 Only a missing field gives `missing-before-tap` or `missing-before-input`.
 Both now count as regressions. The adapter uses `paste` for non-ASCII
 input. The host now rejects [Android paste](../../docs/ai/029-android-paste/000-investigation.md)
-with `(paste_unsupported)` before touching the clipboard.
+with `clipboard untouched (paste_unsupported)`. Match the complete phrase
+to distinguish an old bridge that could return the same code after a write.
 The optional `input_error` string in `scenes.json`
 limits the known `input-failed` to messages containing that string. The field
 still fails the input check. Other command failures count as new problems.

@@ -667,6 +667,7 @@ class InputTests(unittest.TestCase):
         scene = next(s for s in load_scenes() if s["id"] == "android-web-view")
         for field, message, new in (
             ("unicode-input", "clipboard untouched (paste_unsupported).", []),
+            ("unicode-input", "Bridge error (paste_unsupported): rejected", ["input-failed"]),
             ("unicode-input", "Bridge error (clipboard_write_failed): denied", ["input-failed"]),
             ("unicode-input", "timed out", ["input-failed"]),
             ("ascii-input", "clipboard untouched (paste_unsupported).", ["input-failed"]),
