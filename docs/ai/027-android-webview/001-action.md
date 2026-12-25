@@ -40,10 +40,16 @@ unchanged scoring rules. Each warm read fetched one tree.
 | `android-web-view` | 22/22 | 20/22 | 16/16 | 1/2 |
 | `android-web-view-icons` | 35/35 | 35/35 | 35/35 | — |
 
-The runner exited with 1. It could now reach both inputs. Its Unicode
+The first run exited with 1. It could now reach both inputs. Its Unicode
 test used `paste`, so it reported `input-failed` with
 `clipboard_write_failed`. The separate `type` check above does not
 change that score. Neither hint matched `tap --label`.
+
+Replaying those results with the updated known problems leaves the
+input score at 1/2. Only the clipboard rejection counts as a known input
+failure. A missing field on a fresh page is now a regression. Both earlier
+runs and the new run recorded one duplicate each for `terms` and `privacy`
+and none for either field.
 
 The Android device cases passed when run one at a time with
 `./scripts/test-runner-android.sh -t`. A combined filter had started four
