@@ -130,6 +130,58 @@ struct PortraitAxesAlertTests {
         #expect(portrait.probes == 0)
     }
 
+    @Test("An input page with a keyboard on the portrait axes is not an alert", arguments: [false, true])
+    func inputPage(isTurned: Bool) async {
+        let editor = CGRect(x: 20, y: 94, width: 200, height: 36)
+        var keyboard: [Element] = [
+            ("AXButton", "Undo", CGRect(x: 520, y: 1078, width: 20, height: 40)),
+            ("AXButton", "Redo", CGRect(x: 520, y: 1033, width: 20, height: 40)),
+            ("AXButton", "9", CGRect(x: 688, y: 389, width: 32, height: 370)),
+            ("AXButton", "00", CGRect(x: 688, y: 759, width: 32, height: 370)),
+        ]
+        if isTurned { keyboard = turned(keyboard, iPad) }
+        var field = node(("AXTextField", "Amount", editor))
+        field["traits"] = ["TextEntry", "IsEditing"]
+        let page: [Element] = [
+            ("AXStaticText", "$", CGRect(x: 5, y: 100, width: 12, height: 20)),
+            ("AXButton", "Back", CGRect(x: 10, y: 32, width: 44, height: 44)),
+        ]
+        var root = tree(page, width: iPad.height, height: iPad.width)[0]
+        root["children"] = [field] + page.map(node) + keyboard.map { key in
+            var result = node(key)
+            result["AXUniqueId"] = ["Undo": "assistantUndo", "Redo": "assistantRedo"][key.label]
+            return result
+        }
+        let display = CGRect(x: 0, y: 0, width: iPad.height, height: iPad.width)
+        var probes = 0
+        let alert = await PortraitAxesAlert.find(in: [root], native: iPad, probe: { point in
+            probes += 1
+            return keyboard.first { $0.frame.contains(point) }.map(node)
+        })
+        #expect(alert == nil)
+        #expect(probes == 0)
+        #expect(LandscapeInputEditor.frame(in: [root], display: display) == editor)
+    }
+
+    @Test("Undo and Redo side by side, or no field that is edited, is not such an input page")
+    func otherInputPages() {
+        func root(traits: [String], redo: CGRect) -> [String: Any] {
+            var field = node(("AXTextField", "Amount", CGRect(x: 20, y: 94, width: 200, height: 36)))
+            field["traits"] = traits
+            var undo = node(("AXButton", "Undo", CGRect(x: 28, y: 510, width: 22, height: 49))), redo = node(("AXButton", "Redo", redo))
+            undo["AXUniqueId"] = "assistantUndo"
+            redo["AXUniqueId"] = "assistantRedo"
+            var root = tree([], width: iPad.height, height: iPad.width)[0]
+            root["children"] = [field, undo, redo]
+            return root
+        }
+        let display = CGRect(x: 0, y: 0, width: iPad.height, height: iPad.width)
+        let beside = CGRect(x: 74, y: 510, width: 22, height: 49), stacked = CGRect(x: 28, y: 570, width: 22, height: 49)
+        #expect(LandscapeInputEditor.frame(in: [root(traits: ["IsEditing"], redo: beside)], display: display) == nil)
+        #expect(LandscapeInputEditor.frame(in: [root(traits: [], redo: stacked)], display: display) == nil)
+        #expect(LandscapeInputEditor.frame(in: [root(traits: ["IsEditing"], redo: stacked)], display: display) != nil)
+    }
+
     @Test("Upright texts are not enough: the button must be at its raw frame")
     func hitTestDisagrees() async {
         let (alert, probes) = await find(location, iPhone, screen: [("AXButton", "Other", CGRect(x: 0, y: 0, width: 402, height: 874))])
