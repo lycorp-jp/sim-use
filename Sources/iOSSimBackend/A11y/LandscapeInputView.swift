@@ -11,18 +11,8 @@ struct LandscapeInputView {
     let editor: CGRect
 
     init?(roots: [Node], display: CGRect?) {
-        guard let display, display.width > display.height, roots.count == 1,
-              let children = roots[0]["children"] as? [Node],
-              let field = children.first(where: { ($0["traits"] as? [String])?.contains("IsEditing") == true }),
-              let editor = OrientationCalibrator.frameRect(of: field), display.contains(editor)
-        else { return nil }
-
-        func assistant(_ id: String) -> CGRect? {
-            children.first { $0["AXUniqueId"] as? String == id }.flatMap(OrientationCalibrator.frameRect)
-        }
-        guard let undo = assistant("assistantUndo"), let redo = assistant("assistantRedo"),
-              abs(undo.midX - redo.midX) < 1, !undo.intersects(redo)
-        else { return nil }
+        guard let display, let editor = LandscapeInputEditor.frame(in: roots, display: display),
+              let children = roots.first?["children"] as? [Node] else { return nil }
 
         let frames = children.compactMap(Self.buttonFrame)
         let outside = Set(frames.filter { $0.minY >= display.height && $0.maxY <= display.width }

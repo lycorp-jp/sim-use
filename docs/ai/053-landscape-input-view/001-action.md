@@ -22,6 +22,13 @@ during verification. The frame and activation point move together.
 Unconfirmed candidates lose their coordinates so a selector cannot
 dispatch a tap to the old center.
 
+A narrow label such as `$` beside an amount field can make the page look
+like a [landscape alert](../058-landscape-alert/002-input-page.md).
+Both the full read and coordinate calibration check for an alert first.
+They use the same `LandscapeInputEditor.frame` check as the keypad to
+keep the app in UI coordinates. The regression test covers both rotations
+and checks that the alert path uses no probes before editor calibration.
+
 ## Limits
 
 The check addresses the flat tree seen on the iPad mini. A keyboard with
@@ -71,3 +78,10 @@ square app button before the keys in both 26.5 trees. The button kept
 its frame and activation point on full and point reads. All 12 keys in
 each tree matched the recorded frames using 12 probes. The 27.2 tree
 still skipped correction.
+
+After the alert fix, a repeat on iPadOS 26.5 in landscape left matched
+all 12 key frames. The app received one event each for 5, 9, 00 and Add.
+The first Maps read during launch warned that orientation was uncertain
+and guessed right. A fresh read of the stable location alert reported
+left. Tapping the denial button by label returned to Maps and changed
+its location authorization from unset to denied.
