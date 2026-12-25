@@ -69,6 +69,7 @@ docs/ai/NNN-<slug>/
 | 031 | [cut-off-elements](031-cut-off-elements/000-plan.md) | 2026-12-25 | `ui` leaves out the rows that a panel cuts off and that a touch does not reach, and says how many. |
 | 032 | [rounded-share-sheet](032-rounded-share-sheet/000-investigation.md) | 2026-12-25 | Locate share sheet actions when a hit-test crosses the rounded corners. |
 | 034 | [scroll-until](034-scroll-until/000-plan.md) | 2026-12-25 | Scroll once or until a target appears on iOS Simulator and Android. |
+| 040 | [panel-edge-rows](040-panel-edge-rows/000-investigation.md) | 2026-12-25 | Check the outer rows of a clipped column on a simulator sheet. |
 
 ## History
 
