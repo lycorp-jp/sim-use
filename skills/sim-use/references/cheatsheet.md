@@ -131,7 +131,8 @@ sim-use touch -x 150 -y 250 --down --up --delay 1.0  # long press
 ## Screenshots and video
 
 ```bash
-sim-use screenshot --output shot.png
+sim-use screenshot --output shot.png                    # iOS Simulator: size and orientation of `ui`; stderr says if the coordinates match
+sim-use screenshot --full-resolution --output shot.png  # iOS Simulator: every pixel, to read small text; Android and physical devices always do this
 sim-use record-video --output recording.mp4             # H.264, 30 fps default; Ctrl+C to stop
 sim-use record-video --output smooth.mp4 --fps 60       # iOS: constant rate up to 60 fps (Android ignores --fps, native rate)
 sim-use record-video --output demo.gif                  # animated GIF (inferred from extension, or --format gif); 10 fps + 0.5 scale defaults; add --gif-markers for START/END boundary cards; transcoded after Ctrl+C
