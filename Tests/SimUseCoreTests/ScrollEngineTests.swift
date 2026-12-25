@@ -308,13 +308,17 @@ struct ScrollEngineTests {
         #expect(table.entries.map(\.label) == ["Saved"])
     }
 
-    @Test func lateInitialMatchCannotPublish() async throws {
+    @Test(arguments: [[], [1, 2]])
+    func lateInitialMatchCannotPublish(lists: [Int]) async throws {
         let fixture = ScrollFixture()
+        fixture.lists = lists
+        fixture.pages = [["First", "Second"]]
         fixture.readTime = 1
         do {
             _ = try await fixture.run(["down", "--until", "First", "--timeout", "2.25"])
             Issue.record("Expected timeout")
         } catch let failure as ScrollFailure {
+            #expect(failure.localizedDescription.hasPrefix("scroll_timeout"))
             #expect(failure.localizedDescription.contains("No swipe sent"))
             #expect(!failure.localizedDescription.contains("unknown"))
         }

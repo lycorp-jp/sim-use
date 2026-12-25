@@ -225,6 +225,7 @@ package enum ScrollEngine {
             guard !matches.isEmpty, matches.allSatisfy({
                 first.region.obstruction(of: $0, in: front, outline: first.outline, previous: nil) == nil
             }) else { throw error }
+            guard now() < deadline else { throw timeout() }
             return try first.publish(matches: matches, count: 0, baseline: published, first: first,
                                      seconds: now() - start, reads: reads, quiet: quiet, home: home)
         }

@@ -320,7 +320,8 @@ sim-use scroll right --until "Next" --in 20,180,350,160 --device "$UDID"
 conditions apply to the same element. When several lists compete, give
 `--in x,y,width,height` in the visual coordinates of `ui` (iOS Simulator
 points or Android pixels). Both the swipe and the matched centres stay inside.
-A target that is already visible does not need `--in`.
+When several lists compete, a target that is already visible is found without
+`--in`, in any of them. With one list, only that list is searched.
 
 The first line gives the matching `@N`. In JSON, read `data.scrolls` (zero
 if already visible) and `data.matches`. To tap a unique match, use its
