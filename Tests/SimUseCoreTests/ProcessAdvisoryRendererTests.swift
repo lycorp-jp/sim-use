@@ -51,4 +51,24 @@ struct ProcessAdvisoryRendererTests {
     func emptyAdvisory() {
         #expect(ProcessAdvisoryRenderer.banner(for: ProcessAdvisory(events: [], pending: [])) == nil)
     }
+
+    @Test("Home shows both reminders; an explicit app takes precedence over the last action read")
+    func homeAndTarget() {
+        let a = event(.disappeared, .high)
+        let b = ProcessEvent(kind: .disappeared, bundleId: "com.example.B", pid: 45, confidence: .high)
+        let pending = ProcessAdvisory(events: [], pending: [a, b])
+        let context = ProcessReminder()
+        func visible(_ result: Any) -> [ProcessEvent] {
+            context.visible(pending, result: result) {
+                Issue.record("Unexpected HOME lookup")
+                return nil
+            }.pending
+        }
+        context.observe("com.apple.springboard")
+        #expect(visible(()) == [a, b])
+        #expect(visible(AppControl.TerminateResult(appId: b.bundleId, wasRunning: false)) == [b])
+        #expect(visible(AppControl.LaunchResult(appId: a.bundleId, pid: 71, start: .launched)).isEmpty)
+        context.observe(nil)
+        #expect(visible(()).isEmpty)
+    }
 }

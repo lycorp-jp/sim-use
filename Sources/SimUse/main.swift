@@ -108,6 +108,7 @@ enum EntryPoint {
             // package allowlist, so each command costs one `adb shell`
             // (the fresh `ps`), not two (issue #81 perf follow-up).
             DaemonDispatch.livenessProbe = { AndroidProcessLister.livenessSnapshot(serial: deviceId) }
+            DaemonDispatch.homePackage = AndroidProcessLister.homeResolver(serial: deviceId)
         } else {
             DaemonDispatch.livenessProbe = { await BundleIdentifierResolver.daemonSnapshot(udid: deviceId) }
         }
