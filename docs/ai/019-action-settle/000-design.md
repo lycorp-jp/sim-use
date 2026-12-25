@@ -218,7 +218,7 @@ action, and the screen in between is not a result. `key`, `key-combo` and
   | Before the `ui` | Reads with elements of two screens |
   | --- | --- |
   | An action with the default wait | 0 of 60 |
-  | An action with `--no-wait`, then `wait --label` | 0 of 40 |
+  | An action with `--no-wait`, then `wait --label` for an element of the new screen | 0 of 40 |
   | An action with `--no-wait` (daemon) | 39 of 180 |
   | The screen changed by itself, at a random moment (daemon) | 35 of 180 |
   | The same, a new process for each read | 33 of 180 |
@@ -232,10 +232,34 @@ action, and the screen in between is not a result. `key`, `key-combo` and
   In 36 trials with reads taken during a transition, 25 taps reached the
   intended element, 7 were refused, and 4 reads did not list the target.
 
-  The advice is to `wait` before the read. A second read of the tree to find a
+  The advice is to `wait` before the read (which condition: see the next
+  point). A second read of the tree to find a
   change costs about 30 ms (estimated from the recorded times, not built) and
   would warn all the time on a page with a timer. A wait in each `ui` costs at
   least 0.5 s.
+- **A long page animation can be reported as settled too early.** The
+  list of elements can stand still during the animation, so the quiet time
+  passes and the result has elements of both pages. Measured on one iPhone
+  simulator (iOS 27.2) with one small test app and the default wait of `tap`:
+  animations up to 1 s gave the right page in 10 of 10 runs each; 1.5 s and 2 s
+  gave a wrong one in 6 of 6 each, 4 s in 10 of 10. A page that starts to
+  open 1.5 s after the tap was reported as `no change` in 10 of 10.
+
+  What helps is to wait for the old page to go away. Right reads after `tap`
+  with its default wait, one `wait` and `ui`, 6 runs each:
+
+  | Page change | `--stable` | An element of the new page appears | An element of the old page goes away |
+  | --- | --- | --- | --- |
+  | Animation of 1.5 s | 6 | 6 | 6 |
+  | Animation of 2.5 s | 6 | 0 | 6 |
+  | Animation of 4 s | 0 | 0 | 6 |
+  | Starts after 1.5 s, system animation (0.5 s) | 6 | 4 | 6 |
+
+  All wrong reads had elements of both pages. In the first row the animation was
+  almost over when `tap` returned, so it does not tell the three apart. The
+  advice to wait in the same way after `--no-wait` follows from these results;
+  it was not measured. The default times stay as they are, because a longer
+  quiet time would make every action slower.
 
 ## Tests
 
