@@ -9,7 +9,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 
 ## Loop: observe, act, verify
 
-1. **Observe:** `sim-use ui` prints the outline. Each element has an `@N`, some have a `#<id>`; list rows have `#N`. The outline can miss a visible control, most often in a web page. Before you choose by position or order, look in a screenshot for controls that the outline does not list.
+1. **Observe:** `sim-use ui` prints the outline. Each element has an `@N`, some have a `#<id>`; list rows have `#N`. On Android, one list row can show several quoted labels and the numbers can skip. Use the row number or one quoted label with `--label`. The outline can miss a visible control, most often in a web page. Before you choose by position or order, look in a screenshot for controls that the outline does not list.
 2. **Act:** choose the first selector that fits:
    - `tap @N` from the latest output
    - `tap '#<id>'`

@@ -74,6 +74,12 @@ the new outline. Do not retry at the old coordinates. Indistinguishable
 controls that trade places without changing the accessibility tree can
 still be mistaken for one another.
 
+Android `ui` can show a list row's title and summary on one line, for
+example `@15 #4  LinearLayout  "Apps" "Assistant, recent apps, default apps"`.
+Use `tap @15` for the row or `tap --label "Apps"` for the title. The next
+number can skip ahead because the children keep their original numbers.
+Both `--json` and `--json --no-raw` show the expanded outline.
+
 On Android, if `ui` shows only a WebView with no children, it reads again
 at 200 ms intervals, up to three more times. A blank page can still return
 only the WebView. An unnamed web text field can show `hint="Search"`.
