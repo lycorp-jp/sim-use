@@ -59,10 +59,14 @@ still reported the individual item.
 | --- | --- | ---: | ---: |
 | ios-dense-controls-scrolled | Aliases after scrolling | 60/60 | 45/45 |
 | ios-sheet | Modal controls | 16/16 | 15/15 |
-| ios-safari-icons | Small targets and a clock in a separate region | 35/35 | 35/35 |
+| ios-safari-icons | Small web targets near system controls | 35/35 | 35/35 |
 
 Each scene used one cold and one warm read. There were no false taps
-or wrong targets. The iPad, Duo and landscape checks used recorded
+or wrong targets. The Safari capture placed the clock in Top. An earlier
+capture placed it in Leading at `@37`. The unit test
+`clockInAnotherRegionDoesNotHideInterveningButtons` covers that layout.
+
+The iPad, Duo and landscape checks used recorded
 trees from the 18 side bar fixtures. Only the two iPhone portrait
 fixtures with a matching row changed. The fixed five-item example
 in [StatusBarOutlineTests](../../../Tests/StatusBarOutlineTests.swift)
