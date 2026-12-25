@@ -125,6 +125,7 @@ class TreeHandler {
                         isHeading = it.isHeading,
                     )
                 },
+                scrollActions = if (info.isScrollable) scrollActionNames(info.actionList.map { it.id }) else emptyList(),
                 children = children,
             )
         }
@@ -143,6 +144,19 @@ class TreeHandler {
 
     companion object {
         private const val TAG = "SimuseTreeHandler"
+
+        /** `forward` and `backward` do not say which way a list runs. The other names do. */
+        internal fun scrollActionNames(ids: List<Int>): List<String> = ids.mapNotNull {
+            when (it) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> "forward"
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> "backward"
+                android.R.id.accessibilityActionScrollUp -> "up"
+                android.R.id.accessibilityActionScrollDown -> "down"
+                android.R.id.accessibilityActionScrollLeft -> "left"
+                android.R.id.accessibilityActionScrollRight -> "right"
+                else -> null
+            }
+        }
 
         // ForkJoinPool sized to a multiple of CPU cores. The bottleneck
         // is Binder IPC latency, not CPU, so oversubscribing helps —

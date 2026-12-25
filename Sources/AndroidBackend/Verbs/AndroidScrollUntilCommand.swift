@@ -36,15 +36,7 @@ package struct AndroidScrollUntilCommand: SimUseExecutableCommand {
                 var region = ScrollRegion()
                 // The bridge reports IME visibility but no keyboard bounds.
                 region.unlocatedKeyboard = try controller.bridge(serial: udid).keyboardState().visible
-                var stack = [frame.root]
-                while let node = stack.popLast() {
-                    if node.visibleToUser && node.scrollable {
-                        let rect = node.boundsInScreen
-                        region.containers.append(CGRect(x: rect.left, y: rect.top,
-                                                        width: rect.right - rect.left, height: rect.bottom - rect.top))
-                    }
-                    stack.append(contentsOf: node.children)
-                }
+                region.containers = AndroidMoreBelow.scrollContainers(in: frame.root)
                 let payload = OutlineCache.makePayload(outline: frame.outline, udid: udid, appPackage: frame.root.package)
                 return ScrollScreen(outline: frame.outline, payload: payload, region: region)
             },

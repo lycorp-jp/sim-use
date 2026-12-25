@@ -269,7 +269,12 @@ public enum AndroidOutlineRenderer {
             indentDepths: indentDepths,
             inWebView: { deduped[indices[$0]].inWebView }
         )
-        var outline = Outline(text: text, entries: canonical, lists: summaries, screen: screen, appLabel: appLabel)
+        let moreBelow = AndroidMoreBelow.hint(root: root, shown: topLevelNodes, screen: screen)
+        var outline = Outline(
+            text: text + (moreBelow.map { "\n\($0)\n" } ?? ""),
+            entries: canonical, lists: summaries, screen: screen, appLabel: appLabel
+        )
+        outline.moreBelow = moreBelow != nil
         outline.sourceIndices = indices.map { deduped[$0].sourceIndex }
         // A real child can be filtered out. Check the bridge node that
         // produced the only row before polling for a fresh page (docs/ai/027).

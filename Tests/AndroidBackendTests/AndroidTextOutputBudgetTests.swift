@@ -31,6 +31,34 @@ struct AndroidTextOutputBudgetTests {
         """)
     }
 
+    /// The hint costs one empty line and one line, and only when there is more.
+    @Test func uiWithMoreBelow() {
+        let row = ElementNode(
+            resourceId: "", package: "com.example.app", className: "android.widget.TextView", text: "Alice",
+            contentDescription: "", boundsInScreen: .init(left: 0, top: 300, right: 1080, bottom: 500)
+        )
+        let list = ElementNode(
+            resourceId: "", package: "com.example.app", className: "android.widget.ListView", text: "",
+            contentDescription: "", boundsInScreen: .init(left: 0, top: 0, right: 1080, bottom: 1920),
+            scrollable: true, scrollActions: ["forward", "down"], children: [row]
+        )
+        let outline = AndroidOutlineRenderer.render(root: ElementNode(
+            resourceId: "", package: "com.example.app", className: "android.widget.FrameLayout", text: "",
+            contentDescription: "LINE", boundsInScreen: .init(left: 0, top: 0, right: 1080, bottom: 1920), children: [list]
+        ))
+        #expect(outline.text.contains("More below"))
+        checkBudget(.raw(outline.text), baseline: """
+        App: LINE  1080x1920
+
+        [Content  y=280..1640]
+          @1  List  ""  (0,0 1080x1920)
+          @2 #1  TextView  "Alice"  (0,300 1080x200)
+
+        More below: `sim-use scroll down`.
+
+        """)
+    }
+
     @Test func tapWithoutChanges() {
         var result = AndroidTapCommand.ExecutionResult(x: 120, y: 240, description: "Save")
         result.settle = ActionObservation(outcome: .noChange, seconds: 1, reads: 5, aliasesUsable: true)
