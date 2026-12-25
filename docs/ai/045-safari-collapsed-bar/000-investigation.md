@@ -31,9 +31,9 @@ can get lost on a busy Mac.
   gets every touch.
 - On an iPad mini (iOS 26.5, portrait) the bar is at the top, and the page gets
   the touches at the bottom.
-- A hit-test does not show the strip. At y = 814 and 864 it returns the link of
-  the page. Only near the label it returns the label. So a check of the target
-  before the tap cannot find this.
+- A hit-test does not show the strip. With the bar collapsed on iPhone 17 (iOS
+  27.2), it returns the link of the page at y = 814 and 864, and the label at
+  y = 829 and 844. So a check of the target before the tap cannot find this.
 
 ## Decision
 
@@ -77,3 +77,6 @@ and no command was left for the tap. The additional scroll is the cost.
   Pro (iOS 26.5) after its toolbar collapsed. It has no element there, so this
   rule does not apply, and it is not fixed here.
 - A `WKWebView` has no strip.
+- `ui` gives one advisory for a read. On a page with more than 500 visible web
+  elements, the advisory about that limit can replace the one about the bar. The
+  elements in the strip are left out in any case.
