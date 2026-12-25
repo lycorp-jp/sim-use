@@ -363,6 +363,28 @@ struct DaemonClientInvokeErrorRoutingTests {
         }
     }
 
+    // A daemon of another version is not a case for a second request: `_ping`
+    // finds it before the client sends the command.
+    @Test("A daemon of another version is stopped before it gets the command")
+    func otherVersionGetsNoCommand() async throws {
+        let tmp = try makeTempDirectory()
+        defer { removeTempDirectory(tmp) }
+        let udid = "TEST-VERSION-\(UUID().uuidString.prefix(8))"
+        FakeCommandState.reset(failures: 0, message: "")
+
+        try await withExclusiveCommandParser({ _ in FakeFlakyCommand() }) {
+            try await withClientTestDaemon(udid: udid, baseDirectory: tmp, version: "bench-old") { paths in
+                // The full suite can keep the main queue busy for longer than the default timeout.
+                let restarted = await DaemonClient.ensureCompatibleDaemon(
+                    paths: paths, currentVersion: "bench-new", probeTimeout: 60
+                )
+                #expect(restarted)
+                #expect(FakeCommandState.executeCount == 0)
+                #expect(!FileManager.default.fileExists(atPath: paths.socketURL.path))
+            }
+        }
+    }
+
     @Test("transient_booting is retried once against the same daemon, then succeeds")
     func transientBootingRetriesOnce() async throws {
         let tmp = try makeTempDirectory()
