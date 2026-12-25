@@ -15,6 +15,9 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         case remoteFramesUnknown = "remote_frames_unknown"
         /// The web page shows more elements than one read checks.
         case webElementLimit = "web_element_limit"
+        /// Some elements are outside the visible part of a panel, or behind
+        /// another element, and are not listed.
+        case cutOffElements = "cut_off_elements"
         /// An Xcode 27 resizable app session (Resize Mode) is active on
         /// the simulator: the frontmost app renders on a virtual
         /// "Resizable" display while every simulator primitive sim-use

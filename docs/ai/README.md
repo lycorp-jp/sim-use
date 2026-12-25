@@ -66,6 +66,7 @@ docs/ai/NNN-<slug>/
 | 028 | [web-visible-elements](028-web-visible-elements/000-plan.md) | 2026-12-25 | `ui` completes a web page with the small controls that the hit-test search missed, from the list of visible elements that iOS keeps. |
 | 029 | [android-paste](029-android-paste/000-investigation.md) | 2026-12-25 | Reject Android paste before it can change the clipboard. |
 | 030 | [accessibility-tree-reader](030-accessibility-tree-reader/000-plan.md) | 2026-12-25 | sim-use sends its own accessibility requests to a simulator, without idb and the Mac elements of the framework; five idb patches are gone, and a request without an answer fails the read. |
+| 031 | [cut-off-elements](031-cut-off-elements/000-plan.md) | 2026-12-25 | `ui` leaves out the rows that a panel cuts off and that a touch does not reach, and says how many. |
 | 032 | [rounded-share-sheet](032-rounded-share-sheet/000-investigation.md) | 2026-12-25 | Locate share sheet actions when a hit-test crosses the rounded corners. |
 
 ## History

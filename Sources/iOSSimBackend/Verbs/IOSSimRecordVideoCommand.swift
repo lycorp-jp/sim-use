@@ -176,8 +176,6 @@ public struct IOSSimRecordVideoCommand: SimUseExecutableCommand {
         scale: Double,
         cancellationFlag: CancellationFlag
     ) async throws {
-        let config = VideoStreamConfiguration.h264Capture(fps: fps, quality: quality, scale: scale, transport: .annexB)
-
         let recorder = try H264PassthroughRecorder(outputURL: outputURL)
         var recorderFinalized = false
         defer { if !recorderFinalized { recorder.invalidate() } }
@@ -188,11 +186,11 @@ public struct IOSSimRecordVideoCommand: SimUseExecutableCommand {
             cancellationFlag.cancel()
         })
 
-        let stream: any FBVideoStream
+        let capture: NativeVideoCapture
         do {
-            stream = try await simulator.createStream(
-                configuration: config,
-                source: source,
+            capture = try await NativeVideoCapture.start(
+                on: simulator, source: source, output: .recording(fps: fps),
+                quality: quality, scale: scale,
                 to: AnnexBPipelineConsumer(pipeline: pipeline)
             )
         } catch {
@@ -201,15 +199,7 @@ public struct IOSSimRecordVideoCommand: SimUseExecutableCommand {
             throw RecordingUnavailableError(underlying: error.localizedDescription)
         }
 
-        while !(Task.isCancelled || cancellationFlag.isCancelled() || fatalBox.first != nil) {
-            try? await cancellableSleep(seconds: 0.1, flag: cancellationFlag)
-        }
-
-        // Stopping the stream is best-effort: a stream that already died
-        // fails here with a secondary error that would mask the fatal one
-        // the pipeline latched, and the frames it did deliver are already in
-        // the recorder either way.
-        try? await stream.stopStreaming()
+        await capture.runRecording(untilCancelled: cancellationFlag)
         pipeline.finishIngest()
 
         do {
