@@ -78,6 +78,7 @@ docs/ai/NNN-<slug>/
 | 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
 | 048 | [covered-targets](048-covered-targets/000-plan.md) | 2026-12-25 | Refuse a numbered tap that another control in front would get. |
 | 050 | [keyboard-wait](050-keyboard-wait/000-plan.md) | 2026-12-25 | Include keyboard reads in the wait after connecting a hardware keyboard. |
+| 051 | [unnamed-remote-icons](051-unnamed-remote-icons/000-investigation.md) | 2026-12-26 | Do not say that elements have no place on the screen when only a small unnamed icon of another process lost its frame. |
 
 ## History
 
