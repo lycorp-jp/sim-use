@@ -91,3 +91,27 @@ final class AndroidProcessListerTests: XCTestCase {
         )
     }
 }
+
+final class AndroidHomeTests: XCTestCase {
+    func testCachesSuccessAndFailureForThirtySeconds() {
+        let home = AndroidHome()
+        var calls = 0
+        func resolve() -> String? {
+            calls += 1
+            return calls == 1 ? "priority=0\norg.example.launcher/.Home\n" : nil
+        }
+        XCTAssertEqual(home.package(at: 0, resolve: resolve), "org.example.launcher")
+        XCTAssertEqual(home.package(at: 29, resolve: resolve), "org.example.launcher")
+        XCTAssertEqual(calls, 1)
+        XCTAssertNil(home.package(at: 30, resolve: resolve))
+        XCTAssertNil(home.package(at: 31, resolve: resolve))
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(home.package(at: 60) { "app.new/app.new.Main" }, "app.new")
+    }
+
+    func testNoHomeForMissingOrMalformedComponent() {
+        for output in ["", "No activity found", "app/", "/.Home", "not a/component", "a/b/c"] {
+            XCTAssertNil(AndroidHome().package(at: 0) { output })
+        }
+    }
+}

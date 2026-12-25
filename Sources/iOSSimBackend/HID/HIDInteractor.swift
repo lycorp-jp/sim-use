@@ -227,8 +227,8 @@ public struct HIDInteractor {
     /// `hello world`, and Shift+key combos lose the modifier. So a command
     /// about to send modified keys calls this first: when the software
     /// keyboard is shown, it connects the hardware keyboard, as Simulator's
-    /// I/O > Keyboard > Connect Hardware Keyboard does, and waits for the
-    /// software keyboard to leave, because keys sent while the switch is
+    /// I/O > Keyboard > Connect Hardware Keyboard does, and gives the software
+    /// keyboard a second to leave. Keys sent while the switch is
     /// in progress are still read the old way. The keyboard stays
     /// connected afterwards: switching back is what leaves Shift ignored
     /// for good.
@@ -245,7 +245,7 @@ public struct HIDInteractor {
             checkDelivery: { try await checkInputDelivery(.shortKeyPress(0), in: session) },
             softwareKeyboardShown: { try await SoftKeyboardDetector.detect(for: udid, logger: logger).visible },
             connect: { try session.simulator.device.setHardwareKeyboardEnabled(true, keyboardType: 0) },
-            pause: { try await HostWait.poll(for: .milliseconds(100)) }
+            pause: { try await HostWait.poll(for: $0) }
         )
     }
 
@@ -254,19 +254,25 @@ public struct HIDInteractor {
     static func connectHardwareKeyboard(
         udid: String,
         logger: SimUseLogger,
-        polls: Int = 30,
+        now: () -> ContinuousClock.Instant = { .now },
         checkDelivery: () async throws -> Void,
         softwareKeyboardShown: () async throws -> Bool,
         connect: () throws -> Void,
-        pause: () async throws -> Void
+        pause: (Duration) async throws -> Void
     ) async throws {
         try await checkDelivery()
         do {
             guard try await softwareKeyboardShown() else { return }
             logger.info().log("Software keyboard shown; connecting the hardware keyboard of \(udid) so modifier keys apply")
             try connect()
-            for _ in 0..<polls {
-                try await pause()
+            // On some simulators the full keyboard stays up until the first
+            // key arrives. Charge accessibility reads to the same budget as pauses.
+            let deadline = now().advanced(by: .seconds(1))
+            while true {
+                let remaining = now().duration(to: deadline)
+                guard remaining > .zero else { break }
+                try await pause(min(remaining, .milliseconds(100)))
+                guard now() < deadline else { break }
                 if try await !softwareKeyboardShown() { return }
             }
             logger.error().log("The software keyboard of \(udid) is still shown after connecting the hardware keyboard. Shifted characters may be typed wrong.")

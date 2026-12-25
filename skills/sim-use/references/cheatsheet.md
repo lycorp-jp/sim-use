@@ -27,7 +27,7 @@ sim-use launch com.example.app --restart -- -SkipOnboarding YES   # app argument
 sim-use terminate com.example.app       # not running is not an error
 ```
 
-If `launch` says that the process exited, treat it as a crash: see `crash-awareness.md`.
+If `launch` says that the process exited, treat it as a crash: see `crash-awareness.md`. If it says that another app is in front, do not launch again: the printed screen is an alert to answer, or the app is still starting and `sim-use ui` shows it a moment later.
 
 ## Selectors
 

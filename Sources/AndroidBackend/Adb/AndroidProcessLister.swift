@@ -171,3 +171,42 @@ public enum AndroidProcessLister {
         return fresh
     }
 }
+
+/// One resolver per device daemon. A failed lookup must not add an adb call
+/// to every command while an app stays down.
+final class AndroidHome: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cached: (package: String?, expires: TimeInterval)?
+
+    func package(at now: TimeInterval, resolve: () -> String?) -> String? {
+        lock.withLock {
+            if let cached, now < cached.expires { return cached.package }
+            let package = resolve().flatMap(Self.packageName)
+            cached = (package, now + 30)
+            return package
+        }
+    }
+
+    private static func packageName(_ output: String) -> String? {
+        guard let component = output.split(whereSeparator: \.isNewline).last,
+              !component.contains(where: \.isWhitespace) else { return nil }
+        let parts = component.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return String(parts[0])
+    }
+}
+
+extension AndroidProcessLister {
+    public static func homeResolver(serial: String) -> @Sendable () -> String? {
+        let home = AndroidHome()
+        return {
+            home.package(at: ProcessInfo.processInfo.systemUptime) {
+                guard let result = try? Adb().run(args: [
+                    "-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "current",
+                    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME",
+                ], timeout: 2), result.exitCode == 0 else { return nil }
+                return result.stdout
+            }
+        }
+    }
+}
