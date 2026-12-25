@@ -211,10 +211,16 @@ public enum DeviceSession {
             guard remaining > 0 else { return try await body(opened) }
             return try await withFBFutureContext(device.startService(serviceName)) { connection in
                 let dtx = try DTXConnection(connection: connection)
-                defer { dtx.close() }
-                try dtx.handshake()
-                opened.append(dtx)
-                return try await open(remaining - 1)
+                do {
+                    try dtx.handshake()
+                    opened.append(dtx)
+                    let result = try await open(remaining - 1)
+                    await dtx.finish()
+                    return result
+                } catch {
+                    await dtx.finish()
+                    throw error
+                }
             }
         }
         return try await open(count)
