@@ -75,11 +75,27 @@ struct ScreenshotRendererTests {
         #expect(kind(1133, 744, portrait) == .screenshotTurned)
         #expect(kind(744, 1133, landscape) == .screenshotTurned)
         #expect(kind(0, 0, portrait) == .screenshotAppUnknown)
-        // The inner display of an iPhone Duo in landscape.
-        let inner = ScreenshotLayout(panel: NativePortraitSize(width: 669, height: 951), orientation: .landscapeLeft)
-        #expect(ScreenshotAdvisory.mismatch(app: CGSize(width: 669, height: 951), layout: inner, isPanelSize: true) == nil)
-        #expect(ScreenshotAdvisory.mismatch(app: CGSize(width: 669, height: 871), layout: inner, isPanelSize: true)?.kind == .screenshotAppInset)
-        #expect(ScreenshotAdvisory.mismatch(app: nil, layout: portrait)?.kind == .screenshotAppUnknown)
+    }
+
+    /// The app has the size of the unrotated panel in each orientation.
+    @Test("on the inner display of an iPhone Duo the rotation must be known")
+    func innerDisplayMismatch() {
+        func inner(isRotationReported: Bool) -> SimulatorDisplay {
+            SimulatorDisplay(
+                displayID: 3, uniqueID: "inner", name: "LCD-1", kind: .integrated, isPrimary: false, isActive: true, backlightState: nil,
+                rotation: isRotationReported ? .rot90 : .rot0, isRotationReported: isRotationReported,
+                pixelWidth: 2007, pixelHeight: 2853, pointScale: 3
+            )
+        }
+        let landscape = ScreenshotLayout(panel: NativePortraitSize(width: 669, height: 951), orientation: .landscapeLeft)
+        func kind(_ width: CGFloat, _ height: CGFloat, isRotationReported: Bool) -> CommandAdvisory.Kind? {
+            ScreenshotAdvisory.mismatch(
+                app: CGSize(width: width, height: height), layout: landscape, secondary: inner(isRotationReported: isRotationReported)
+            )?.kind
+        }
+        #expect(kind(669, 951, isRotationReported: true) == nil)
+        #expect(kind(669, 871, isRotationReported: true) == .screenshotAppInset)
+        #expect(kind(669, 951, isRotationReported: false) == .screenshotOrientationUnknown)
     }
 
     @Test("data that is not an image is an error")

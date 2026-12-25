@@ -117,6 +117,7 @@ public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
         // Work record: docs/ai/010-display-routing/005-cover-screenshot.md.
         let layout: ScreenshotLayout?
         var advisories: [CommandAdvisory] = []
+        var secondary: SimulatorDisplay?
         let routing = await RoutingDisplayResolver.current(udid: trimmedUDID)
         let topology = await SimulatorDisplayTopologyMonitor.shared.state(for: trimmedUDID).topology
         switch routing {
@@ -147,6 +148,7 @@ public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
             ))
         case .secondary(let display):
             logger.info().log("App is on secondary display \(display.name); capturing display \(display.uniqueID) via simctl")
+            secondary = display
             layout = try Self.capture(display, udid: trimmedUDID, to: outputURL)
         }
 
@@ -164,7 +166,7 @@ public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
         // orientation already says that the coordinates may not match.
         if advisories.isEmpty {
             let app = try? await targetSimulator.frontmostApplicationFrame(displayId: routing.accessibilityDisplayID).size
-            if let mismatch = ScreenshotAdvisory.mismatch(app: app, layout: layout, isPanelSize: !routing.isMain) {
+            if let mismatch = ScreenshotAdvisory.mismatch(app: app, layout: layout, secondary: secondary) {
                 advisories.append(mismatch)
             }
         }

@@ -99,9 +99,17 @@ enum ScreenshotAdvisory {
 
     /// `nil` only when the app has the size of the image, so that both count
     /// from the same corner. `app` is `nil` when it could not be read.
-    /// `isPanelSize`: on the inner display of an iPhone Duo the app always
-    /// has the size of the unrotated panel, so it does not show a turn.
-    static func mismatch(app: CGSize?, layout: ScreenshotLayout, isPanelSize: Bool = false) -> CommandAdvisory? {
+    ///
+    /// `secondary` is the inner display of an iPhone Duo. The app always has
+    /// the size of the unrotated panel there, so it does not show a turn. Taps
+    /// use the reported rotation without a check, so it must be known.
+    static func mismatch(app: CGSize?, layout: ScreenshotLayout, secondary: SimulatorDisplay? = nil) -> CommandAdvisory? {
+        if let secondary, !secondary.isRotationReported {
+            return CommandAdvisory(
+                kind: .screenshotOrientationUnknown,
+                message: "The orientation of the display could not be read, so a tap at a point from this image can hit another place. Take the screenshot again before you tap."
+            )
+        }
         guard let app, app.width > 0, app.height > 0 else {
             return CommandAdvisory(
                 kind: .screenshotAppUnknown,
@@ -113,7 +121,7 @@ enum ScreenshotAdvisory {
         }
         if matches(layout.width, layout.height) { return nil }
         if matches(layout.height, layout.width) {
-            return isPanelSize ? nil : CommandAdvisory(
+            return secondary != nil ? nil : CommandAdvisory(
                 kind: .screenshotTurned,
                 message: "The interface turned while the screenshot was taken. Do not tap at points from this image; take it again."
             )
