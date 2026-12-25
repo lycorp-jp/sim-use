@@ -43,3 +43,14 @@ calls to adb through the CLI's adb executable, 25 became 26. Only the first
 repeat read queried HOME. A separate run with `app-state --reset` also put
 the live bridge in the pending list on both builds. That is a baseline
 mismatch, not part of the text filter.
+
+## Stable reads without aliases
+
+A stable read can identify the foreground even when it cannot publish
+alias numbers. On iOS 27.2, a batch that typed text and went Home withheld
+the changed lines. A separate Home action had no earlier read to compare
+with. In both cases a fresh read confirmed SpringBoard, but checking for a
+publishable alias table had suppressed the reminder. Use the observation's
+settle status instead. Both actions now show the reminder without exposing
+the typed text or publishing aliases. A failed read or a timeout discards
+any earlier foreground observation.
