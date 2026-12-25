@@ -6,7 +6,7 @@ import SimUseCore
 /// shape. Structural twin of iOS `OutlineFormatter` — same headers,
 /// `@N`/`#N` aliases, state-tag conventions. Android-specific fields
 /// (`resource_id`, `hint`, `package`) flow through `Outline.Entry`
-/// without changing the text-line width.
+/// with hints also printed for unnamed web inputs.
 public enum AndroidOutlineRenderer {
 
     /// Marker the bridge stamps on the synthetic wrapper that holds the
@@ -40,6 +40,7 @@ public enum AndroidOutlineRenderer {
         let node: ElementNode
         let frame: Outline.Frame
         let depth: Int
+        let inWebView: Bool
         let declaredRegion: Outline.Region?
         let role: String
         let label: String
@@ -60,6 +61,12 @@ public enum AndroidOutlineRenderer {
         display: DisplayMetrics? = nil,
         options: RendererOptions = .default
     ) -> Outline {
+        renderForRead(root: root, display: display, options: options).outline
+    }
+
+    static func renderForRead(
+        root: ElementNode, display: DisplayMetrics?, options: RendererOptions
+    ) -> (outline: Outline, emptyWebView: Outline.Frame?) {
         // Multi-window collapse: when the bridge wrapped multiple
         // windows under `multiWindowMarker`, the active window
         // (children[0]) is almost always behind a modal popup —
@@ -105,11 +112,12 @@ public enum AndroidOutlineRenderer {
         let appLabel = appLabel(for: appLabelSource)
 
         var collected: [Working] = []
+        let webRoot = root.className == "android.webkit.WebView"
         let rootChildRepeats = repeatingShortIdCount(among: topLevelNodes)
         for child in topLevelNodes {
             let repeats = rootChildRepeats[child.resourceIdShortName, default: 0] >= 2
             walk(node: child, depth: 1, declared: nil, screen: screen, options: options,
-                 siblingIdRepeats: repeats, into: &collected)
+                 inWebView: webRoot, siblingIdRepeats: repeats, into: &collected)
         }
 
         let folded = foldContainerText(collected)
@@ -258,11 +266,20 @@ public enum AndroidOutlineRenderer {
             appLabel: appLabel,
             screen: screen,
             entries: canonical,
-            indentDepths: indentDepths
+            indentDepths: indentDepths,
+            inWebView: { deduped[indices[$0]].inWebView }
         )
         var outline = Outline(text: text, entries: canonical, lists: summaries, screen: screen, appLabel: appLabel)
         outline.sourceIndices = indices.map { deduped[$0].sourceIndex }
-        return outline
+        // A real child can be filtered out. Check the bridge node that
+        // produced the only row before polling for a fresh page (docs/ai/027).
+        if deduped.count == 1, let item = deduped.first,
+           item.node.className == "android.webkit.WebView", item.node.children.isEmpty,
+           item.frame.x < screen.width, item.frame.y < screen.height,
+           item.frame.x + item.frame.width > 0, item.frame.y + item.frame.height > 0 {
+            return (outline, item.frame)
+        }
+        return (outline, nil)
     }
 
     /// Reorders `entries` to match the print order produced by
@@ -347,6 +364,7 @@ public enum AndroidOutlineRenderer {
         declared: Outline.Region?,
         screen: Outline.Frame,
         options: RendererOptions,
+        inWebView: Bool,
         siblingIdRepeats: Bool,
         into collected: inout [Working]
     ) {
@@ -360,7 +378,7 @@ public enum AndroidOutlineRenderer {
         let isRegionWrapper = newRegion != nil
         if !isRegionWrapper && includeNode(node, frame: frame, screen: screen, label: label, role: role, options: options, siblingIdRepeats: siblingIdRepeats) {
             collected.append(Working(
-                node: node, frame: frame, depth: depth,
+                node: node, frame: frame, depth: depth, inWebView: inWebView,
                 declaredRegion: effective, role: role, label: label,
                 uniqueId: node.uniqueId
             ))
@@ -378,13 +396,14 @@ public enum AndroidOutlineRenderer {
         // Tablet two-pane mode lays panes side-by-side at different x,
         // so the bounds-equal check naturally skips the drop and
         // surfaces both panes.
+        let webContent = inWebView || node.className == "android.webkit.WebView"
         let childIdCounts = repeatingShortIdCount(among: node.children)
         if shouldDropMasterPaneOfSlidingPane(node) {
             for (idx, child) in node.children.enumerated() {
                 if idx == 0 { continue }
                 let repeats = childIdCounts[child.resourceIdShortName, default: 0] >= 2
                 walk(node: child, depth: depth + 1, declared: effective, screen: screen, options: options,
-                     siblingIdRepeats: repeats, into: &collected)
+                     inWebView: webContent, siblingIdRepeats: repeats, into: &collected)
             }
             return
         }
@@ -392,7 +411,7 @@ public enum AndroidOutlineRenderer {
         for child in node.children {
             let repeats = childIdCounts[child.resourceIdShortName, default: 0] >= 2
             walk(node: child, depth: depth + 1, declared: effective, screen: screen, options: options,
-                 siblingIdRepeats: repeats, into: &collected)
+                 inWebView: webContent, siblingIdRepeats: repeats, into: &collected)
         }
     }
 
@@ -747,6 +766,7 @@ public enum AndroidOutlineRenderer {
                 node: wrapper.node,
                 frame: wrapper.frame,
                 depth: wrapper.depth,
+                inWebView: wrapper.inWebView,
                 declaredRegion: wrapper.declaredRegion,
                 role: role,
                 label: chosen.label,
@@ -874,7 +894,8 @@ public enum AndroidOutlineRenderer {
         appLabel: String,
         screen: Outline.Frame,
         entries: [Outline.Entry],
-        indentDepths: [Int]
+        indentDepths: [Int],
+        inWebView: (Int) -> Bool
     ) -> String {
         var out = ""
         if screen.width > 0, screen.height > 0 {
@@ -903,6 +924,11 @@ public enum AndroidOutlineRenderer {
             }
             let level = min(indentDepths[i], 2)
             out.append(elementLine(entry, indent: level * 2))
+            if entry.role == "TextField", entry.label.isEmpty, let hint = entry.hint, inWebView(i) {
+                let text = TruncationHelpers.escapeAndTruncate(hint, maxGraphemes: 60)
+                // A post-action screen can renumber the alias at the start of this line.
+                out.append("  hint=\"\(text)\" (tap by @N or coordinates)")
+            }
             out.append("\n")
         }
         return out

@@ -28,9 +28,10 @@ public enum AndroidActionSettle {
                 now: { (clock.now - start).settleSeconds },
                 sleep: { try await HostWait.poll(for: .seconds($0)) },
                 fetch: { _ in
-                    let (root, outline, _) = try controller.observe(serial: udid)
+                    let frame = try controller.observe(serial: udid)
+                    let outline = frame.outline
                     last.screen = outline.text
-                    last.payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: root.package)
+                    last.payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: frame.root.package)
                     return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
                 }
             )
