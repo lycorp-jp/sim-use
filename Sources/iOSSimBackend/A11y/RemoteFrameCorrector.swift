@@ -212,13 +212,38 @@ final class RemoteFrameCorrector {
             abs(sample.frame.width - (right - left)) + abs(sample.frame.height - (bottom - top))
         }
         guard let root = (samples[pid] ?? []).min(by: { sizeDifference($0) < sizeDifference($1) }),
-              let dx = await offset(
-                  of: pid, edges: (left, right), limits: (limits.minX, limits.maxX), own: (root.frame.minX, root.frame.maxX),
-                  across: (top, bottom), point: { CGPoint(x: $0, y: $1) }),
+              let dx = await horizontalOffset(
+                  of: pid, bounds: CGRect(x: left, y: top, width: right - left, height: bottom - top),
+                  limits: limits, root: root.frame),
               let dy = await offset(
                   of: pid, edges: (top, bottom), limits: (limits.minY, limits.maxY), own: (root.frame.minY, root.frame.maxY),
                   across: (left, right), point: { CGPoint(x: $1, y: $0) }) else { return nil }
         return (root, CGVector(dx: dx.value, dy: dy.value), dx.isCertain && dy.isCertain)
+    }
+
+    private func horizontalOffset(
+        of pid: Int, bounds: CGRect, limits: CGRect, root: CGRect
+    ) async -> (value: CGFloat, isCertain: Bool)? {
+        if let dx = await offset(
+            of: pid, edges: (bounds.minX, bounds.maxX), limits: (limits.minX, limits.maxX),
+            own: (root.minX, root.maxX), across: (bounds.minY, bounds.maxY),
+            point: { CGPoint(x: $0, y: $1) }) {
+            return dx
+        }
+
+        // The first line can cross both rounded corners of a share sheet.
+        // Try one line through the middle. A wider line alone cannot rule out a cover.
+        guard root.width - bounds.width > Self.tolerance else { return nil }
+
+        // Extra edge probes must not change the vote in failure(of:start:).
+        let original = samples
+        defer { samples = original }
+        guard await isHit(pid, at: Self.middle(of: bounds)) else { return nil }
+        let left = await edge(of: pid, from: bounds.midX, to: limits.minX) { CGPoint(x: $0, y: bounds.midY) }
+        let right = await edge(of: pid, from: bounds.midX, to: limits.maxX) { CGPoint(x: $0, y: bounds.midY) }
+        guard left <= bounds.minX + Self.tolerance, right >= bounds.maxX - Self.tolerance,
+              abs(right - left - root.width) <= Self.tolerance else { return nil }
+        return ((left - root.minX).rounded(), true)
     }
 
     /// The last coordinate between `inside` and `limit` that hits the process.
