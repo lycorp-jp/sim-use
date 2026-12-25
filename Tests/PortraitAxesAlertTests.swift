@@ -147,6 +147,20 @@ struct PortraitAxesAlertTests {
         #expect(reported.calibration.advisory == nil)
     }
 
+    @Test("A hit is moved when its raw frame contains the visible point too")
+    func hitInBothFrames() async throws {
+        let alert = try #require(await find(location, iPhone).alert)
+        let point = alert.calibration.probeCGPoint(CGPoint(x: 334, y: 334))
+        #expect(location[4].frame.contains(point))
+        #expect(location[4].frame.contains(CGPoint(x: 334, y: 334)))
+        let moved = OrientationCalibrator.frameRect(of: alert.placedHit(node(location[4]), at: point))
+        #expect(moved == CGRect(x: 293, y: 310, width: 288, height: 48))
+
+        // Another app can have a correct frame that contains both points.
+        let other = node(("AXButton", "Other", CGRect(x: 300, y: 300, width: 60, height: 260)))
+        #expect(OrientationCalibrator.frameRect(of: alert.placedHit(other, at: point)) == CGRect(x: 300, y: 300, width: 60, height: 260))
+    }
+
     @Test("A hit with a correct frame is not moved")
     func correctHit() async throws {
         let alert = try #require(await find(location, iPhone).alert)

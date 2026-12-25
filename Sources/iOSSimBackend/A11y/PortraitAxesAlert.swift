@@ -12,6 +12,7 @@ struct PortraitAxesAlert {
 
     let calibration: OrientationCalibration
     private let canvas: NativePortraitSize
+    private let elements: [(label: String?, frame: CGRect)]
 
     /// Nil on every other screen. Sends one hit-test, and only when the texts stand upright.
     static func find(
@@ -28,10 +29,12 @@ struct PortraitAxesAlert {
         guard abs(display.width - canvas.height) <= 1, abs(display.height - canvas.width) <= 1 else { return nil }
 
         var texts: [CGRect] = [], buttons: [(node: Node, frame: CGRect)] = []
+        var elements: [(label: String?, frame: CGRect)] = []
         var queue = children(of: roots[0])
         while let node = queue.popLast() {
             queue += children(of: node)
             guard let frame = OrientationCalibrator.frameRect(of: node) else { continue }
+            elements.append((node["AXLabel"] as? String, frame))
             switch node["role"] as? String {
             case "AXStaticText": texts.append(frame)
             case "AXButton": buttons.append((node, frame))
@@ -68,7 +71,7 @@ struct PortraitAxesAlert {
                 orientation: orientation ?? .landscapeRight, native: native, uiScale: scale, probesUsed: 1,
                 advisory: orientation == nil ? OrientationCalibrator.unconfirmed(.landscapeRight, probesUsed: 1) : nil
             ),
-            canvas: canvas
+            canvas: canvas, elements: elements
         )
     }
 
@@ -81,11 +84,20 @@ struct PortraitAxesAlert {
         }
     }
 
-    /// `point` is the native point of the hit-test. A hit from another app can have a correct frame.
+    /// `point` is the native point of the hit-test. A hit from another app can
+    /// have a correct frame. When the frame contains the visible point too, only
+    /// an element of the alert is moved.
     func placedHit(_ hit: Node, at point: CGPoint) -> Node {
         guard let frame = OrientationCalibrator.frameRect(of: hit), frame.insetBy(dx: -1, dy: -1).contains(point),
-              !frame.insetBy(dx: -1, dy: -1).contains(ui(point)) else { return hit }
+              !frame.insetBy(dx: -1, dy: -1).contains(ui(point)) || isElement(hit, frame: frame) else { return hit }
         return placed(hit)
+    }
+
+    private func isElement(_ hit: Node, frame: CGRect) -> Bool {
+        elements.contains {
+            $0.label == hit["AXLabel"] as? String && $0.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                && frame.insetBy(dx: -1, dy: -1).contains($0.frame)
+        }
     }
 
     private func placed(_ node: Node) -> Node {

@@ -28,3 +28,24 @@ Tests use the measured frames of both alerts, on both landscape sides. They
 count the hit-tests: one for an alert, none for an ordinary landscape page
 or an alert in portrait.
 
+A hit-test at a point can return a raw frame that contains both the raw and
+the visible point, for example near the left end of a button. The point
+alone cannot tell if this frame is already correct. Such a hit is moved only
+if the tree has an element with this label and this raw frame.
+
+## Verification
+
+The same alert, a new one for each tap, with the button that denies access:
+
+| Tap | iPhone 17, iOS 27.2 | iPad mini, iPadOS 26.5 |
+| --- | --- | --- |
+| `--label` | 6 of 6 | 6 of 6 |
+| `@N` | 6 of 6 | 6 of 6 |
+| Visible point | 6 of 6 | 6 of 6 |
+
+Each cell is three taps in `landscape-left` and three in `landscape-right`.
+`ui` gives the same frames on both sides, and no warning.
+
+The output of `ui` was compared between the old and the new build on iPhone:
+Calendar and Contacts in both landscapes, Settings and the same alert in
+portrait. It was identical.
