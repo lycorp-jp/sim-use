@@ -94,6 +94,58 @@ private final class FakeScreen {
     }
 }
 
+/// A web page that another process draws. WebKit answers a hit-test on an
+/// empty place with the nearest link.
+@MainActor
+private final class FakePage {
+    static let pid = 2
+    static let points = stride(from: 63, through: 800, by: 40).map { CGPoint(x: 240, y: $0) }
+
+    /// One link every 40 points. The first one is under the status bar.
+    var links = (0..<20).map { CGRect(x: 51, y: 34 + $0 * 40, width: $0 == 0 ? 60 : 44 + $0 % 3, height: 20) }
+    var covered: Set<Int> = []
+    /// The page scrolls a little before each of these probes.
+    var movingProbes = 0..<0
+    private(set) var reads = 0
+    private(set) var published: [CGRect] = []
+    /// Added to each reported frame, as in a scene with its own space.
+    var reportedOffset: CGFloat = 0
+    private var probes = 0
+    var extraProbes: Int { probes - Self.points.count }
+
+    private func hit(_ point: CGPoint) -> [String: Any]? {
+        if movingProbes.contains(probes) { links = links.map { $0.offsetBy(dx: 0, dy: -0.01) } }
+        probes += 1
+        if point.y < 62 {
+            return FakeScreen.node(.init(pid: 3, label: "clock", area: .zero, frame: CGRect(x: 0, y: 0, width: 402, height: 62)))
+        }
+        if let index = covered.first(where: { links[$0].contains(point) }) {
+            return FakeScreen.node(.init(pid: Self.pid, label: "floating", area: .zero, frame: links[index].insetBy(dx: -100, dy: -5)))
+        }
+        func distance(_ frame: CGRect) -> CGFloat {
+            max(frame.minY - point.y, 0, point.y - frame.maxY)
+        }
+        let index = links.indices.min { distance(links[$0]) < distance(links[$1]) }!
+        return FakeScreen.node(.init(
+            pid: Self.pid, label: "Link \(index)", area: .zero, frame: links[index].offsetBy(dx: 0, dy: reportedOffset), role: "AXLink"))
+    }
+
+    /// The advisory of one read. Nil when the frames stay.
+    func read() async throws -> CommandAdvisory.Kind? {
+        probes = 0
+        let result = try await RemoteFrameCorrector.recover(in: FakeScreen().tree, display: FakeScreen.display, probe: { self.hit($0) }) { _, probe in
+            self.reads += 1
+            var nodes: [[String: Any]] = []
+            for point in Self.points { if let node = try await probe(point) { nodes.append(node) } }
+            return nodes as NSArray
+        }
+        let nodes = try #require(result.tree as? [[String: Any]])
+        #expect(nodes.allSatisfy { ($0["frame"] == nil) == (result.advisory != nil) })
+        published = nodes.compactMap(CollapsedChildrenRecovery.rect(of:))
+        return result.advisory?.kind
+    }
+}
+
 @Suite("Remote frame correction")
 @MainActor
 struct RemoteFrameCorrectorTests {
@@ -191,6 +243,82 @@ struct RemoteFrameCorrectorTests {
         screen.controls.append(.init(pid: 3, label: "banner", area: CGRect(x: 100, y: 600, width: 200, height: 200), frame: frame))
         #expect(try await screen.recover() == ["banner": frame])
         #expect(try await screen.probes == plainProbes(screen) + 2)
+    }
+
+    @Test("A scrolled web page keeps its frames when its smallest link is under the status bar")
+    func webLinkUnderStatusBar() async throws {
+        let page = FakePage()
+        // The link at the top is the smallest one, and a hit-test at its frame finds the clock.
+        page.links[0].size.width = 40
+        #expect(try await page.read() == nil)
+        #expect(page.extraProbes == 1 + 1 + 3 * 2)
+    }
+
+    @Test("A web page that moves during the read is read once more")
+    func movingWebPage() async throws {
+        let page = FakePage()
+        page.movingProbes = 0..<(FakePage.points.count + 1)
+        #expect(try await page.read() == nil)
+        // One probe fails, one finds the movement, then the read and its check.
+        #expect(page.extraProbes == 2 + FakePage.points.count + 2)
+        #expect(page.published.allSatisfy(page.links.contains), "a frame is from before the movement")
+    }
+
+    @Test("A web page that does not stop has unknown places, and is not read a third time")
+    func endlessMovement() async throws {
+        let page = FakePage()
+        page.movingProbes = 0..<10_000
+        #expect(try await page.read() == .remoteFramesUnknown)
+        #expect(page.reads == 2)
+    }
+
+    @Test("The first web link that fits is enough, for two more probes")
+    func webPageAtRest() async throws {
+        let page = FakePage()
+        #expect(try await page.read() == nil)
+        #expect(page.extraProbes == 2)
+    }
+
+    @Test("One link that fits by chance does not prove that the frames are right")
+    func oneFitIsNotEnough() async throws {
+        let page = FakePage()
+        page.links = Array(page.links.prefix(2))
+        page.links[0].size.width = 40
+        // The clock hides the first link. The second is the nearest one to its
+        // wrong frame, and the middle of that frame is outside the link.
+        page.reportedOffset = 18
+        #expect(try await page.read() == .remoteFramesUnknown)
+    }
+
+    @Test("A point query gives no old frame when the moved element is not found again", arguments: [false, true])
+    func pointQueryLosesMovedElement(found: Bool) async throws {
+        let frame = CGRect(x: 51, y: 100, width: 44, height: 20)
+        func link(_ y: CGFloat) -> [String: Any] {
+            FakeScreen.node(.init(pid: 2, label: "Link", area: .zero, frame: frame.offsetBy(dx: 0, dy: y), role: "AXLink"))
+        }
+        var probes = 0
+        let point = CGPoint(x: 240, y: 110)
+        let result = await RemoteFrameCorrector.correct(link(0), at: point, tree: FakeScreen().tree, display: FakeScreen.display) { _ in
+            probes += 1
+            return probes <= 2 || found ? link(-30) : nil
+        }
+        #expect(CollapsedChildrenRecovery.rect(of: result.hit) == (found ? frame.offsetBy(dx: 0, dy: -30) : nil))
+        #expect((result.advisory?.kind == .remoteFramesUnknown) == !found)
+    }
+
+    @Test("Most of the checked links must fit, and a covered one alone does not count")
+    func coveredWebLinks() async throws {
+        let page = FakePage()
+        page.links[4].size.width = 40
+        page.covered = [4]
+        #expect(try await page.read() == nil)
+        // The frames of all links are wrong by the same distance.
+        page.covered = []
+        page.reportedOffset = 200
+        #expect(try await page.read() == .remoteFramesUnknown)
+        // 14 as before the other links were checked, and at most 3 for each
+        // of these 5 and 1 for the first.
+        #expect(page.extraProbes <= 14 + 5 * 3 + 1)
     }
 
     @Test("Controls lose their frames when the place of the sheet is unknown")

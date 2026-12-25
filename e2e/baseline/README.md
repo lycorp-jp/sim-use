@@ -167,6 +167,8 @@ its launch ID, screen size and WebView origin from `getLocationOnScreen` to
 
 `long.html` has 1,000 rows with a small icon and a link. Only the rows on the screen are in the answers. It shows whether the cost of a read grows with the length of the page.
 
+`scrolled.html` opens at a scroll position where its smallest link is under the status bar. A hit-test there finds the clock and not the link. `ui` must still list the links that are on the screen.
+
 `banner.html` has a banner over some of its links. WebKit answers a hit-test on an empty part of the banner with the link under it, so sim-use lists a link that a tap cannot reach. These links are known problems.
 
 #### Known Android WebView behavior
