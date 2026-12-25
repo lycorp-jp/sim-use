@@ -179,8 +179,10 @@ On each fresh page for a field, the first `ui` returned only the WebView.
 The report says `not in this reading`: no tap or text entry was attempted.
 `tap.field_found` and `input.field_found` record each fresh read separately.
 Only a missing field gives `missing-before-tap` or `missing-before-input`.
-Both now count as regressions. On API 36 Android denied the clipboard write
-for the Unicode field. The optional `input_error` string in `scenes.json`
+Both now count as regressions. On API 36 the bridge wrote the Unicode
+text to the clipboard. Android blocked the bridge from reading it back for
+verification, so the bridge stopped before pasting.
+The optional `input_error` string in `scenes.json`
 limits the known `input-failed` to messages containing that string. The field
 still fails the input check. Other command failures count as new problems.
 

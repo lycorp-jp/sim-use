@@ -29,8 +29,9 @@ through 0, 1 and 2 seconds.
 All 18 results showed both hints. The cached snapshot ID and alias
 numbers matched the JSON result in each case. The page received a tap
 on each field by number and the exact input from `type` for both
-`plain text 123` and `héllo 世界 😀`. Android refused the clipboard
-write for `paste` before the Unicode typing check.
+`plain text 123` and `héllo 世界 😀`. For the Unicode `paste` check, the
+bridge wrote the text to the clipboard. Android blocked the bridge from
+reading it back for verification, so the bridge stopped before pasting.
 
 The [two web scenes](../../../e2e/baseline/README.md) ran with the
 unchanged scoring rules. Each warm read fetched one tree.
@@ -46,8 +47,8 @@ test used `paste`, so it reported `input-failed` with
 change that score. Neither hint matched `tap --label`.
 
 Replaying those results with the updated known problems leaves the
-input score at 1/2. Only the clipboard rejection counts as a known input
-failure. A missing field on a fresh page is now a regression. Both earlier
+input score at 1/2. Only `clipboard_write_failed` counts as a known
+input failure. A missing field on a fresh page is now a regression. Both earlier
 runs and the new run recorded one duplicate each for `terms` and `privacy`
 and none for either field.
 
@@ -60,7 +61,7 @@ suites on the same emulator at once. They changed one another's screens.
 | `AndroidDescribeUITests/listAliasResolvesRow` | List numbering and the cached snapshot |
 | `AndroidTapTests/tapPrintsWhatChanged` | Numbers in the result of an action |
 | `AndroidTypeTests/multilineFieldOutlineValue` | Native field names and values |
-| `AndroidTypeTests/pasteReturnsClipboardHint` | Rejected clipboard writes |
+| `AndroidTypeTests/pasteReturnsClipboardHint` | Hint for a clipboard error |
 | `AndroidWaitTests/waitsForTheNewScreen` | Waiting for a screen after a tap |
 
 ## Open questions
