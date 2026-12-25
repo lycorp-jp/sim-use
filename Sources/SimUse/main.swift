@@ -55,7 +55,7 @@ enum EntryPoint {
 
         if let typed = CommandLine.arguments.dropFirst().first,
            let canonical = iOSOnlyVerbRedirects[typed] {
-            FileHandle.standardError.write(Data("""
+            OutputStreamWriter.write("""
                 Error: `sim-use \(typed)` is not a top-level command. \
                 Did you mean `\(canonical)`?
 
@@ -67,7 +67,7 @@ enum EntryPoint {
 
                     \(canonical) \(CommandLine.arguments.dropFirst(2).joined(separator: " "))
 
-                """.utf8))
+                """, to: .standardError)
             Darwin.exit(64) // EX_USAGE
         }
         let arguments = CommandLine.arguments.dropFirst()

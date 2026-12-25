@@ -112,6 +112,10 @@ def run(args):
     directory = args.output.with_suffix('.media')
     directory.mkdir(parents=True)  # Never score files from a previous run.
     shots = []
+    # The grid is read from the raw panel. A version without the option always
+    # gives that image.
+    help_text = command(args.bin, 'screenshot', '--help')
+    full = ['--full-resolution'] if '--full-resolution' in help_text else []
     turns = {'portrait': 0, 'landscape-left': 3, 'landscape-right': 1}[args.orientation] if device.ios else 0
     # A fresh code on each launch also catches a valid frame left over from
     # the previous launch, even when the frame numbers coincide.
@@ -122,7 +126,7 @@ def run(args):
         path = directory / f'{run_id}.png'
         start = time.time()
         tick = time.monotonic()
-        command(args.bin, 'screenshot', '--device', args.device, '--output', str(path))
+        command(args.bin, 'screenshot', '--device', args.device, '--output', str(path), *full)
         elapsed = time.monotonic() - tick
         end = time.time()
         rows = device.frames(run_id)

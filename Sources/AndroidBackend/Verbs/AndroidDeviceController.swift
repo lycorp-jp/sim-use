@@ -109,8 +109,9 @@ public final class AndroidDeviceController {
                 snapshotId = payload.snapshotId
             } catch {
                 OutlineCache.invalidate(udid: serial)
-                FileHandle.standardError.write(
-                    Data("warning: failed to write outline cache for \(serial): \(error.localizedDescription)\n".utf8)
+                OutputStreamWriter.write(
+                    "warning: failed to write outline cache for \(serial): \(error.localizedDescription)\n",
+                    to: .standardError
                 )
             }
         }
@@ -288,8 +289,9 @@ public final class AndroidDeviceController {
             _ = try adb.install(serial: serial, apkPath: apkPath, reinstall: true, grantPermissions: true)
         } catch BridgeError.adbFailure(_, _, let stderr)
             where replacingInstalledBridge && Self.isReplaceableInstallFailure(stderr) {
-            FileHandle.standardError.write(
-                Data("note: the installed bridge on \(serial) cannot be updated in place (different signature or newer version); reinstalling it.\n".utf8)
+            OutputStreamWriter.write(
+                "note: the installed bridge on \(serial) cannot be updated in place (different signature or newer version); reinstalling it.\n",
+                to: .standardError
             )
             _ = try adb.uninstall(serial: serial, packageName: BridgeClient.bridgePackageName)
             _ = try adb.install(serial: serial, apkPath: apkPath, reinstall: true, grantPermissions: true)

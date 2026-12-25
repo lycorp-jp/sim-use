@@ -25,6 +25,20 @@ struct SwipeTests {
         #expect(endElement?.label == "End: (300, 400)")
     }
     
+    @Test("A swipe whose output nobody reads still exits with 0")
+    func closedOutput() async throws {
+        let udid = try TestHelpers.requireSimulatorUDID()
+        try await TestHelpers.launchPlaygroundApp(to: "swipe-test", simulatorUDID: udid)
+
+        let result = try await ClosedOutput.run(["swipe", "100,400", "300,400", "--no-wait", "--device", udid])
+        #expect(result.code == 0)
+        #expect(result.stderr.isEmpty)
+
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let uiState = try await TestHelpers.getUIState(simulatorUDID: udid)
+        #expect(UIStateParser.findElementContainingLabel(in: uiState, containing: "Count:")?.label == "Count: 1")
+    }
+
     @Test("Swipe direction detection", arguments: [
         (start: (100, 400), end: (300, 400), direction: "Right"),
         (start: (300, 400), end: (100, 400), direction: "Left"),

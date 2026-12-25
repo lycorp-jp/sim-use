@@ -373,14 +373,14 @@ The first line names the outcome:
 | First line | Meaning |
 | --- | --- |
 | `sent, changed` | The screen came to rest and differs from your last read. |
-| `sent, no change` | The screen came to rest and equals your last read. This does not prove that the action did nothing: wait for the result you expect with `wait`. |
+| `sent, no change` | The screen came to rest and equals your last read. This does not prove that the action did nothing: wait for the result with `wait` (see [Waiting](#waiting)). |
 | `sent, settled … no earlier read` | The screen came to rest; there was no `ui` to compare it with. |
-| `sent, not settled` | The screen was still changing after 3 s. Only the counts are printed: wait for the element you expect, then run `ui`. |
+| `sent, not settled` | The screen was still changing after 3 s. Only the counts are printed: wait for the result with `wait` (see [Waiting](#waiting)), then run `ui`. |
 | `sent, result unknown` | The action was sent and reading the screen failed. Read the screen before you send the action again. |
 
 The command exits 0 in all of them, because the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
 
-A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. By default, the actions above wait for the screen to settle. After `--no-wait`, run `wait --label` with a label that only the new screen has before you run `ui`. A screen that changes by itself, such as an animation or an automatic step to the next page, can give such a read too: when a result mixes two pages, run `wait --stable` and read again.
+A read of the screen takes some time, and it can list elements of two screens when the screen changes during it. By default, the actions above wait for the screen to settle. If you use `--no-wait` to change pages, wait until an element that only the old page has goes away before you run `ui`. A screen that changes by itself, such as an automatic step to the next page, can give such a read too, and so can an action whose page animation is longer than about 1 s: `sent, changed … settled` can then show both pages. When a result mixes two pages, wait in the same way and read again.
 
 ### Waiting
 
@@ -393,7 +393,15 @@ sim-use wait --stable --device $UDID                  # the screen stops changin
 sim-use wait --label "Done" --stable --device $UDID   # appears, then comes to rest
 ```
 
-Selectors are `--id`, `--label`, `--label-contains`, `--label-regex` and `--value`, narrowed by `--element-type`; they match the names `ui` prints. `--timeout` defaults to 5 s. Stable is about the outline, not the pixels: two reads at least `--quiet` seconds apart (0.5 by default) list the same elements in the same places. An animation that changes no element does not delay it, a value that changes more slowly than `--quiet` does not prevent it, and it cannot know that a change is still to come, so after an action wait for the expected element first. On success `wait` prints what it found and how long it took; on a timeout it fails and says what the last read showed. It does not renumber the `@N` of your last `ui`; if the screen changed since then, read it again before you use them.
+Selectors are `--id`, `--label`, `--label-contains`, `--label-regex` and `--value`, narrowed by `--element-type`; they match the names `ui` prints. `--timeout` defaults to 5 s. Stable is about the outline, not the pixels: two reads at least `--quiet` seconds apart (0.5 by default) list the same elements in the same places. An animation that changes no element does not delay it, a value that changes more slowly than `--quiet` does not prevent it, and it cannot know that a change is still to come, so after an action wait for its result first. On success `wait` prints what it found and how long it took; on a timeout it fails and says what the last read showed. It does not renumber the `@N` of your last `ui`; if the screen changed since then, read it again before you use them.
+
+When an action opens another page, wait for the old page to go away, not for the new one to appear: elements of the new page can be listed while the old page is still there.
+
+```bash
+sim-use wait --label "Only on the old page" --absent --device $UDID && sim-use ui --device $UDID
+```
+
+Choose an element that really goes away with the old page. When it is gone, the content of the new page can still be loading. You need this when you change pages with `--no-wait`, when the action reports `no change` because the page opens late, and when the page animation is longer than about 1 s. `--stable` is not enough for a long animation, because the outline can stand still during it.
 
 ### Keyboard state
 
@@ -493,9 +501,19 @@ active `dtuhidd` disables the legacy keyboard path).
 sim-use screenshot --device $UDID                                 # auto-named
 sim-use screenshot --output ~/Desktop/shot.png --device $UDID     # specific file
 sim-use screenshot --output ~/Desktop/ --device $UDID             # directory
+sim-use screenshot --full-resolution --device $UDID               # every pixel, for small text
 ```
 
 The output path goes to stdout; progress messages go to stderr.
+
+On an iOS Simulator the image has the size and orientation of the `ui`
+coordinates (402x874 for an iPhone 17, 874x402 in landscape), so a point in the
+image is a point for `tap --point`. `--full-resolution` keeps each pixel of the
+panel, and the image of the main display then stays in portrait also when the
+interface is in landscape. On Android the image and `ui` both use pixels. A
+physical iPhone or iPad always gives the full image. `--json` has `width`,
+`height` and `matchesUI`, which is false when a point in the image is not a
+point in `ui`, for example when an iPhone app does not fill an iPad.
 
 ### Video streaming & recording
 

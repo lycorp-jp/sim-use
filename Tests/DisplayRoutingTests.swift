@@ -55,6 +55,17 @@ struct SimulatorDisplayTopologyProbeTests {
         #expect(resizable.panelPoints == NativePortraitSize(width: 2560, height: 1440))
     }
 
+    @Test("a rotation that CoreDevice does not give is not a confirmed portrait", arguments: [
+        ("rot0", true), ("rot270", true), ("rot45", false), (nil, false),
+    ] as [(String?, Bool)])
+    func rotationIsReported(value: String?, isReported: Bool) throws {
+        var raw: [String: Any] = ["displayId": 1, "name": "LCD", "nativeSize": [1206, 2622], "primary": true]
+        raw["currentOrientation"] = value
+        let display = try #require(SimulatorDisplayTopologyProbe.display(from: raw))
+        #expect(display.isRotationReported == isReported)
+        #expect(display.rotation == (value == "rot270" ? .rot270 : .rot0))
+    }
+
     @Test("iPhone Duo folded: the primary cover display is active")
     func duoFolded() throws {
         let topology = try topology("duo-folded")

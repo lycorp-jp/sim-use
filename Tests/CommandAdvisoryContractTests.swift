@@ -43,6 +43,13 @@ struct CommandAdvisoryContractTests {
         let json = try encodedJSON(result)
         #expect(json == #"{"path":"/tmp/shot.png"}"#)
 
+        let sized = IOSSimScreenshotCommand.ExecutionResult(
+            path: "/tmp/shot.png", image: ScreenshotImage(width: 402, height: 874, matchesUI: true), commandAdvisory: contractAdvisory
+        )
+        let sizedJSON = try encodedJSON(sized)
+        #expect(sizedJSON == #"{"height":874,"matchesUI":true,"path":"/tmp/shot.png","width":402}"#)
+        #expect(try JSONDecoder().decode(IOSSimScreenshotCommand.ExecutionResult.self, from: Data(sizedJSON.utf8)).image == sized.image)
+
         let decoded = try JSONDecoder().decode(IOSSimScreenshotCommand.ExecutionResult.self, from: Data(json.utf8))
         #expect(decoded.commandAdvisory == nil)
         #expect(decoded.path == "/tmp/shot.png")

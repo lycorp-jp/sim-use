@@ -116,9 +116,13 @@ public struct WaitOptions: ParsableArguments {
         seconds apart list the same elements in the same places. An animation \
         or a video that changes no element does not delay it, and a value that \
         changes more slowly than --quiet does not prevent it. Stable also \
-        cannot know that a change is still to come: right after an action \
-        whose result you know, wait for that result (an element of the new \
-        screen), not for --stable alone.
+        cannot know that a change is still to come, and it can hold in the \
+        middle of a long animation: after an action, wait for its result, not \
+        for --stable alone.
+
+        When an action opens another page, wait with --absent for an element \
+        that only the old page has and that really goes away. Elements of the \
+        new page can be listed while the old page is still there.
 
         Exit code 0 when the condition held. On a timeout the command fails and \
         says what the last read showed. `wait` does not renumber the `@N` of your \

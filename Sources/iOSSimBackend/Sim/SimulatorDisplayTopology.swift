@@ -67,6 +67,9 @@ public struct SimulatorDisplay: Equatable, Sendable {
     public let isActive: Bool
     public let backlightState: String?
     public let rotation: SimulatorDisplayRotation
+    /// False when `rotation` is only the `rot0` fallback, because CoreDevice
+    /// gave no value or one that is not known.
+    public let isRotationReported: Bool
     /// Panel size in pixels, unrotated.
     public let pixelWidth: Double
     public let pixelHeight: Double
@@ -81,6 +84,7 @@ public struct SimulatorDisplay: Equatable, Sendable {
         isActive: Bool,
         backlightState: String?,
         rotation: SimulatorDisplayRotation,
+        isRotationReported: Bool = true,
         pixelWidth: Double,
         pixelHeight: Double,
         pointScale: Double
@@ -93,6 +97,7 @@ public struct SimulatorDisplay: Equatable, Sendable {
         self.isActive = isActive
         self.backlightState = backlightState
         self.rotation = rotation
+        self.isRotationReported = isRotationReported
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.pointScale = pointScale
@@ -239,6 +244,8 @@ public enum SimulatorDisplayTopologyProbe {
             kind = .other("unknown")
         }
 
+        let rotation = (raw["currentOrientation"] as? String).flatMap(SimulatorDisplayRotation.init(rawValue:))
+
         return SimulatorDisplay(
             displayID: UInt32(id),
             uniqueID: uniqueID,
@@ -247,7 +254,8 @@ public enum SimulatorDisplayTopologyProbe {
             isPrimary: (raw["primary"] as? Bool) ?? false,
             isActive: (raw["active"] as? Bool) ?? false,
             backlightState: raw["backlightState"] as? String,
-            rotation: (raw["currentOrientation"] as? String).flatMap(SimulatorDisplayRotation.init(rawValue:)) ?? .rot0,
+            rotation: rotation ?? .rot0,
+            isRotationReported: rotation != nil,
             pixelWidth: width,
             pixelHeight: height,
             pointScale: DevicectlQuery.number(raw["pointScale"]) ?? 0

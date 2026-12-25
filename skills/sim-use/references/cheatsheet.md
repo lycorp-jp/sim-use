@@ -1,5 +1,7 @@
 # sim-use Command Cheatsheet
 
+Examples only. `sim-use <verb> --help` has the options of the installed version.
+
 ## Command namespaces
 
 | Namespace | Scope | Examples |
@@ -7,6 +9,8 @@
 | `sim-use <verb>` | Cross-platform (iOS + Android) | `ui`, `tap`, `swipe`, `type`, `paste`, `button`, `gesture`, `screenshot`, `record-video`, `stream-video`, `app-state` |
 | `sim-use ios <verb>` | iOS Simulator only | `key`, `key-combo`, `key-sequence`, `batch` |
 | `sim-use android <verb>` | Android device only | `init`, `devices`, `ping` |
+
+A Linux build drives Android only: `sim-use ios …`, `record-video`, `stream-video`, `viewer` and `init` are absent, `sim-use devices` lists Android devices only, and every verb needs `--device <serial>`.
 
 ## Device resolution
 
@@ -71,7 +75,7 @@ sim-use swipe --from 50,500 --to 350,500
 sim-use long-press @5               # default 0.8s hold
 sim-use long-press --label "Photos" # selector targeting
 sim-use long-press @5 --duration 1.2  # custom hold time
-sim-use tap @5 --duration 0.05      # a longer hold; releases up to 0.16.2 need it for toggles/switches
+sim-use tap @5 --duration 0.05      # a longer hold, for a control that ignores a short touch
 sim-use tap @5 --pre-delay 0.3      # wait before tapping
 ```
 
@@ -127,7 +131,8 @@ sim-use touch -x 150 -y 250 --down --up --delay 1.0  # long press
 ## Screenshots and video
 
 ```bash
-sim-use screenshot --output shot.png
+sim-use screenshot --output shot.png                    # iOS Simulator: size and orientation of `ui`; stderr says if the coordinates match
+sim-use screenshot --full-resolution --output shot.png  # iOS Simulator: every pixel, to read small text; Android and physical devices always do this
 sim-use record-video --output recording.mp4             # H.264, 30 fps default; Ctrl+C to stop
 sim-use record-video --output smooth.mp4 --fps 60       # iOS: constant rate up to 60 fps (Android ignores --fps, native rate)
 sim-use record-video --output demo.gif                  # animated GIF (inferred from extension, or --format gif); 10 fps + 0.5 scale defaults; add --gif-markers for START/END boundary cards; transcoded after Ctrl+C
@@ -146,6 +151,16 @@ PID=$!
 kill -TERM "$PID"
 wait "$PID"               # blocks ~50–150 ms while the trailer is written
 ```
+
+## Rotate and fold (iOS)
+
+```bash
+sim-use ios rotate landscape-left       # interface names, as the `App:` header prints them
+sim-use ios fold closed                 # iPhone Duo: closed | open
+sim-use ios fold                        # report which display is active
+```
+
+Run `ui` again after a rotation or a fold.
 
 ## Batch (iOS only)
 
@@ -201,7 +216,7 @@ sim-use ios key-combo --modifiers 227,225 --key 4     # Cmd+Shift+A
 |---|---|---|---|
 | `--pre-delay` | 0–10s | Delay before action | tap, swipe, gesture |
 | `--post-delay` | 0–10s | Delay after action | tap, swipe, gesture |
-| `--duration` | 0–10s | Action duration | swipe, gesture, button, key, tap (default 0.03s for a single-finger tap on an iOS simulator after 0.16.2) |
+| `--duration` | 0–10s | Action duration | swipe, gesture, button, key, tap |
 | `--delay` | 0–5s | Between-item delay | key-sequence, touch |
 
 ## UDID auto-resolution
@@ -223,5 +238,7 @@ Edge cases:
 Every command supports `--json`. Shape: `{ "ok": true/false, "data": {...}, "error": "...", "hint": "..." }`.
 
 The `hint` field on errors contains actionable guidance (e.g. each match as `'label' [Type] #id` on `multipleMatches`). Use it for self-correcting retries.
+
+Frames (`entries[].frame`, `screen`) are in platform units: iOS points, Android pixels. Check the `platform` field before you do math on coordinates.
 
 For `ui --json`, prefer `data.outline` / `data.entries` / `data.lists`. The `data.raw` field is the full AX tree (~3x larger); pass `--no-raw` to omit it in agent loops (on older binaries without the flag, use `jq 'del(.data.raw)'`).

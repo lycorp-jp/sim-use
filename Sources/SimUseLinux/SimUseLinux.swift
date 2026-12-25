@@ -27,7 +27,7 @@ enum EntryPoint {
         // argument to the root command and fail with a misleading
         // "Unknown option" error; name them instead.
         if let message = LinuxBuildVerbRedirects.message(for: Array(CommandLine.arguments.dropFirst())) {
-            FileHandle.standardError.write(Data(message.utf8))
+            OutputStreamWriter.write(message, to: .standardError)
             Glibc.exit(64)
         }
         await SimUseLinux.main()

@@ -83,6 +83,7 @@ struct ActionSettleTests {
         #expect(result.observation.outcome == .noChange)
         #expect(result.observation.text.contains("does not prove that the action had no effect"))
         #expect(result.observation.text.contains("sim-use wait"))
+        #expect(result.observation.text.contains("only the old page has goes away (`--absent`)"))
     }
 
     @Test("a result that starts after the quiet time but within the idle time is seen")
@@ -147,6 +148,7 @@ struct ActionSettleTests {
         let stage = Stage { [entry("Tick \(Int($0 * 10))", at: 1)] }
         let result = await stage.observe(baseline: [entry("Tick", at: 1)], settings: quick)
         #expect(result.observation.outcome == .notSettled)
+        #expect(result.observation.text.contains("only the old page has goes away (`--absent`)"))
         #expect(!result.observation.aliasesUsable)
         #expect(result.settled == nil)
         #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
@@ -177,6 +179,7 @@ struct ActionSettleTests {
         #expect(result.settled == nil)
         #expect(result.observation.seconds >= 3.0)
         #expect(result.observation.text.contains("it may still be loading"))
+        #expect(result.observation.text.contains("only the old page has goes away (`--absent`)"))
         #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
     }
 

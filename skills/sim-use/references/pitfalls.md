@@ -1,6 +1,6 @@
 # Pitfalls and Recipes
 
-Detailed solutions for common sim-use issues. The symptom index in SKILL.md points here.
+Detailed solutions for common sim-use issues. SKILL.md has only the most common symptoms; the rest are here. Search this file for the text of the error or of the `[i]` line.
 
 ## Label collision
 
@@ -20,7 +20,15 @@ Detailed solutions for common sim-use issues. The symptom index in SKILL.md poin
 
 **Why:** Numbered aliases refer to the latest full `ui` on this device. A new `ui` can reuse the same number for another element. On iOS Simulator and Android, `tap` and `long-press` check the current target and can follow a moved control. A refusal lists possible matches when available. Two identical buttons can still trade places without an observable change.
 
-**Rule:** Always re-run `sim-use ui` after any action that changes the screen (navigation, dismissing a dialog, scrolling). Then use the fresh `@N` values. Never bypass a refusal by sending the old coordinates.
+**Rule:** Follow what the action printed. If it says that your earlier `@N` still name the same elements, keep them. If it printed a whole new screen, use the `@N` in it. In all other cases, and after a `wait` during which the screen changed, run `sim-use ui` first. Never bypass a refusal by sending the old coordinates.
+
+## Tap hits the center of a wrapper
+
+**Symptom:** A tap prints `[i] … covers ~N% of the screen` (`--json`: the top-level `advisory` key).
+
+**Why:** The selector resolved to an element that fills most of the screen, common in Flutter and canvas UIs. The tap hit its center and likely missed the control.
+
+**Recipe:** Re-run `ui` and tap the control by `@N` or `#<id>`, or pass its position with `--point`.
 
 ## iOS: rotated simulator
 
@@ -91,6 +99,30 @@ Detailed solutions for common sim-use issues. The symptom index in SKILL.md poin
 
 This setting applies to iOS simulators. Preflight only prints guidance; it does not apply the setting, relaunch the app, or restart the daemon for a content warning.
 
+## iOS simulator: a visible control is not listed
+
+**Symptom:** You can see a control that `ui` does not list, such as a place on a map or a link in a text.
+
+**Why:** The app gives it only to a test client. `ui` reads that deeper tree by itself when it sees a sign of it, and then prints `Deep read: …`.
+
+**Recipe:** Run `sim-use ui --deep-read on`. Later commands keep the value until the next `ui`. If the control is still missing, take a `screenshot` and tap with `--point`.
+
+## iOS: elements of another process have no place
+
+**Symptom:** `[i] Some elements belong to another process and their place on the screen is unknown` (`--json`: `advisory.kind: remote_frames_unknown`), or a tap fails with `Matched element has no frame`.
+
+**Why:** Another process draws a part of the screen, and sim-use could not find where.
+
+**Recipe:** Take a `screenshot` and tap with `--point`.
+
+## iOS: `No translation object returned`
+
+**Symptom:** `ui` fails with `No translation object returned for simulator <UDID> for the frontmost application` on every screen, while `screenshot` and `ui --point` still work.
+
+**Why:** The simulator's accessibility bridge (`CoreSimulatorBridge`) is stale.
+
+**Recipe:** Right after a boot, wait a few seconds and retry first. Otherwise follow the error's hint: run `xcrun simctl spawn <UDID> launchctl stop com.apple.CoreSimulator.bridge` (launchd restarts it at once), then retry `ui`.
+
 ## iOS: paste drops text
 
 **Symptom:** Paste errors, or a custom control does not show the expected text.
@@ -103,6 +135,14 @@ This setting applies to iOS simulators. Preflight only prints guidance; it does 
 3. Inspect the UI for paste permission prompts; approve only with user authorization. Check the resulting field, not just the command exit status.
 4. A readback mismatch means the clipboard changed or staging failed. Stop other clipboard writers, including on another shared device, before retrying. Do not log unexpected clipboard contents or restore an old backup over newer external content.
 5. For controls that do not support native Paste, report the capability limit. Do not substitute US-keyboard `type` for arbitrary Unicode, change keyboard/sync settings, or fall back to overwriting the host clipboard.
+
+6. In a web page, default paste works only in an empty field. If the field has text, use `--replace` or `--via-menu`, unless its edit menu is already open.
+7. `--replace` fails before Paste if Select All is unavailable and the field is not confirmed empty through accessibility. An unknown or ambiguous menu is refused too. Neither refusal is a successful paste; do not bypass it by tapping an app button with the same label.
+8. If the command reports that Paste may have been sent, check the field before you retry. Paste is not resent automatically.
+9. For multiline or shell-sensitive text, use `printf '%s' "$TEXT" | sim-use paste --stdin` or `paste --file <path>`. The control's own rules still apply, such as single-line normalization and smart-paste spaces.
+10. In `ios batch`, paste supports the default, `--replace`, `--file` and explicit menu targets, but not `--stdin`, which belongs to the batch. A failed batch is not replayed. Check the UI and the completed steps before you retry, also with `--continue-on-error`.
+
+Clipboard sync can also overwrite the clipboard of the Mac and of other devices. sim-use serializes its own paste operations but cannot prevent other writers.
 
 Simulator.app and Device Hub use different clipboard stacks. sim-use permits verified legacy staging only while the guest's CoreDevice ownership signal is inactive; otherwise it uses verified CoreDevice. Do not revive the old raw `simctl pbcopy` + Cmd+V workaround.
 
@@ -134,9 +174,9 @@ Simulator.app and Device Hub use different clipboard stacks. sim-use permits ver
 
 **Symptom:** `tap` reports success but the UI doesn't change.
 
-**Why:** The element wasn't interactive yet (animation in progress, view still loading), or it's a toggle on a release up to 0.16.2. Those releases touch the middle of the row, where a switch does not answer, and hold the touch for no time, which a switch ignores.
+**Why:** The element wasn't interactive yet (animation in progress, view still loading), or the tap did not reach the control inside a row, such as a switch.
 
 **Recipes:**
 1. For animation: add `--pre-delay 0.3` to wait before tapping, or `sleep 0.4` between commands.
-2. For toggles/switches (shown as `CheckBox` in the outline) on a release up to 0.16.2: tap the switch itself with `--point` and add `--duration 0.05`. Later releases do both by themselves. When the state still does not change, read the row again and tap the switch itself with `--point`; one failed toggle does not show the cause.
+2. For toggles/switches (shown as `CheckBox` in the outline): when the state does not change, read the row again and tap the switch itself with `--point` and `--duration 0.05`. One failed toggle does not show the cause.
 3. For elements that appear after navigation: use `--wait-timeout 3` to poll until the element exists.
