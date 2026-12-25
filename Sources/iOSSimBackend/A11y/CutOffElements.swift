@@ -47,11 +47,13 @@ enum CutOffElements {
     /// touches `keyboard` is not checked.
     static func find<ID: Hashable>(
         all: [ID], visible: Set<ID>, display: CGRect, keyboard: CGRect? = nil,
+        roots: [[String: Any]] = [],
         frame: (ID) throws -> CGRect?,
         hitTest: (CGPoint) throws -> ID?
     ) throws -> [Int] {
         try Task.checkCancellation()
         var verdicts: [Int: Verdict] = [:]
+        var frames: [Int: CGRect] = [:]
 
         /// Nil when `limit` is reached.
         func verdict(at index: Int) throws -> Verdict? {
@@ -62,9 +64,11 @@ enum CutOffElements {
             return new
         }
 
-        func judge(_ index: Int) throws -> Verdict {
+        func judge(_ index: Int, column: Column? = nil) throws -> Verdict {
             try Task.checkCancellation()
             guard let frame = try frame(all[index]), !frame.isEmpty, frame.intersects(display) else { return .outside }
+            frames[index] = frame
+            if let column, !column.contains(frame, at: index) { return .notChecked }
             let centre = CGPoint(x: frame.midX, y: frame.midY)
             guard display.contains(centre), keyboard?.intersects(frame) != true else { return .notChecked }
             try Task.checkCancellation()
@@ -72,6 +76,7 @@ enum CutOffElements {
         }
 
         let isVisible = all.map(visible.contains)
+        var tail: Column?
         for index in all.indices.dropLast() where isVisible[index] != isVisible[index + 1] {
             let (hidden, step) = isVisible[index] ? (index + 1, 1) : (index, -1)
             var next = hidden
@@ -79,9 +84,59 @@ enum CutOffElements {
             guard let first = verdicts[hidden], first == .cutOff || first == .reached else { continue }
             next = hidden - step
             while all.indices.contains(next), isVisible[next], try verdict(at: next) == .cutOff { next -= step }
+
+            guard step == -1, verdicts[next] == .reached,
+                  let outer = frames[hidden], let inner = frames[hidden + 1],
+                  let column = Column(start: hidden, outer: outer, inner: inner) else { continue }
+
+            // In the same column, if the row farther inside the panel is
+            // covered, treat the row just outside it as covered too.
+            if first == .reached, next == hidden + 2, let clear = frames[next],
+               column.contains(clear, at: next), hasBar(across: outer, covering: inner, in: roots) {
+                verdicts[hidden] = .cutOff
+            }
+            if verdicts[hidden] == .cutOff, isVisible[next...].allSatisfy({ $0 }) {
+                tail = column
+            }
+        }
+        // The last row can be partly visible. There is no hidden row
+        // after it to start a walk back into this column.
+        let last = all.count - 1
+        if let tail, verdicts[last] == nil, verdicts.count < limit {
+            verdicts[last] = try judge(last, column: tail)
         }
         try Task.checkCancellation()
         return verdicts.filter { $0.value == .cutOff }.keys.sorted()
+    }
+
+    private struct Column {
+        let start: Int
+        let outer: CGRect
+        let pitch: CGFloat
+
+        init?(start: Int, outer: CGRect, inner: CGRect) {
+            self.start = start
+            self.outer = outer
+            pitch = inner.minY - outer.minY
+            guard pitch >= outer.height, contains(inner, at: start + 1) else { return nil }
+        }
+
+        func contains(_ frame: CGRect, at index: Int) -> Bool {
+            abs(frame.minX - outer.minX) < 1 && abs(frame.width - outer.width) < 1
+                && abs(frame.height - outer.height) < 1
+                && abs(frame.minY - (outer.minY + CGFloat(index - start) * pitch)) < 1
+        }
+    }
+
+    private static func hasBar(across outer: CGRect, covering inner: CGRect, in nodes: [[String: Any]]) -> Bool {
+        for node in nodes {
+            guard let children = node["children"] as? [[String: Any]], !children.isEmpty else { continue }
+            if node["role"] as? String == "AXGroup", let bar = CollapsedChildrenRecovery.rect(of: node),
+               bar.width > inner.width, bar.minY > outer.midY, bar.intersects(outer),
+               bar.contains(CGPoint(x: inner.midX, y: inner.midY)) { return true }
+            if hasBar(across: outer, covering: inner, in: children) { return true }
+        }
+        return false
     }
 
     /// The area of the software keyboard, with the row of suggestions above its keys. A suggestion
