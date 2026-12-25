@@ -299,8 +299,8 @@ public enum OrientationCalibrator {
 
         // Ambiguous. CoreDevice reports the display's rotation directly
         // (`devicectl device info displays`, Xcode 26.6+), and simctl does
-        // when CoreDevice cannot; prefer them to a guess. Probes run first because they cost milliseconds and
-        // settle the common cases; they cannot settle a scene that does
+        // when CoreDevice cannot; prefer them to a guess. Probes run first
+        // because they cost milliseconds and settle the common cases; they cannot settle a scene that does
         // not fill the display — an iOS 27.0 SDK app on the iPhone Duo
         // cover keeps out of the status bar strip, so its 678x386 root
         // matches no device size (plan E29).
@@ -766,8 +766,8 @@ public enum OrientationCalibrator {
 }
 
 /// The interface orientation that CoreDevice, or else simctl, reports for the
-/// display that hosts the app, or nil when neither can answer. The calibrator asks it only when
-/// its probes leave the orientation ambiguous.
+/// display that hosts the app, or nil when neither can answer. The calibrator
+/// asks it only when its probes leave the orientation ambiguous.
 public typealias AuthoritativeOrientation = @Sendable () async -> DisplayOrientation?
 
 public enum CoreDeviceOrientation {
