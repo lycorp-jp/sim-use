@@ -216,7 +216,7 @@ sim-use init --uninstall --client claude
 On macOS, a newer stable release refreshes unchanged copies in
 `~/.claude/skills/sim-use` and `~/.agents/skills/sim-use` on the first
 ordinary command. The CLI records each installation in
-`$XDG_CONFIG_HOME/sim-use/skills.json` (default `~/.config/sim-use/skills.json`).
+`~/.sim-use/skills.json`. Keep this file and `skills.lock` local to this machine.
 It recognizes exact copies from releases v0.9.0 through v0.16.1. Python bytecode
 does not count as a local edit. Removing a copy keeps it uninstalled.
 

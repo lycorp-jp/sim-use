@@ -1,5 +1,8 @@
 # 025 — Keep installed skills in sync with the CLI
 
+> Updated 2026-12-25. The registry moved to ~/.sim-use and release stamps
+> now include a source digest. See [release integrity](002-release-integrity.md).
+
 | | |
 | --- | --- |
 | **Status** | Implemented |
@@ -61,3 +64,4 @@ No device or paid agent session is needed.
 ## Amendments
 
 - [Implementation and verification](001-action.md)
+- Updated 2026-12-25: Verify the source digest and store receipts with local state — see [002-release-integrity.md](002-release-integrity.md).

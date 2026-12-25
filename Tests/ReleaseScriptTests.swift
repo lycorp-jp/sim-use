@@ -35,6 +35,8 @@ struct ReleaseScriptTests {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         try copyScript("local-release.sh", to: root)
+        try copyScript("stamp-skill.py", to: root)
+        try write("skill", to: "skills/sim-use/SKILL.md", in: root)
         for directory in ["build_products/XCFrameworks", "build_products/PrivateHeaders"] {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(directory), withIntermediateDirectories: true)
         }
@@ -74,7 +76,7 @@ struct ReleaseScriptTests {
                 skills="$stage/SimUse_SimUse.bundle/Contents/Resources/skills"
                 mkdir -p "$skills/sim-use"
                 printf skill > "$skills/sim-use/SKILL.md"
-                printf stale > "$skills/release-version"
+                printf stale > "$skills/release.json"
                 printf binary > "$stage/sim-use" ;;
             create-*) printf archive > "$archive" ;;
         esac
@@ -91,14 +93,34 @@ struct ReleaseScriptTests {
             environment: fixtureEnvironment(root), allowFailure: true
         )
         #expect(result.exitCode == 73, "driver did not reach the generator: \(result.output)")
-        let stamp = root.appendingPathComponent("dist/stage/SimUse_SimUse.bundle/Contents/Resources/skills/release-version")
+        let stamp = root.appendingPathComponent("dist/stage/SimUse_SimUse.bundle/Contents/Resources/skills/release.json")
         #expect(FileManager.default.fileExists(atPath: stamp.path) == testCase.enabled)
-        if testCase.enabled { #expect(try String(contentsOf: stamp, encoding: .utf8) == "0.16.0") }
+        if testCase.enabled {
+            let receipt = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: stamp))
+            #expect(receipt["version"] == "0.16.0")
+            #expect(receipt["digest"] == "48d3bd6cf8e8fc36cda73e493c571ace5c6a633f2a91a6dc0cb6b92bd7b356e6")
+        }
         let marker = try? String(contentsOf: root.appendingPathComponent("marker"), encoding: .utf8)
         let expected = testCase.options.contains("--skip-build") ? nil : (testCase.enabled ? "1" : "0")
         #expect(marker == expected)
         let arguments = try String(contentsOf: root.appendingPathComponent("generator-args"), encoding: .utf8)
         #expect(arguments.split(separator: "\n").contains("--notarized") == notarized)
+    }
+
+    @Test("a partial staged skill cannot receive a release stamp")
+    func missingReferenceStopsRelease() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("skill", to: "source/SKILL.md", in: root)
+        try write("guide", to: "source/references/guide.md", in: root)
+        try write("skill", to: "stage/sim-use/SKILL.md", in: root)
+        let result = try await CommandRunner.run(
+            "python3 scripts/stamp-skill.py 0.16.0 \(quote(root.path))/source \(quote(root.path))/stage",
+            allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("differs from the release source"))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("stage/release.json").path))
     }
 
     @Test("install verification preserves the selected signing mode", arguments: [

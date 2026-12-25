@@ -1,5 +1,8 @@
 # 025 — Keep installed skills in sync with the CLI
 
+> Updated 2026-12-25. The registry moved to ~/.sim-use and release stamps
+> now include a source digest. See [release integrity](002-release-integrity.md).
+
 ## Timeline
 
 | Date | Change | Ref |

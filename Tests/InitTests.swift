@@ -9,11 +9,11 @@ struct InitTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ["HOME": root.path, "XDG_CONFIG_HOME": ""]
+        let environment = ["HOME": root.path]
         let json = try await TestHelpers.runSimUseCommand("init --print --json", environment: environment)
         _ = try JSONSerialization.jsonObject(with: Data(json.output.utf8))
         let result = try await TestHelpers.runSimUseCommand("init --print", environment: environment)
-        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(".config").path))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(".sim-use").path))
         #expect(result.output.contains("name: sim-use"))
         #expect(result.output.contains("Drive iOS Simulator, Android emulator/device, and physical iPhone/iPad"))
     }
@@ -25,7 +25,7 @@ struct InitTests {
         let skillsDir = tempRoot.appendingPathComponent("skills", isDirectory: true)
 
         try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
-        let environment = ["HOME": tempRoot.path, "XDG_CONFIG_HOME": ""]
+        let environment = ["HOME": tempRoot.path]
 
         defer {
             try? FileManager.default.removeItem(at: tempRoot)
@@ -47,7 +47,7 @@ struct InitTests {
 
         try FileManager.default.createDirectory(at: installedDir, withIntermediateDirectories: true)
         try "old-content".write(to: installedFile, atomically: true, encoding: .utf8)
-        let environment = ["HOME": tempRoot.path, "XDG_CONFIG_HOME": ""]
+        let environment = ["HOME": tempRoot.path]
 
         defer {
             try? FileManager.default.removeItem(at: tempRoot)
@@ -69,7 +69,7 @@ struct InitTests {
         let skillsDir = tempRoot.appendingPathComponent("skills", isDirectory: true)
 
         try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
-        let environment = ["HOME": tempRoot.path, "XDG_CONFIG_HOME": ""]
+        let environment = ["HOME": tempRoot.path]
 
         defer {
             try? FileManager.default.removeItem(at: tempRoot)

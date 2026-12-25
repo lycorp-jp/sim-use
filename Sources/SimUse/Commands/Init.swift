@@ -132,18 +132,19 @@ struct Init: SimUseExecutableCommand {
 
     static func updater(installSource: URL? = nil) -> SkillUpdater {
         let home = URL(fileURLWithPath: homeDirectoryPath(), isDirectory: true)
-        let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"] ?? ""
-        let config = xdg.hasPrefix("/") ? URL(fileURLWithPath: xdg) : home.appendingPathComponent(".config")
         // Bundle.module traps when the resource bundle is missing. Ordinary
         // commands and uninstall must keep working in a partial installation.
         let url = Bundle.main.bundleURL.appendingPathComponent("SimUse_SimUse.bundle")
         let skills = Bundle(url: url)?.resourceURL?.appendingPathComponent("skills")
         let source = installSource ?? skills?.appendingPathComponent("sim-use")
-        let published = SKILL_RELEASE && homeDirectoryPath().hasPrefix("/") && skills.flatMap {
-            try? String(contentsOf: $0.appendingPathComponent("release-version"), encoding: .utf8)
-        } == VERSION
-        return SkillUpdater(home: home, config: config.appendingPathComponent("sim-use"),
-                            version: published ? VERSION : nil, source: source)
+        var release: SkillRegistry.Receipt?
+        if SKILL_RELEASE, homeDirectoryPath().hasPrefix("/"), let skills,
+           let data = try? Data(contentsOf: skills.appendingPathComponent("release.json")),
+           let stamp = try? JSONDecoder().decode(SkillRegistry.Receipt.self, from: data),
+           stamp.version == VERSION {
+            release = stamp
+        }
+        return SkillUpdater(home: home, release: release, source: source)
     }
 
     private static func loadSkillMarkdown() throws -> String {

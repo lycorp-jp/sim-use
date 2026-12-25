@@ -64,8 +64,11 @@ struct SkillRegistry: Codable, Equatable {
     }
 
     static func modify(in directory: URL, wait: Bool, _ body: (inout Self) throws -> Void) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
+        // HOME has already been resolved. Never create intermediate
+        // directories through a link or change permissions on existing state.
+        guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
         // Lock a stable inode. Each atomic write replaces the JSON inode.
         let file = directory.appendingPathComponent("skills.lock")
         let fd = open(file.path, O_CREAT | O_RDWR | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY, 0o600)

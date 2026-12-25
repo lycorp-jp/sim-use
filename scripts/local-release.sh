@@ -325,6 +325,7 @@ else
   if [[ "$GH_RELEASE" == true && "$GH_RELEASE_PRERELEASE" == false &&
         "$RELEASE_HOST/$RELEASE_OWNER/$RELEASE_REPO" == github.com/lycorp-jp/sim-use &&
         "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    command -v python3 >/dev/null || fail "python3 is required to verify the bundled skill"
     skill_release=1
   fi
   SIM_USE_SKILL_RELEASE="$skill_release" SIM_USE_VERSION="$VERSION" scripts/build.sh executable
@@ -351,11 +352,9 @@ scripts/release-artifacts.sh verify-stage --stage-dir "$STAGE_DIR"
 # release stamp when this invocation also built the resources.
 resources="$STAGE_DIR/SimUse_SimUse.bundle"
 if [[ -d "$resources/Contents/Resources" ]]; then resources="$resources/Contents/Resources"; fi
+rm -f "$resources/skills/release.json"
 if [[ "$skill_release" == 1 ]]; then
-  [[ -f "$resources/skills/sim-use/SKILL.md" ]] || fail "Missing bundled sim-use skill"
-  printf '%s' "$VERSION" > "$resources/skills/release-version"
-else
-  rm -f "$resources/skills/release-version"
+  python3 scripts/stamp-skill.py "$VERSION" skills/sim-use "$resources/skills"
 fi
 
 # 4b. Notarize (optional). Submit the staged payload to Apple notary,

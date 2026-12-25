@@ -5,20 +5,23 @@ import SimUseCore
 
 struct SkillUpdater {
     private let home: URL
-    let config: URL
-    private let version: String?
+    let stateDirectory: URL
+    private let release: SkillRegistry.Receipt?
     private let source: URL?
     private let legacy: [String: String]
     private let logicalHome: URL
 
-    init(home: URL, config: URL, version: String?, source: URL?, legacy: [String: String] = SkillTree.legacy) {
+    init(home: URL, release: SkillRegistry.Receipt?, source: URL?,
+         legacy: [String: String] = SkillTree.legacy) {
         // HOME itself may be a link. Foundation can turn /private/var back
         // into /var, so use the POSIX path for O_NOFOLLOW_ANY.
         let physical = home.physicalDirectory
         self.logicalHome = home
         self.home = physical
-        self.config = config.rebased(from: home, to: physical)
-        self.version = version.flatMap(ReleaseVersion.normalize)
+        self.stateDirectory = physical.appendingPathComponent(".sim-use")
+        self.release = release.flatMap { receipt in
+            ReleaseVersion.normalize(receipt.version).map { .init(version: $0, digest: receipt.digest) }
+        }
         self.source = source
         self.legacy = legacy
     }
@@ -32,22 +35,27 @@ struct SkillUpdater {
         return old.compare(version, options: .numeric) == .orderedAscending
     }
 
-    func install(at target: URL, custom: Bool, force: Bool) throws {
-        let target = target.rebased(from: logicalHome, to: home)
+    private func verifiedSource() throws -> SkillTree {
         guard let source else { throw CocoaError(.fileReadNoSuchFile) }
         let tree = try SkillTree(source)
+        if let release, tree.digest != release.digest { throw CocoaError(.fileReadCorruptFile) }
+        return tree
+    }
+
+    func install(at target: URL, custom: Bool, force: Bool) throws {
+        let target = target.rebased(from: logicalHome, to: home)
+        let tree = try verifiedSource()
         let parent = target.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let destination = parent.physicalDirectory.appendingPathComponent(target.lastPathComponent)
         // A custom path may alias a built-in directory. Keep it manual even
         // if the one-time migration later encounters its physical location.
         let path = custom ? destination.path : target.path
-        try SkillRegistry.record(in: config, path: path) {
+        try SkillRegistry.record(in: stateDirectory, path: path) {
             let exists = FileManager.default.fileExists(atPath: destination.path)
             if exists && !force { throw CocoaError(.fileWriteFileExists) }
             try tree.install(at: destination, replacing: exists)
-            let receipt = version.map { SkillRegistry.Receipt(version: $0, digest: tree.digest) }
-            return .init(installed: receipt, manual: custom || version == nil)
+            return .init(installed: release, manual: custom || release == nil)
         }
     }
 
@@ -55,7 +63,7 @@ struct SkillUpdater {
         let target = target.rebased(from: logicalHome, to: home)
         let parent = target.deletingLastPathComponent()
         let path = custom ? parent.physicalDirectory.appendingPathComponent(target.lastPathComponent).path : target.path
-        try SkillRegistry.record(in: config, path: path) {
+        try SkillRegistry.record(in: stateDirectory, path: path) {
             if FileManager.default.fileExists(atPath: target.path) {
                 try FileManager.default.removeItem(at: target)
             }
@@ -64,7 +72,7 @@ struct SkillUpdater {
     }
 
     func check(interactive: Bool, notify: (String) -> Void) {
-        guard let version, let snapshot = try? SkillRegistry.read(from: config) else { return }
+        guard let version = release?.version, let snapshot = try? SkillRegistry.read(from: stateDirectory) else { return }
         // No directory walks, locks or writes for up-to-date copies.
         if snapshot.migrated && !snapshot.entries.values.contains(where: { needsCheck($0, version, interactive) }) {
             return
@@ -73,7 +81,7 @@ struct SkillUpdater {
 
         var hints: [String] = []
         do {
-            try SkillRegistry.modify(in: config, wait: false) { registry in
+            try SkillRegistry.modify(in: stateDirectory, wait: false) { registry in
                 if !registry.migrated {
                     for path in defaults where registry.entries[path] == nil && !missing(path) {
                         registry.entries[path] = .init()
@@ -146,13 +154,14 @@ struct SkillUpdater {
         entry.pending = nil
         guard newer(version, than: previous.version) else { return nil }
 
-        guard let source else { throw CocoaError(.fileReadNoSuchFile) }
-        let tree = try SkillTree(source)
-        let receipt = SkillRegistry.Receipt(version: version, digest: tree.digest)
+        // A partial bundle can still contain SKILL.md. Verify the complete
+        // release before saving a pending receipt or replacing a good copy.
+        guard let receipt = release else { return nil }
+        let tree = try verifiedSource()
         if digest != tree.digest {
             entry.pending = receipt
             registry.entries[target.path] = entry
-            try registry.save(in: config)
+            try registry.save(in: stateDirectory)
             try tree.install(at: target, replacing: true, expected: digest)
         }
         entry = .init(installed: receipt)

@@ -57,8 +57,7 @@ struct SkillUpdateTests {
         let alias = f.root.appendingPathComponent("linked-home")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: f.root)
         func updater(_ version: String) -> SkillUpdater {
-            SkillUpdater(home: alias, config: alias.appendingPathComponent(".config/sim-use"),
-                         version: version, source: f.source)
+            f.updater(version, home: alias)
         }
         try updater("0.9.0").install(at: alias.appendingPathComponent(".claude/skills/sim-use"),
                                     custom: false, force: false)
@@ -122,14 +121,14 @@ struct SkillUpdateTests {
             else { try FileManager.default.removeItem(at: f.target) }
             try f.update("1.0.0")
             #expect(!FileManager.default.fileExists(atPath: f.target.path))
-            #expect(try SkillRegistry.read(from: updater.config).entries.isEmpty)
+            #expect(try SkillRegistry.read(from: updater.stateDirectory).entries.isEmpty)
         }
     }
 
     @Test func lockContentionAndCorruptConfigAreSilent() throws {
         let f = try Fixture()
         try f.install()
-        let config = f.updater("1.0.0").config
+        let config = f.updater("1.0.0").stateDirectory
         try f.write("new", at: f.source)
         try SkillRegistry.modify(in: config, wait: true) { _ in
             try f.update("1.0.0")
@@ -150,13 +149,13 @@ struct SkillUpdateTests {
         let u = f.updater("1.0.0")
         try f.write("new", at: f.source)
         let tree = try SkillTree(f.source)
-        try SkillRegistry.modify(in: u.config, wait: true) { state in
+        try SkillRegistry.modify(in: u.stateDirectory, wait: true) { state in
             let key = try #require(state.entries.keys.first)
             state.entries[key]?.pending = .init(version: "1.0.0", digest: tree.digest)
             if swapped { try tree.install(at: URL(fileURLWithPath: key), replacing: true) }
         }
         try f.update("1.0.0")
-        let state = try SkillRegistry.read(from: u.config)
+        let state = try SkillRegistry.read(from: u.stateDirectory)
         #expect(state.entries.values.first?.installed?.version == "1.0.0")
         #expect(state.entries.values.first?.pending == nil)
         #expect(try f.text() == "new")
@@ -193,12 +192,12 @@ struct SkillUpdateTests {
         #expect(f.hints.count == 1)
         let u = f.updater("1.0.0")
         try u.uninstall(at: alias, custom: true)
-        #expect(try SkillRegistry.read(from: u.config).entries.isEmpty)
+        #expect(try SkillRegistry.read(from: u.stateDirectory).entries.isEmpty)
     }
 
     @Test func explicitInitSurvivesAnUnavailableRegistry() throws {
         let f = try Fixture()
-        try f.file(".config", in: f.root)
+        try f.file(".sim-use", in: f.root)
         try f.install()
         try f.write("new", at: f.source)
         try f.update("1.0.0")
@@ -217,12 +216,63 @@ struct SkillUpdateTests {
         #expect(try f.text() == "old")
     }
 
+    @Test func incompleteReleaseLeavesOldCopyAndReceiptUntilRepair() throws {
+        let f = try Fixture()
+        let reference = "references/pitfalls.md"
+        try f.file(reference, in: f.source)
+        try f.install()
+        try f.write("new", at: f.source)
+        let u = f.updater("1.0.0")
+        try FileManager.default.removeItem(at: f.source.appendingPathComponent(reference))
+        u.check(interactive: true) { Issue.record("\($0)") }
+        let state = try SkillRegistry.read(from: u.stateDirectory)
+        #expect(state.entries.values.first?.installed?.version == "0.9.0")
+        #expect(state.entries.values.first?.pending == nil)
+        #expect(try f.text() == "old")
+        #expect(FileManager.default.fileExists(atPath: f.target.appendingPathComponent(reference).path))
+        #expect(throws: CocoaError.self) { try u.install(at: f.target, custom: false, force: true) }
+        try f.file(reference, in: f.source)
+        u.check(interactive: true) { Issue.record("\($0)") }
+        #expect(try f.text() == "new")
+        #expect(try SkillRegistry.read(from: u.stateDirectory).entries.values.first?.installed?.version == "1.0.0")
+    }
+
+    @Test(arguments: [".sim-use", ".sim-use/skills.json", ".sim-use/skills.lock"])
+    func linkedStateStaysUntouched(path: String) throws {
+        let f = try Fixture()
+        let repo = f.root.appendingPathComponent("repo")
+        let link = f.root.appendingPathComponent(path)
+        let manager = FileManager.default
+        try manager.createDirectory(at: repo, withIntermediateDirectories: true)
+        try manager.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let destination = path == ".sim-use" ? repo : repo.appendingPathComponent(link.lastPathComponent)
+        try manager.createSymbolicLink(at: link, withDestinationURL: destination)
+        try f.install()
+        try f.write("new", at: f.source)
+        try f.update("1.0.0", legacy: [SkillTree(f.target).digest: "0.9.0"])
+        #expect(try f.text() == "old")
+        #expect(try manager.destinationOfSymbolicLink(atPath: link.path) == destination.path)
+        #expect(try manager.contentsOfDirectory(atPath: repo.path).isEmpty)
+    }
+
+    @Test func linkedDotfilesAreIndependentOfMachineState() throws {
+        let f = try Fixture()
+        let repo = f.root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: f.root.appendingPathComponent(".config"), withDestinationURL: repo)
+        try f.install()
+        try f.write("new", at: f.source)
+        try f.update("1.0.0")
+        #expect(try f.text() == "new")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: repo.path).isEmpty)
+        #expect(FileManager.default.fileExists(atPath: f.root.appendingPathComponent(".sim-use/skills.json").path))
+    }
+
     private final class Fixture {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
         var target: URL { root.appendingPathComponent(".claude/skills/sim-use") }
         var source: URL { root.appendingPathComponent("bundle") }
-        var config: URL { root.appendingPathComponent(".config/sim-use") }
         var hints: [String] = []
 
         init() throws { try write("old", at: source) }
@@ -239,8 +289,11 @@ struct SkillUpdateTests {
         func text() throws -> String {
             try String(contentsOf: target.appendingPathComponent("SKILL.md"), encoding: .utf8)
         }
-        func updater(_ version: String?, legacy: [String: String] = [:]) -> SkillUpdater {
-            SkillUpdater(home: root, config: config, version: version, source: source, legacy: legacy)
+        func updater(_ version: String?, legacy: [String: String] = [:], home: URL? = nil) -> SkillUpdater {
+            let release = version.map {
+                SkillRegistry.Receipt(version: $0, digest: (try? SkillTree(source).digest) ?? "")
+            }
+            return SkillUpdater(home: home ?? root, release: release, source: source, legacy: legacy)
         }
         func install(custom: Bool = false) throws {
             try updater("0.9.0").install(at: target, custom: custom, force: false)
