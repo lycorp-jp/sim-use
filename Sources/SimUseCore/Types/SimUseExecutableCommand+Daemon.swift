@@ -14,14 +14,26 @@ extension SimUseExecutableCommand {
     /// is idempotent for explicit `--udid` invocations and necessary
     /// when the daemon happens to dispatch a command that came in
     /// without the resolved value baked in.
-    public mutating func executeAsDaemonResponse(id: String?, processAdvisory: ProcessAdvisory? = nil, stats: OperationStats? = nil) async throws -> Data {
+    public mutating func executeAsDaemonResponse(
+        id: String?, processAdvisory: ProcessAdvisory? = nil, stats: OperationStats? = nil,
+        homePackage: (@Sendable () -> String?)? = nil
+    ) async throws -> Data {
         try resolveDeferredArguments()
         let command = self
-        let result = try await OperationStats.$current.withValue(stats) { try await command.execute() }
+        // New events always take precedence. JSON carries the full tracker state.
+        let reminder = processAdvisory.flatMap {
+            $0.events.isEmpty && !$0.pending.isEmpty && !jsonOutput ? ProcessReminder() : nil
+        }
+        let result = try await ProcessReminder.$current.withValue(reminder) {
+            try await OperationStats.$current.withValue(stats) { try await command.execute() }
+        }
+        let visible = processAdvisory.map { advisory in
+            reminder?.visible(advisory, result: result, homePackage: { homePackage?() }) ?? advisory
+        }
         let envelope = DaemonSuccessResponse(
             id: id,
             data: result,
-            processAdvisory: processAdvisory,
+            processAdvisory: visible,
             advisory: (result as? CommandAdvisoryProviding)?.commandAdvisory,
             stats: stats?.report
         )

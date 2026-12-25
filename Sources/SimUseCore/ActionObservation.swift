@@ -565,6 +565,8 @@ extension ActionSettle {
         _ result: Result, baseline: Baseline, payload: OutlineCache.Payload?, screen: String?, udid: String, home: URL
     ) -> (observation: ActionObservation, numbers: [Int: Int]?) {
         var result = result
+        // A stable screen need not publish aliases, for example after typing.
+        ProcessReminder.current?.observe(result.observation.settleEnd == .settled ? payload?.appPackage : nil)
         result.observation.baselineSnapshotId = baseline.snapshotId
 
         var whole = result.whole
