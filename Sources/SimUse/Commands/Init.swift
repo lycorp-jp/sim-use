@@ -12,7 +12,8 @@ struct Init: SimUseExecutableCommand {
         discussion: """
         Installs the bundled `sim-use` skill markdown into the appropriate
         client config directory (Claude Code, AGENTS-style clients, or a
-        custom --dest path).
+        custom --dest path). New releases refresh unchanged user copies
+        automatically. Custom destinations and linked directories stay manual.
 
         This command operates on the *host* — it does not interact with any
         simulator or device, and intentionally accepts no --udid. If you
@@ -129,6 +130,22 @@ struct Init: SimUseExecutableCommand {
         return url.deletingLastPathComponent()
     }
 
+    static func updater(installSource: URL? = nil) -> SkillUpdater {
+        let home = URL(fileURLWithPath: homeDirectoryPath(), isDirectory: true)
+        let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"] ?? ""
+        let config = xdg.hasPrefix("/") ? URL(fileURLWithPath: xdg) : home.appendingPathComponent(".config")
+        // Bundle.module traps when the resource bundle is missing. Ordinary
+        // commands and uninstall must keep working in a partial installation.
+        let url = Bundle.main.bundleURL.appendingPathComponent("SimUse_SimUse.bundle")
+        let skills = Bundle(url: url)?.resourceURL?.appendingPathComponent("skills")
+        let source = installSource ?? skills?.appendingPathComponent("sim-use")
+        let published = SKILL_RELEASE && homeDirectoryPath().hasPrefix("/") && skills.flatMap {
+            try? String(contentsOf: $0.appendingPathComponent("release-version"), encoding: .utf8)
+        } == VERSION
+        return SkillUpdater(home: home, config: config.appendingPathComponent("sim-use"),
+                            version: published ? VERSION : nil, source: source)
+    }
+
     private static func loadSkillMarkdown() throws -> String {
         let dir = try skillBundleDirectory()
         let skillFile = dir.appendingPathComponent("SKILL.md")
@@ -140,7 +157,7 @@ struct Init: SimUseExecutableCommand {
     }
 
     private func installSkill(to targets: [ClientInfo]) throws -> [String] {
-        let sourceDirectory = try Self.skillBundleDirectory()
+        let updater = Self.updater(installSource: try Self.skillBundleDirectory())
         var installedPaths: [String] = []
 
         for target in targets {
@@ -153,14 +170,7 @@ struct Init: SimUseExecutableCommand {
             }
 
             do {
-                if FileManager.default.fileExists(atPath: targetDirectory.path) {
-                    try FileManager.default.removeItem(at: targetDirectory)
-                }
-                try FileManager.default.createDirectory(
-                    at: targetDirectory.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try FileManager.default.copyItem(at: sourceDirectory, to: targetDirectory)
+                try updater.install(at: targetDirectory, custom: dest != nil, force: force)
                 installedPaths.append("\(target.name): \(targetDirectory.path)")
             } catch {
                 throw CLIError(
@@ -177,17 +187,15 @@ struct Init: SimUseExecutableCommand {
     }
 
     private func uninstallSkill(from targets: [ClientInfo]) throws -> [String] {
+        let updater = Self.updater()
         var removedPaths: [String] = []
 
         for target in targets {
             let targetDirectory = target.skillsDirectory.appendingPathComponent("sim-use", isDirectory: true)
-            guard FileManager.default.fileExists(atPath: targetDirectory.path) else {
-                continue
-            }
-
             do {
-                try FileManager.default.removeItem(at: targetDirectory)
-                removedPaths.append("\(target.name): \(targetDirectory.path)")
+                let existed = FileManager.default.fileExists(atPath: targetDirectory.path)
+                try updater.uninstall(at: targetDirectory, custom: dest != nil)
+                if existed { removedPaths.append("\(target.name): \(targetDirectory.path)") }
             } catch {
                 throw CLIError(
                     errorDescription: "Failed to uninstall sim-use skill for \(target.name): \(error.localizedDescription)"

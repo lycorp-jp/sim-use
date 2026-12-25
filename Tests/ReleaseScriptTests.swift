@@ -22,8 +22,16 @@ struct ReleaseScriptTests {
         #expect(result.output.contains("\"--sign\", \"-\""))
     }
 
-    @Test("the release driver forwards the notarized mode", arguments: [true, false])
-    func releaseDriver(notarized: Bool) async throws {
+    @Test("the release driver selects signing and skill maintenance independently", arguments: [
+        (notarized: true, options: "--skip-build --gh-release", enabled: false),
+        (notarized: true, options: "--gh-release", enabled: true),
+        (notarized: false, options: "--gh-release", enabled: true),
+        (notarized: false, options: "--gh-release --gh-release-prerelease", enabled: false),
+        (notarized: false, options: "--gh-release --release-owner fork", enabled: false),
+        (notarized: false, options: "", enabled: false),
+    ])
+    func releaseDriver(testCase: (notarized: Bool, options: String, enabled: Bool)) async throws {
+        let notarized = testCase.notarized
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         try copyScript("local-release.sh", to: root)
@@ -34,9 +42,20 @@ struct ReleaseScriptTests {
         try write("apk", to: "Sources/AndroidBackend/Resources/sim-use-device-bridge.apk", in: root)
         try write("viewer", to: "Sources/SimUse/Resources/viewer/index.html", in: root)
         try write("#!/bin/bash\nexit 0\n", to: "build_products/sim-use", in: root, executable: true)
-        for script in ["check-protocol-parity.sh", "build.sh"] {
-            try write("#!/bin/bash\nexit 0\n", to: "scripts/\(script)", in: root, executable: true)
-        }
+        try write("#!/bin/bash\nexit 0\n", to: "scripts/check-protocol-parity.sh", in: root, executable: true)
+        try write("#!/bin/bash\nexit 99\n", to: "bin/gh", in: root, executable: true)
+        try write(#"""
+        #!/bin/bash
+        [[ "$1" == sync-skills ]] || exit 88
+        touch "$FIXTURE_ROOT/synced"
+        """#, to: "bin/make", in: root, executable: true)
+        try write(#"""
+        #!/bin/bash
+        if [[ "$1" == executable ]]; then
+            [[ -f "$FIXTURE_ROOT/synced" ]] || exit 88
+            printf '%s' "$SIM_USE_SKILL_RELEASE" > "$FIXTURE_ROOT/marker"
+        fi
+        """#, to: "scripts/build.sh", in: root, executable: true)
         try write("#!/bin/bash\nprintf 'status: Accepted\\n'\n", to: "bin/xcrun", in: root, executable: true)
         try write(#"""
         #!/bin/bash
@@ -51,7 +70,12 @@ struct ReleaseScriptTests {
             esac
         done
         case "$operation" in
-            stage-build-output) mkdir -p "$stage"; printf binary > "$stage/sim-use" ;;
+            stage-build-output)
+                skills="$stage/SimUse_SimUse.bundle/Contents/Resources/skills"
+                mkdir -p "$skills/sim-use"
+                printf skill > "$skills/sim-use/SKILL.md"
+                printf stale > "$skills/release-version"
+                printf binary > "$stage/sim-use" ;;
             create-*) printf archive > "$archive" ;;
         esac
         """#, to: "scripts/release-artifacts.sh", in: root, executable: true)
@@ -63,10 +87,16 @@ struct ReleaseScriptTests {
 
         let mode = notarized ? " --notarize --codesign-identity fixture" : ""
         let result = try await CommandRunner.run(
-            "bash \(quote(root.appendingPathComponent("scripts/local-release.sh").path)) --version 0.16.0 --skip-build --skip-bridge --skip-viewer\(mode)",
+            "bash \(quote(root.appendingPathComponent("scripts/local-release.sh").path)) --version 0.16.0 \(testCase.options) --skip-bridge --skip-viewer\(mode)",
             environment: fixtureEnvironment(root), allowFailure: true
         )
         #expect(result.exitCode == 73, "driver did not reach the generator: \(result.output)")
+        let stamp = root.appendingPathComponent("dist/stage/SimUse_SimUse.bundle/Contents/Resources/skills/release-version")
+        #expect(FileManager.default.fileExists(atPath: stamp.path) == testCase.enabled)
+        if testCase.enabled { #expect(try String(contentsOf: stamp, encoding: .utf8) == "0.16.0") }
+        let marker = try? String(contentsOf: root.appendingPathComponent("marker"), encoding: .utf8)
+        let expected = testCase.options.contains("--skip-build") ? nil : (testCase.enabled ? "1" : "0")
+        #expect(marker == expected)
         let arguments = try String(contentsOf: root.appendingPathComponent("generator-args"), encoding: .utf8)
         #expect(arguments.split(separator: "\n").contains("--notarized") == notarized)
     }

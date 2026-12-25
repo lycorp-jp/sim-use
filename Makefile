@@ -42,7 +42,7 @@ help:
 # test need it — SwiftPM refuses to build the SimUse target when the
 # declared resource directory is missing.
 sync-skills:
-	@rsync -a --delete skills/sim-use/ Sources/SimUse/Resources/skills/sim-use/
+	@rsync -a --delete --delete-excluded --exclude='__pycache__/' --exclude='*.pyc' skills/sim-use/ Sources/SimUse/Resources/skills/sim-use/
 
 build: sync-skills
 	@$(call run_swift,swift build)
