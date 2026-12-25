@@ -13,10 +13,12 @@ package struct ScrollRegion {
 
     package init() {}
 
-    func resolve(in outline: Outline, requested: CGRect?) throws -> CGRect {
+    private static let unclear = ScrollFailure("scroll_region: Cannot choose a safe scroll area.",
+                                               "Run sim-use ui and specify --in x,y,width,height inside one list.")
+
+    /// The screen without the keyboard.
+    private func visible(in outline: Outline) throws -> CGRect {
         let screen = outline.screen.scrollRect
-        let error = ScrollFailure("scroll_region: Cannot choose a safe scroll area.",
-                                  "Run sim-use ui and specify --in x,y,width,height inside one list.")
         guard !unlocatedKeyboard else {
             throw ScrollFailure("scroll_keyboard: The keyboard covers part of the screen.",
                                 "Dismiss the keyboard before scrolling.")
@@ -25,16 +27,27 @@ package struct ScrollRegion {
         if let keyboard, keyboard.intersects(screen) {
             visible.size.height = max(0, keyboard.minY - screen.minY)
         }
+        return visible
+    }
+
+    /// The visible part of the panel in front, or of the screen. It can contain more than one list.
+    func front(in outline: Outline) throws -> CGRect {
+        let visible = try visible(in: outline)
+        let panels = panels.map { $0.intersection(visible) }
+        guard panels.allSatisfy({ $0 == panels.first }) else { throw Self.unclear }
+        let front = panels.first ?? visible
+        guard !front.isEmpty else { throw Self.unclear }
+        return front
+    }
+
+    func resolve(in outline: Outline, requested: CGRect?) throws -> CGRect {
         if let requested {
-            guard visible.contains(requested) else { throw error }
+            guard try visible(in: outline).contains(requested) else { throw Self.unclear }
             return requested
         }
-        let panels = panels.map { $0.intersection(visible) }
-        guard panels.allSatisfy({ $0 == panels.first }) else { throw error }
-        let front = panels.first ?? visible
-        guard !front.isEmpty else { throw error }
+        let front = try front(in: outline)
         let areas = containers.map { $0.intersection(front) }.filter { !$0.isEmpty }
-        guard areas.allSatisfy({ $0 == areas.first }) else { throw error }
+        guard areas.allSatisfy({ $0 == areas.first }) else { throw Self.unclear }
         if let area = areas.first { return area }
 
         // UIKit can flatten a sheet to its visible controls. A list's
@@ -46,7 +59,7 @@ package struct ScrollRegion {
             let row = entry.frame.scrollRect.intersection(front)
             if !row.isEmpty { bounds[scope] = (bounds[scope] ?? .null).union(row) }
         }
-        guard bounds.count <= 1 else { throw error }
+        guard bounds.count <= 1 else { throw Self.unclear }
         return bounds.values.first ?? front
     }
 

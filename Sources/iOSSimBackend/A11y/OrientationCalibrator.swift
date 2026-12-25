@@ -328,11 +328,15 @@ public enum OrientationCalibrator {
             native: native,
             uiScale: uiScale,
             probesUsed: probesUsed,
-            advisory: CommandAdvisory(
-                kind: .orientationCalibrationFallback,
-                message: "Screen orientation could not be confirmed (\(probesUsed) probe(s)); assuming \(guess.rawValue). If the screen changed or the device rotated, re-run describe-ui, or pass -x/-y with --coordinate-space native (the display's native portrait points)."
-            )
+            advisory: unconfirmed(guess, probesUsed: probesUsed)
         ))
+    }
+
+    nonisolated static func unconfirmed(_ guess: DisplayOrientation, probesUsed: Int) -> CommandAdvisory {
+        CommandAdvisory(
+            kind: .orientationCalibrationFallback,
+            message: "Screen orientation could not be confirmed (\(probesUsed) probe(s)); assuming \(guess.rawValue). If the screen changed or the device rotated, re-run describe-ui, or pass -x/-y with --coordinate-space native (the display's native portrait points)."
+        )
     }
 
     // MARK: - Scene placement

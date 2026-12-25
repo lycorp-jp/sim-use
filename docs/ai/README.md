@@ -76,8 +76,11 @@ docs/ai/NNN-<slug>/
 | 041 | [scroll-timeout](041-scroll-timeout/000-plan.md) | 2026-12-25 | Use the remaining search time to confirm each scroll. |
 | 046 | [launch-front-app](046-launch-front-app/000-investigation.md) | 2026-12-25 | Wait for the launched app to come to the front before its first screen is read. |
 | 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
+| 048 | [covered-targets](048-covered-targets/000-plan.md) | 2026-12-25 | Refuse a numbered tap that another control in front would get. |
 | 050 | [keyboard-wait](050-keyboard-wait/000-plan.md) | 2026-12-25 | Include keyboard reads in the wait after connecting a hardware keyboard. |
 | 053 | [landscape-input-view](053-landscape-input-view/000-plan.md) | 2026-12-26 | Verify landscape coordinates for custom input views on iPad (#192). [Verification](053-landscape-input-view/001-action.md) |
+| 057 | [process-reminders](057-process-reminders/000-plan.md) | 2026-12-25 | Keep the first report of an app exit, but do not repeat a warning while the caller works in another app. |
+| 058 | [landscape-alert](058-landscape-alert/000-plan.md) | 2026-12-26 | Put the elements of a system alert at their visible place on a landscape screen. |
 
 ## History
 
