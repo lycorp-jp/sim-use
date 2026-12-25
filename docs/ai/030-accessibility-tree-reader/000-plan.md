@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | In progress |
+| **Status** | Implemented, see the [action log](001-action.md) |
 | **Anchor date** | 2026-12-25 |
 | **Primary PRs** | (fill in on merge) |
 | **Related** | Replaces the fixes of [021](../021-platform-element-store/000-investigation.md) and [024](../024-tree-cycles/000-investigation.md); [010 display-routing](../010-display-routing/000-plan.md), [020 tap-activation-point](../020-tap-activation-point/000-investigation.md), [023 deep-read](../023-deep-read/000-design.md) |
@@ -64,7 +64,8 @@ idb waits 5 seconds for each request. After that it goes on as if the element
 had no values. So the output had fewer elements or empty fields, with no sign
 that something was missing, and each later request could wait 5 seconds more.
 
-Now the read stops and the command fails:
+Now a read waits 5 seconds one time for a request without an answer, sends no more
+requests, and the command fails:
 
 ```
 Error: The accessibility service of the simulator did not answer in 5 seconds. The read of <UDID> stopped.
@@ -79,6 +80,9 @@ before it, such as a tap at a point, keeps what it did: without an answer it
 uses the orientation from CoreDevice, or it goes on with a warning. It only
 waits one time now (`AccessibilityRead.waitingOnce`). Before, the check of the
 last `ui` and the read of the tree each waited.
+
+The 5 seconds are not a limit for the whole read. A slow request that gets an
+answer is not a failure, and a read of a slow simulator can take longer.
 
 A late answer cannot become the answer of another request. Each request has its
 own completion and its own variable for the answer, and nobody reads that
