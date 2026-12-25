@@ -307,7 +307,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
     }
 
     static func render(
-        _ fetchResult: AccessibilityFetcher.FetchResult, udid: String
+        _ fetchResult: AccessibilityFetcher.FetchResult, udid: String,
+        inspectTree: (([AccessibilityElement]) -> Void)? = nil
     ) -> (outline: Outline, appPackage: String, processID: Int?) {
         // Decode the same bytes into the typed tree for outline rendering.
         // `--point` returns a single element object instead of a root
@@ -325,6 +326,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         } else {
             typedTree = []
         }
+        inspectTree?(typedTree)
         // Foreground app's CFBundleIdentifier — best-effort. Empty
         // string means resolution failed (no pid in tree, simctl
         // unreachable, system root, etc.); consumers treat appPackage

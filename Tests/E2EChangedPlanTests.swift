@@ -44,6 +44,16 @@ struct E2EChangedPlanTests {
             android: "nothing to run"
         ),
         (
+            files: "Sources/SimUse/Commands/Scroll.swift",
+            ios: "GestureTests/scroll",
+            android: "AndroidSwipeScrollTests"
+        ),
+        (
+            files: "Sources/SimUseCore/ScrollEngine.swift",
+            ios: "GestureTests/scroll",
+            android: "AndroidSwipeScrollTests"
+        ),
+        (
             files: "Sources/SimUseCore/WaitEngine.swift",
             ios: "WaitTests",
             android: "AndroidWaitTests"

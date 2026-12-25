@@ -336,6 +336,15 @@ public enum ActionSettle {
             )
         }
 
+        return compare(last, baseline: baseline, highest: highest, settled: settled,
+                       seconds: seconds, reads: reads, settings: settings)
+    }
+
+    /// Multi-step actions compare their final read with the last published table.
+    static func compare(
+        _ last: WaitSnapshot, baseline: [OutlineDiff.Item], highest: Int?, settled: Bool,
+        seconds: TimeInterval, reads: Int, settings: Settings
+    ) -> Result {
         // A partial read cannot tell whether the elements of a deep read are gone.
         let diff = OutlineDiff.between(
             old: last.isPartial ? baseline.filter { !$0.isDeep } : baseline, new: last.entries.map(OutlineDiff.Item.init))
@@ -463,6 +472,12 @@ extension ActionSettle {
         udid: String,
         home: URL = OutlineCache.homeDirectory
     ) -> ActionObservation {
+        publish(result, baseline: baseline, payload: payload, screen: screen, udid: udid, home: home).observation
+    }
+
+    static func publish(
+        _ result: Result, baseline: Baseline, payload: OutlineCache.Payload?, screen: String?, udid: String, home: URL
+    ) -> (observation: ActionObservation, numbers: [Int: Int]?) {
         var result = result
         result.observation.baselineSnapshotId = baseline.snapshotId
 
@@ -477,13 +492,13 @@ extension ActionSettle {
         }
         guard result.settled != nil, let payload else {
             if result.observation.appChange != nil { result.withdrawNumbers() }
-            return result.observation
+            return (result.observation, nil)
         }
         // Without the text of the screen there is nothing to give in
         // place of the lines.
         guard !whole || screen != nil else {
             result.withdrawNumbers()
-            return result.observation
+            return (result.observation, nil)
         }
         let table = payload.renumbered(numbers ?? [:], highest: baseline.highest)
         do {
@@ -502,7 +517,7 @@ extension ActionSettle {
             OutlineCache.invalidate(udid: udid, home: home)
             result.withdrawNumbers()
         }
-        return result.observation
+        return (result.observation, result.observation.aliasesUsable ? numbers : nil)
     }
 }
 

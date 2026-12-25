@@ -4,6 +4,39 @@ import Foundation
 
 @Suite("Gesture Command Tests", .serialized, .enabled(if: isE2EEnabled))
 struct GestureTests {
+    @Test("A scroll finds a row above the visible part of the sheet")
+    func scrollUntilRow() async throws {
+        try await TestHelpers.launchPlaygroundApp(to: "baseline-sheet-scrolled")
+        let result = try await TestHelpers.runSimUseCommand(
+            "scroll up --until-id sheet-row-13", simulatorUDID: defaultSimulatorUDID)
+        #expect(result.output.contains("Found @"))
+        #expect(result.output.contains("Option 13"))
+        let ui = try await TestHelpers.getUIState()
+        #expect(UIStateParser.findElementByLabel(in: ui, label: "Option 13") != nil)
+    }
+
+    @Test("Deprecated scroll preset warns on stderr only")
+    func scrollPresetOutput() async throws {
+        try await TestHelpers.launchPlaygroundApp(to: "gesture-presets")
+        let udid = try TestHelpers.requireSimulatorUDID()
+        for json in [false, true] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
+            process.arguments = ["gesture", "scroll-up", "--device", udid, "--no-wait"] + (json ? ["--json"] : [])
+            let out = Pipe()
+            let err = Pipe()
+            process.standardOutput = out
+            process.standardError = err
+            try process.run()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+            let stdout = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let stderr = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            #expect(stdout == (json ? "{\"data\":{},\"ok\":true}\n" : ""))
+            #expect(stderr == "Warning: gesture scroll-up is deprecated. Use sim-use scroll down for this reading direction.\n")
+        }
+    }
+
     @Test("Scroll up gesture")
     func scrollUpGesture() async throws {
         // Arrange

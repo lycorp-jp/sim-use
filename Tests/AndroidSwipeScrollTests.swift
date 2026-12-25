@@ -21,6 +21,19 @@ struct AndroidSwipeScrollTests {
         #expect((AndroidE2E.trailingInt(ui.label(resourceId: "swipe_count")) ?? 0) >= 1)
     }
 
+    @Test("Scroll until an Android resource id appears, then find it without moving")
+    func scrollUntilRow() async throws {
+        try await AndroidE2E.launch(screen: "scroll-test")
+        let before = try await AndroidE2E.describeUI()
+        #expect(before.entry(resourceId: "row_28") == nil)
+        let result = try await AndroidE2E.run("scroll down --until-id row_28")
+        #expect(result.output.contains("Found @"))
+        let again = try await AndroidE2E.run("scroll down --until-id row_28 --json")
+        #expect(again.output.contains("\"scrolls\":0"))
+        let after = try await AndroidE2E.describeUI()
+        #expect(after.entry(resourceId: "row_28") != nil)
+    }
+
     @Test("android scroll moves the list")
     func androidScrollMovesList() async throws {
         try await AndroidE2E.launch(screen: "scroll-test")

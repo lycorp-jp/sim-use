@@ -25,6 +25,7 @@ struct PhysicalDeviceRoutingTests {
             "app-state",
             "button home",
             "gesture scroll-up",
+            "scroll down --until Privacy",
             "keyboard-state",
             "long-press -x 10 -y 10",
             "multi-touch --x1 1 --y1 1 --x2 2 --y2 2 --x1-end 3 --y1-end 3 --x2-end 4 --y2-end 4",

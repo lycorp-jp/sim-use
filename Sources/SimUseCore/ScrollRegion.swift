@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+import Foundation
+
+package struct ScrollRegion {
+    package var containers: [CGRect] = []
+    package var panels: [CGRect] = []
+    package var keyboard: CGRect?
+    package var unlocatedKeyboard = false
+    package var checkEdgeBands = false
+
+    package init() {}
+
+    func resolve(in outline: Outline, requested: CGRect?) throws -> CGRect {
+        let screen = outline.screen.scrollRect
+        let error = ScrollFailure("scroll_region: Cannot choose a safe scroll area.",
+                                  "Run sim-use ui and specify --in x,y,width,height inside one list.")
+        guard !unlocatedKeyboard else {
+            throw ScrollFailure("scroll_keyboard: The keyboard covers part of the screen.",
+                                "Dismiss the keyboard before scrolling.")
+        }
+        var visible = screen
+        if let keyboard, keyboard.intersects(screen) {
+            visible.size.height = max(0, keyboard.minY - screen.minY)
+        }
+        if let requested {
+            guard visible.contains(requested) else { throw error }
+            return requested
+        }
+        let panels = panels.map { $0.intersection(visible) }
+        guard panels.allSatisfy({ $0 == panels.first }) else { throw error }
+        let front = panels.first ?? visible
+        guard !front.isEmpty else { throw error }
+        let areas = containers.map { $0.intersection(front) }.filter { !$0.isEmpty }
+        guard areas.allSatisfy({ $0 == areas.first }) else { throw error }
+        if let area = areas.first { return area }
+
+        // UIKit can flatten a sheet to its visible controls. A list's
+        // bbox includes offscreen rows, so derive the stroke from the
+        // rows actually printed by ui, after its clipping checks.
+        var bounds: [Int: CGRect] = [:]
+        for entry in outline.entries {
+            guard let scope = entry.aliases.list?.scope else { continue }
+            let row = entry.frame.scrollRect.intersection(front)
+            if !row.isEmpty { bounds[scope] = (bounds[scope] ?? .null).union(row) }
+        }
+        guard bounds.count <= 1 else { throw error }
+        return bounds.values.first ?? front
+    }
+
+    /// The touch may differ from the frame centre, for example on a switch.
+    static func point(_ entry: Outline.Entry) -> CGPoint {
+        CGPoint(x: entry.touch?.x ?? entry.frame.x + entry.frame.width / 2,
+                y: entry.touch?.y ?? entry.frame.y + entry.frame.height / 2)
+    }
+
+    /// Flat trees can expose an item under a fixed control even when a
+    /// point query returns the item. Only check the edge of the viewport.
+    func obstruction(
+        of entry: Outline.Entry, in area: CGRect, outline: Outline, previous: Outline?
+    ) -> ScrollFailure? {
+        guard checkEdgeBands else { return nil }
+        let point = Self.point(entry)
+        let interior = area.insetBy(dx: min(48, area.width / 6), dy: min(48, area.height / 6))
+        guard !interior.contains(point) else { return nil }
+        let target = entry.frame.scrollRect
+        for other in outline.entries where other.aliases.at != entry.aliases.at {
+            let frame = other.frame.scrollRect
+            guard !frame.isEmpty, !frame.contains(target), !target.contains(frame),
+                  frame.maxY > target.minY, frame.minY < target.maxY else { continue }
+            if let scope = entry.aliases.list?.scope {
+                guard other.aliases.list?.scope != scope else { continue }
+            } else {
+                // Without list membership, require evidence that the
+                // neighbour stayed put while the content scrolled.
+                guard previous?.entries.contains(where: {
+                    $0.frame == other.frame && $0.role == other.role && $0.uniqueId == other.uniqueId && $0.label == other.label
+                }) == true else { continue }
+            }
+            return ScrollFailure(
+                "scroll_obscured: \(entry.label.debugDescription) at (\(Int(point.x)),\(Int(point.y))) may be covered by "
+                    + "\(other.role) \(other.label.debugDescription).",
+                "Use --in x,y,width,height to limit the search to the visible content.")
+        }
+        return nil
+    }
+
+    static func stroke(in area: CGRect, direction: ScrollDirection, short: Bool = false) throws -> (CGPoint, CGPoint) {
+        guard min(area.width, area.height) >= 24 else {
+            throw ScrollFailure("scroll_region: The area is too small to swipe safely.", "Choose a larger --in rectangle.")
+        }
+        let factor = short ? 0.10 : 0.25
+        let dx = direction == .right ? area.width * factor : direction == .left ? -area.width * factor : 0
+        let dy = direction == .down ? area.height * factor : direction == .up ? -area.height * factor : 0
+        return (CGPoint(x: area.midX + dx, y: area.midY + dy), CGPoint(x: area.midX - dx, y: area.midY - dy))
+    }
+}
+
+extension Outline.Frame {
+    package var scrollRect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+}

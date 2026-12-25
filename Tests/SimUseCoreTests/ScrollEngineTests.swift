@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Apache-2.0
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+import Foundation
+import Testing
+@testable import SimUseCore
+
+private final class ScrollFixture {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let udid = UUID().uuidString
+    var time = 0.0
+    var sent = 0
+    var failAfterSend = false
+    var changeApp = false
+    var transient: String?
+    var hasCover = false
+    var lastDistance = 0.0
+    var readTime = 0.0
+    var pages = [["First"], ["Second"], ["Goal"]]
+    var region = ScrollRegion()
+
+    deinit { try? FileManager.default.removeItem(at: home) }
+
+    func screen(_ names: [String]) -> ScrollScreen {
+        var entries = names.enumerated().map { index, name in
+            Outline.Entry(aliases: .init(at: index + 1, list: hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
+                          frame: .init(x: 10, y: index * 50 + 100, width: 100, height: 40),
+                          region: .init(kind: "Content"), states: [], uniqueId: name)
+        }
+        if hasCover {
+            entries.append(.init(aliases: .init(at: entries.count + 1), role: "Button", label: "Toolbar",
+                                 frame: .init(x: 130, y: 265, width: 50, height: 20),
+                                 region: .init(kind: "Bottom"), states: []))
+        }
+        let outline = Outline(text: "screen", entries: entries, screen: .init(x: 0, y: 0, width: 400, height: 800), appLabel: "Test")
+        let payload = OutlineCache.makePayload(outline: outline, udid: udid,
+                                               appPackage: changeApp && sent > 0 ? "other" : "test")
+        return ScrollScreen(outline: outline, payload: payload, region: region)
+    }
+
+    func run(_ arguments: [String]) async throws -> ScrollResult {
+        let options = try ScrollOptions.parse(arguments)
+        return try await ScrollEngine.run(
+            options, udid: udid, quiet: 0.5, home: home, now: { self.time }, sleep: { self.time += $0 },
+            fetch: { _ in
+                self.time += self.readTime
+                if self.sent > 0 && self.failAfterSend { throw CocoaError(.fileReadUnknown) }
+                if self.sent == 1, let transient = self.transient {
+                    self.transient = nil
+                    return self.screen([transient])
+                }
+                return self.screen(self.pages[min(self.sent, self.pages.count - 1)])
+            },
+            swipe: { start, end in
+                self.sent += 1
+                self.lastDistance = abs(start.y - end.y)
+            })
+    }
+}
+
+struct ScrollEngineTests {
+    @Test func validation() throws {
+        for args in [["down", "--element-type", "Button"], ["up", "--max-scrolls", "4"],
+                     ["up", "--in", "0,2,3,-4"], ["down", "--in", "0,2,,4"],
+                     ["down", "--until-label-regex", "["], ["down", "--until", "X", "--timeout", "nan"]] {
+            #expect(throws: (any Error).self) { try ScrollOptions.parse(args) }
+        }
+        let options = try ScrollOptions.parse(["up", "--until", "id=Name", "--until-id", "key", "--element-type", "Button"])
+        #expect(options.selector == WaitSelector(id: "key", label: "id=Name", elementType: "Button"))
+    }
+
+    @Test func visibleDuplicatesNeedNoGesture() async throws {
+        let fixture = ScrollFixture()
+        fixture.pages = [["Goal", "Goal"]]
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(fixture.sent == 0)
+        #expect(result.settle == nil)
+        #expect(result.matches.map(\.aliases.at) == [1, 2])
+        let table = try OutlineCache.read(udid: fixture.udid, home: fixture.home)
+        #expect(table.entries.map(\.aliases.at) == [1, 2])
+    }
+
+    @Test func publishesOnlyFinalNumbers() async throws {
+        let fixture = ScrollFixture()
+        let old = fixture.screen(["First", "Second", "Third"])
+        try OutlineCache.writePayload(old.payload, udid: fixture.udid, home: fixture.home)
+        let result = try await fixture.run(["down", "--until-id", "Goal"])
+        #expect(result.scrolls == 2)
+        #expect(result.settle?.aliasesUsable == true)
+        #expect(result.matches.map(\.aliases.at) == [4])
+        let table = try OutlineCache.read(udid: fixture.udid, home: fixture.home)
+        #expect(table.entries.map(\.aliases.at) == [4])
+    }
+
+    @Test func aMatchInMotionDoesNotCount() async throws {
+        let fixture = ScrollFixture()
+        fixture.transient = "Goal"
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 2)
+        #expect(result.matches.first?.label == "Goal")
+    }
+
+    @Test func anOutsideCentreDoesNotMatch() async throws {
+        let fixture = ScrollFixture()
+        fixture.pages = [["A", "Goal"], ["Goal", "B"]]
+        let result = try await fixture.run(["down", "--until", "Goal", "--in", "0,80,200,80"])
+        #expect(result.scrolls == 1)
+        let number = try #require(result.matches.first?.aliases.at)
+        let table = try OutlineCache.read(udid: fixture.udid, home: fixture.home)
+        #expect(table.entries.first(where: { $0.aliases.at == number })?.label == "Goal")
+    }
+
+    @Test func edgeBandAndOneShortCorrection() async throws {
+        let fixture = ScrollFixture()
+        fixture.pages = [["A", "B", "C", "Goal"], ["B", "C", "Goal", "D"]]
+        fixture.hasCover = true
+        fixture.region.checkEdgeBands = true
+        let result = try await fixture.run(["down", "--until", "Goal", "--in", "0,0,200,290"])
+        #expect(result.scrolls == 1)
+        #expect(fixture.lastDistance == 58)
+        #expect(result.matches.first?.label == "Goal")
+    }
+
+    @Test func aFixedNeighbourInAFlatOutlineOnlyCountsAtTheEdge() {
+        let fixture = ScrollFixture()
+        fixture.hasCover = true
+        fixture.region.checkEdgeBands = true
+        let page = fixture.screen(["A", "B", "C", "Goal"])
+        let other = fixture.screen(["X", "Y", "Z", "T"])
+        let target = Outline.Entry(aliases: .init(at: 4), role: "Button", label: "Goal",
+                                   frame: .init(x: 50, y: 260, width: 14, height: 15),
+                                   region: .init(kind: "Bottom"), states: [])
+        let edge = CGRect(x: 0, y: 0, width: 200, height: 290)
+        #expect(page.region.obstruction(of: target, in: edge, outline: page.outline, previous: other.outline) != nil)
+        #expect(page.region.obstruction(of: target, in: page.outline.screen.scrollRect,
+                                        outline: page.outline, previous: other.outline) == nil)
+    }
+
+    @Test func persistentCoverIsNotASuccess() async throws {
+        let fixture = ScrollFixture()
+        fixture.pages = [["A", "B", "C", "Goal"]]
+        fixture.hasCover = true
+        fixture.region.checkEdgeBands = true
+        do {
+            _ = try await fixture.run(["down", "--until", "Goal", "--in", "0,0,200,290"])
+            Issue.record("Covered row returned as a match")
+        } catch let error as ScrollFailure {
+            #expect(error.localizedDescription.contains("scroll_obscured"))
+            #expect(error.localizedDescription.contains("(60,270)"))
+            #expect(error.localizedDescription.contains("Toolbar"))
+            #expect(error.hint?.contains("--in") == true)
+        }
+        #expect(fixture.sent == 1)
+        #expect(!FileManager.default.fileExists(atPath: OutlineCache.file(for: fixture.udid, home: fixture.home).path))
+    }
+
+    @Test func slowReadsCanStillSettle() async throws {
+        let fixture = ScrollFixture()
+        fixture.readTime = 3.1
+        let result = try await fixture.run(["down", "--until", "Second", "--timeout", "30"])
+        #expect(result.scrolls == 1)
+        #expect(result.matches.first?.label == "Second")
+    }
+
+    @Test func slowReadAfterSending() async throws {
+        let fixture = ScrollFixture()
+        fixture.readTime = 0.6
+        do {
+            _ = try await fixture.run(["down", "--until", "Missing", "--timeout", "1.7"])
+            Issue.record("Expected timeout")
+        } catch let failure as ScrollFailure {
+            #expect(failure.localizedDescription.contains("scroll_timeout"))
+            #expect(failure.localizedDescription.contains("0.60s"))
+            #expect(failure.localizedDescription.contains("unknown"))
+            #expect(failure.hint?.contains("--timeout") == true)
+        }
+        #expect(fixture.sent == 1)
+    }
+
+    @Test func oneScrollWithoutTarget() async throws {
+        let fixture = ScrollFixture()
+        let result = try await fixture.run(["right"])
+        #expect(result.scrolls == 1)
+        #expect(result.matches.isEmpty)
+        #expect(result.settle?.outcome == .changed)
+    }
+
+    @Test func noFalseNumbersWhenSavingFails() async throws {
+        let fixture = ScrollFixture()
+        try Data().write(to: fixture.home)
+        await #expect(throws: ScrollFailure.self) { try await fixture.run(["down", "--until", "First"]) }
+        #expect(fixture.sent == 0)
+    }
+
+    @Test func regionAndDirection() throws {
+        let fixture = ScrollFixture()
+        let left = CGRect(x: 0, y: 0, width: 200, height: 600)
+        let right = left.offsetBy(dx: 200, dy: 0)
+        var region = ScrollRegion()
+        region.containers = [left, right]
+        let page = fixture.screen(["Goal"])
+        #expect(throws: ScrollFailure.self) { try region.resolve(in: page.outline, requested: nil) }
+        #expect(try region.resolve(in: page.outline, requested: right) == right)
+        #expect(page.entries(in: right).isEmpty)
+        region.panels = [left]
+        #expect(try region.resolve(in: page.outline, requested: nil) == left)
+        for direction in ScrollDirection.allCases {
+            let (a, b) = try ScrollRegion.stroke(in: right, direction: direction)
+            #expect(right.contains(a) && right.contains(b))
+            switch direction {
+            case .down: #expect(a.y > b.y)
+            case .up: #expect(a.y < b.y)
+            case .left: #expect(a.x < b.x)
+            case .right: #expect(a.x > b.x)
+            }
+        }
+    }
+
+    @Test(arguments: ["scroll_limit", "scroll_no_movement", "scroll_end", "scroll_timeout", "read", "app"])
+    func boundedSearch(_ reason: String) async throws {
+        let fixture = ScrollFixture()
+        var args = ["down", "--until", "Missing"]
+        switch reason {
+        case "scroll_limit": args += ["--max-scrolls", "1"]
+        case "scroll_no_movement": fixture.pages = [["First"]]
+        case "scroll_end": fixture.pages = [["A", "B"], ["B", "C"], ["C", "D"]]
+        case "scroll_timeout": args += ["--timeout", "0.1"]
+        case "read": fixture.failAfterSend = true
+        case "app": fixture.changeApp = true
+        default: break
+        }
+        do {
+            _ = try await fixture.run(args)
+            Issue.record("Expected \(reason)")
+        } catch let failure as ScrollFailure {
+            let code = ["read", "app"].contains(reason) ? "scroll_unknown" : reason
+            #expect(failure.localizedDescription.hasPrefix(code))
+            #expect(failure.hint != nil)
+        }
+        #expect(fixture.sent == (reason == "scroll_timeout" ? 0 : reason == "scroll_end" ? 3 : 1))
+    }
+}

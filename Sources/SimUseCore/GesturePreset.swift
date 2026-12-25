@@ -429,3 +429,17 @@ public enum GesturePreset: String, CaseIterable, ExpressibleByArgument, Sendable
         }
     }
 }
+extension GesturePreset {
+    package func warnIfDeprecated() {
+        let direction: ScrollDirection
+        switch self {
+        case .scrollUp: direction = .down
+        case .scrollDown: direction = .up
+        case .scrollLeft: direction = .right
+        case .scrollRight: direction = .left
+        default: return
+        }
+        let warning = "Warning: gesture \(rawValue) is deprecated. Use sim-use scroll \(direction.rawValue) for this reading direction.\n"
+        FileHandle.standardError.write(Data(warning.utf8))
+    }
+}
