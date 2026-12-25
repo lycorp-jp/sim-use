@@ -5,7 +5,7 @@ import XCTest
 
 final class AndroidProcessListerTests: XCTestCase {
 
-    func testResetKeepsTheBridgeInTheReportButNotInTheBaseline() throws {
+    func testResetKeepsTheBridgeInTheReportButNotInTheBaseline() {
         let bridge = BridgeClient.bridgePackageName
         let snapshot = AppSnapshot(appsByPid: [12: "com.example.app", 34: bridge])
         let tracker = ProcessLivenessTracker()
@@ -17,6 +17,9 @@ final class AndroidProcessListerTests: XCTestCase {
         let live = AppSnapshot(appsByPid: [12: "com.example.app"])
         XCTAssertEqual(tracker.evaluate(current: live, now: Date()), [])
         XCTAssertTrue(tracker.pending.isEmpty)
+
+        // An app can exit before the first probe after reset.
+        _ = AndroidAppStateCommand.report(snapshot: snapshot, bundleId: nil, resetting: tracker)
         let exits = tracker.evaluate(current: AppSnapshot(appsByPid: [:]), now: Date())
         XCTAssertEqual(exits.map(\.bundleId), ["com.example.app"])
         XCTAssertEqual(exits.first?.kind, .disappeared)
