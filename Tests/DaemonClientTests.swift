@@ -68,36 +68,8 @@ struct DaemonClientVersionComparatorTests {
 @MainActor
 struct DaemonClientEnsureCompatibleDaemonTests {
 
-    // Spin up a real DaemonServer with an injected fake version, in
-    // an isolated base directory. Returns the server task so callers
-    // can wait for it to exit after a stop.
-    private func startTestDaemon(
-        udid: String,
-        baseDirectory: URL,
-        version: String
-    ) async throws -> (DaemonPaths, Task<Void, Error>) {
-        let paths = DaemonPaths(udid: udid, baseDirectory: baseDirectory)
-        try paths.ensureBaseDirectory()
-        let server = DaemonServer(
-            udid: udid,
-            idleTimeout: 30,
-            paths: paths,
-            simUseVersion: version
-        )
-        let task = Task { try await server.run() }
-        // Give the server a moment to bind + listen + write pidfile.
-        for _ in 0..<50 {
-            if FileManager.default.fileExists(atPath: paths.socketURL.path),
-               paths.readPidfile() != nil {
-                return (paths, task)
-            }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        task.cancel()
-        throw TestError.daemonNeverReady
-    }
-
-    enum TestError: Error { case daemonNeverReady }
+    // Give the main queue time to accept a probe under full-suite load.
+    private static let probeTimeout: TimeInterval = 60
 
     @Test("Matching version leaves daemon running, no restart")
     func matchingVersionNoop() async throws {
@@ -105,30 +77,19 @@ struct DaemonClientEnsureCompatibleDaemonTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-MATCH-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(
-            udid: udid,
-            baseDirectory: tmp,
-            version: "bench-match"
-        )
-        defer { task.cancel() }
+        try await withClientTestDaemon(udid: udid, baseDirectory: tmp, version: "bench-match") { paths in
+            let pidBefore = paths.readPidfile()
+            #expect(pidBefore != nil)
 
-        let pidBefore = paths.readPidfile()
-        #expect(pidBefore != nil)
-
-        // In-process daemon: a long probe timeout, so a busy main queue
-        // is not mistaken for a missing daemon (DaemonConnectionGateTests).
-        let restarted = await DaemonClient.ensureCompatibleDaemon(
-            paths: paths,
-            currentVersion: "bench-match",
-            probeTimeout: 30
-        )
-        #expect(restarted == false)
-        #expect(paths.readPidfile() == pidBefore)
-        #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
-
-        // Clean shutdown so the test's deferred cleanup is graceful.
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
+            let restarted = await DaemonClient.ensureCompatibleDaemon(
+                paths: paths,
+                currentVersion: "bench-match",
+                probeTimeout: Self.probeTimeout
+            )
+            #expect(restarted == false)
+            #expect(paths.readPidfile() == pidBefore)
+            #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
+        }
     }
 
     @Test("Mismatched version stops the daemon and cleans up its files")
@@ -137,33 +98,26 @@ struct DaemonClientEnsureCompatibleDaemonTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-MISMATCH-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(
-            udid: udid,
-            baseDirectory: tmp,
-            version: "bench-old"
-        )
-        defer { task.cancel() }
+        try await withClientTestDaemon(udid: udid, baseDirectory: tmp, version: "bench-old") { paths in
+            let restarted = await DaemonClient.ensureCompatibleDaemon(
+                paths: paths,
+                currentVersion: "bench-new",
+                probeTimeout: Self.probeTimeout
+            )
+            #expect(restarted == true)
 
-        let restarted = await DaemonClient.ensureCompatibleDaemon(
-            paths: paths,
-            currentVersion: "bench-new",
-            probeTimeout: 30
-        )
-        #expect(restarted == true)
-
-        // Give the DaemonServer's main-actor shutdown path a tick to
-        // finalise cleanup before asserting filesystem state.
-        for _ in 0..<500 {
-            if !FileManager.default.fileExists(atPath: paths.socketURL.path),
-               paths.readPidfile() == nil {
-                break
+            // Give the DaemonServer's main-actor shutdown path a tick to
+            // finalise cleanup before asserting filesystem state.
+            for _ in 0..<500 {
+                if !FileManager.default.fileExists(atPath: paths.socketURL.path),
+                   paths.readPidfile() == nil {
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 20_000_000)
             }
-            try? await Task.sleep(nanoseconds: 20_000_000)
+            #expect(!FileManager.default.fileExists(atPath: paths.socketURL.path))
+            #expect(paths.readPidfile() == nil)
         }
-        #expect(!FileManager.default.fileExists(atPath: paths.socketURL.path))
-        #expect(paths.readPidfile() == nil)
-
-        _ = try? await task.value
     }
 
     @Test("No daemon running is a no-op")
@@ -187,25 +141,33 @@ struct DaemonClientEnsureCompatibleDaemonTests {
         defer { removeTempDirectory(tmp) }
 
         let udid = "TEST-OPTOUT-\(UUID().uuidString.prefix(8))"
-        let (paths, task) = try await startTestDaemon(
-            udid: udid,
-            baseDirectory: tmp,
-            version: "bench-old"
-        )
-        defer { task.cancel() }
+        try await withClientTestDaemon(udid: udid, baseDirectory: tmp, version: "bench-old") { paths in
+            let restarted = await DaemonClient.ensureCompatibleDaemon(
+                paths: paths,
+                currentVersion: "bench-new",
+                environment: ["SIM_USE_DAEMON_VERSION_CHECK": "0"]
+            )
+            #expect(restarted == false)
+            // Daemon is still up despite version mismatch because gate is disabled.
+            #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
+        }
+    }
 
-        setenv("SIM_USE_DAEMON_VERSION_CHECK", "0", 1)
-        defer { unsetenv("SIM_USE_DAEMON_VERSION_CHECK") }
-
-        let restarted = await DaemonClient.ensureCompatibleDaemon(
-            paths: paths,
-            currentVersion: "bench-new"
-        )
-        #expect(restarted == false)
-        // Daemon is still up despite version mismatch because gate is disabled.
-        #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
-
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
+    @Test("A throwing fixture body leaves no daemon behind")
+    func failureCleansUpTestDaemon() async throws {
+        enum FixtureError: Error { case expected }
+        let tmp = try makeTempDirectory()
+        defer { removeTempDirectory(tmp) }
+        let udid = "TEST-THROW-\(UUID().uuidString.prefix(8))"
+        let paths = DaemonPaths(udid: udid, baseDirectory: tmp)
+        do {
+            try await withClientTestDaemon(udid: udid, baseDirectory: tmp) { _ in
+                throw FixtureError.expected
+            }
+            Issue.record("The original error must reach the caller")
+        } catch FixtureError.expected {
+            #expect(paths.readPidfile() == nil)
+            #expect(!FileManager.default.fileExists(atPath: paths.socketURL.path))
+        }
     }
 }

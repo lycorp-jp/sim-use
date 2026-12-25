@@ -134,10 +134,10 @@ struct DaemonConnectionGateTests {
         )
 
         #expect(restarted)
-        await waitForShutdown(paths)
+        if restarted { await waitForShutdown(paths) }
         #expect(!FileManager.default.fileExists(atPath: paths.socketURL.path))
         #expect(paths.readPidfile() == nil)
-        _ = try? await task.value
+        await finish(paths, task)
     }
 
     @Test("A warm daemon for the same connection is reused")
@@ -156,8 +156,7 @@ struct DaemonConnectionGateTests {
 
         #expect(!restarted)
         #expect(paths.readPidfile() == pid)
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
+        await finish(paths, task)
     }
 
     @Test("The version opt-out does not disable the connection check")
@@ -174,8 +173,8 @@ struct DaemonConnectionGateTests {
         )
 
         #expect(restarted)
-        await waitForShutdown(paths)
-        _ = try? await task.value
+        if restarted { await waitForShutdown(paths) }
+        await finish(paths, task)
     }
 
     // MARK: - Fixtures
@@ -184,7 +183,7 @@ struct DaemonConnectionGateTests {
     /// on the main queue, which parallel suites keep busy for seconds on a
     /// loaded runner. With the 2 s production probe timeout the `_ping`
     /// timed out there, and the gate kept the daemon (CI, 2026-10-17).
-    static let probeTimeout: TimeInterval = 30
+    private static let probeTimeout: TimeInterval = 60
 
     enum FixtureError: Error { case daemonNeverReady }
 
@@ -197,20 +196,34 @@ struct DaemonConnectionGateTests {
         try paths.ensureBaseDirectory()
         let server = DaemonServer(
             udid: udid,
-            idleTimeout: 30,
+            idleTimeout: 120, // Fallback only, longer than the probe budget.
             paths: paths,
             simUseVersion: "gate-test",
             connectionIdentity: connectionIdentity
         )
-        let task = Task { try await server.run() }
+        let task = Task {
+            try Task.checkCancellation()
+            try await server.run()
+        }
         for _ in 0..<100 {
             if FileManager.default.fileExists(atPath: paths.socketURL.path), paths.readPidfile() != nil {
                 return (paths, task, dir)
             }
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
-        task.cancel()
+        await finish(paths, task)
+        try? FileManager.default.removeItem(at: dir)
         throw FixtureError.daemonNeverReady
+    }
+
+    // Only after checking the gate's effects. An inconclusive probe leaves
+    // the daemon alive and cancelling its task alone won't stop it.
+    private func finish(_ paths: DaemonPaths, _ task: Task<Void, Error>) async {
+        task.cancel()
+        if paths.readPidfile() == getpid() {
+            await DaemonClient.stopDaemon(paths: paths, timeout: 2)
+        }
+        _ = await task.result
     }
 
     private func waitForShutdown(_ paths: DaemonPaths) async {
