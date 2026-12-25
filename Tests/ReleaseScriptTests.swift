@@ -235,6 +235,72 @@ struct ReleaseScriptTests {
         #expect(try String(contentsOf: root.appendingPathComponent(sentinel), encoding: .utf8) == "existing work")
     }
 
+    private let coreFramework = "XCFrameworks/FBControlCore.xcframework/macos-arm64_x86_64/FBControlCore.framework/Versions/A"
+
+    @Test("a path cannot supply a missing slice in the release executable")
+    func missingExecutableSlice() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stage = root.appendingPathComponent("arm64 x86_64")
+        try write("viewer", to: "SimUse_SimUse.bundle/viewer/index.html", in: stage)
+        try write("asset", to: "SimUse_SimUse.bundle/viewer/assets/main.js", in: stage)
+        try write("PK" + String(repeating: "0", count: 100_000),
+                  to: "SimUse_AndroidBackend.bundle/Resources/sim-use-device-bridge.apk", in: stage)
+        let binary = quote(stage.appendingPathComponent("sim-use").path)
+        _ = try await CommandRunner.run(
+            "lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(binary) && chmod +x \(binary)"
+        )
+        let result = try await CommandRunner.run(
+            "scripts/release-artifacts.sh verify-stage --stage-dir \(quote(stage.path))", allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("Missing architecture 'x86_64'"), "\(result.output)")
+    }
+
+    @Test("verify the inputs SwiftPM consumes, including both module slices", arguments: [
+        "archive", "x86_64-apple-macos.swiftmodule", "module.modulemap", "CoreSimulator.tbd", "stamp"
+    ])
+    func incompleteInputs(_ missing: String) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        for name in ["XCFrameworks", "PrivateHeaders"] {
+            // copyItem copies a symlink as a symlink. Never corrupt a shared cache.
+            let source = URL(fileURLWithPath: "build_products/\(name)").resolvingSymlinksInPath()
+            try fm.copyItem(at: source, to: root.appendingPathComponent(name))
+        }
+        let framework = root.appendingPathComponent(coreFramework)
+        let target: URL
+        var expected = missing
+        switch missing {
+        case "stamp":
+            target = root.appendingPathComponent("XCFrameworks/idb-build.txt")
+            expected = "do not match"
+        case "archive":
+            target = framework.appendingPathComponent("FBControlCore")
+            expected = "Missing architecture 'x86_64'"
+        case "module.modulemap":
+            target = framework.appendingPathComponent("Modules/\(missing)")
+        case "CoreSimulator.tbd":
+            target = root.appendingPathComponent("PrivateHeaders/CoreSimulator/\(missing)")
+        default:
+            target = framework.appendingPathComponent("Modules/FBControlCore.swiftmodule/\(missing)")
+        }
+        let parent = target.deletingLastPathComponent().resolvingSymlinksInPath().path
+        try #require(parent.hasPrefix(root.resolvingSymlinksInPath().path + "/"))
+        try fm.removeItem(at: target)
+        if missing == "stamp" {
+            try "Xcode 0.0".write(to: target, atomically: true, encoding: .utf8)
+        } else if missing == "archive" {
+            _ = try await CommandRunner.run("lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(quote(target.path))")
+        }
+        let result = try await CommandRunner.run(
+            "scripts/build.sh verify-xcframeworks", environment: ["BUILD_OUTPUT_DIR": root.path], allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains(expected), "\(result.output)")
+    }
+
     private func generateFormula(notarized: Bool) async throws -> (output: String, exitCode: Int32) {
         let mode = notarized ? " --notarized" : ""
         return try await CommandRunner.run(

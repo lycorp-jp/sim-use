@@ -15,27 +15,6 @@ BUILD_XCFRAMEWORK_DIR="${BUILD_XCFRAMEWORK_DIR:-${BUILD_OUTPUT_DIR}/XCFrameworks
 FBSIMCONTROL_PROJECT="${IDB_CHECKOUT_DIR}/FBSimulatorControl.xcodeproj"
 TEMP_DIR="${TEMP_DIR:-$(mktemp -d)}"
 
-# Resolve a framework's Mach-O binary across the possible Versions/ layouts.
-resolve_framework_binary() {
-  local framework_path="$1"
-  local framework_name="$2"
-  local candidates=(
-    "$framework_path/Versions/A/$framework_name"
-    "$framework_path/Versions/Current/$framework_name"
-    "$framework_path/$framework_name"
-  )
-
-  local candidate
-  for candidate in "${candidates[@]}"; do
-    if [[ -f "$candidate" ]]; then
-      echo "$candidate"
-      return 0
-    fi
-  done
-
-  return 1
-}
-
 FRAMEWORK_SDK="macosx"
 FRAMEWORK_CONFIGURATION="Release"
 
@@ -119,11 +98,8 @@ function verify_macho_has_arch() {
     exit 1
   fi
 
-  local arch_info
-  arch_info=$(lipo -info "$binary_path" 2>/dev/null || true)
-  if [[ "$arch_info" != *"$expected_arch"* ]]; then
+  if ! lipo "$binary_path" -verify_arch "$expected_arch"; then
     echo "❌ Error: Missing architecture '${expected_arch}' in $binary_path"
-    echo "   lipo output: ${arch_info:-<empty>}"
     exit 1
   fi
 }
@@ -208,6 +184,9 @@ function clone_idb_repo() {
     apply_idb_patches
   fi
   generate_idb_project
+  # Record inputs at setup. A split build must not relabel an old checkout
+  # with the current patch list when it skips this step.
+  idb_build_identity > "$FBSIMCONTROL_PROJECT/idb-build.txt"
 }
 
 # idb no longer checks in FBSimulatorControl.xcodeproj — it is generated
@@ -331,13 +310,24 @@ function install_framework() {
 # class references must be weak-linked at the *final* executable link. Stage
 # the idb PrivateHeaders module directories (module maps + headers + .tbd
 # stubs) next to the XCFrameworks so Package.swift can reference them.
-PRIVATE_HEADER_MODULES=(
-  "CoreSimulator"
-  "SimulatorApp"
-  "SimulatorKit"
-  "AXRuntime"
-  "AccessibilityPlatformTranslation"
-)
+# Package.swift reads the same rows. Preserve their order: CompanionUtilities
+# must generate its Swift header before FBSimulatorControl builds.
+IDB_INPUTS="$(dirname "$0")/../patches/idb/inputs.txt"
+FRAMEWORKS=()
+PRIVATE_HEADER_MODULES=()
+WEAK_LIBRARIES=()
+while read -r policy name extra || [[ -n "$policy" ]]; do
+  if [[ ! "$name" =~ ^[A-Za-z0-9_]+$ || -n "$extra" ]]; then
+    echo "Invalid idb input: $policy $name $extra" >&2
+    exit 1
+  fi
+  case "$policy" in
+    framework|force-load) FRAMEWORKS+=("$name") ;;
+    headers) PRIVATE_HEADER_MODULES+=("$name") ;;
+    weak-link) PRIVATE_HEADER_MODULES+=("$name"); WEAK_LIBRARIES+=("$name") ;;
+    *) echo "Unknown idb linkage policy: $policy" >&2; exit 1 ;;
+  esac
+done < "$IDB_INPUTS"
 
 function install_private_headers() {
   local output_base_dir="$1"
@@ -405,7 +395,7 @@ function remove_rpaths_matching() {
   fi
 
   local rpaths
-  rpaths=$(otool -l "$target" 2>/dev/null | awk 'BEGIN{r=0} /LC_RPATH/{r=1} r==1 && /path/{print $2; r=0}' | grep "$pattern" || true)
+  rpaths=$(otool -l "$target" 2>/dev/null | awk 'BEGIN{r=0} /LC_RPATH/{r=1} r==1 && /path/{print $2; r=0}' | grep "$pattern" | sort -u || true)
   if [[ -n "$rpaths" ]]; then
     while IFS= read -r path; do
       install_name_tool -delete_rpath "$path" "$target" || true
@@ -488,68 +478,68 @@ function build_sim_use_executable() {
   fi
 }
 
-function verify_xcframework_inputs() {
-  local output_base_dir="$1"
-  local xcframeworks_dir="${output_base_dir}/XCFrameworks"
-  local expected_frameworks=("FBControlCore" "XCTestBootstrap" "FBSimulatorControl" "FBDeviceControl" "CompanionUtilities")
-
-  print_subsection "🧪" "Validating XCFramework inputs"
-
-  if [[ ! -d "${xcframeworks_dir}" ]]; then
-    echo "❌ Error: XCFrameworks directory not found under ${output_base_dir}"
+function require_input() {
+  if [[ ! -s "$1" ]]; then
+    echo "❌ Missing idb input: $1. Run scripts/build.sh dev with the selected Xcode." >&2
     exit 1
   fi
+}
 
-  for framework_name in "${expected_frameworks[@]}"; do
-    local xcframework_path="${xcframeworks_dir}/${framework_name}.xcframework"
-    if [[ ! -d "${xcframework_path}" ]]; then
-      echo "❌ Error: Expected XCFramework missing from ${xcframeworks_dir}: ${framework_name}.xcframework"
-      exit 1
-    fi
-    local framework_binary
-    framework_binary="$(find "${xcframework_path}" -type f -name "${framework_name}" -path "*/macos-*/*.framework/*" | head -1)"
-    if [[ -z "${framework_binary}" ]]; then
-      echo "❌ Error: Could not locate framework binary inside ${xcframework_path}"
-      exit 1
-    fi
-    verify_macho_has_arch "${framework_binary}" "arm64"
-    verify_macho_has_arch "${framework_binary}" "x86_64"
+function verify_xcframework_inputs() {
+  local base="$1" name framework arch
+  local xc="$base/XCFrameworks"
+  print_subsection "🧪" "Validating XCFramework inputs"
+  for name in "${FRAMEWORKS[@]}"; do
+    framework="$xc/$name.xcframework/macos-arm64_x86_64/$name.framework"
+    require_input "$xc/$name.xcframework/Info.plist"
+    require_input "$framework/Modules/module.modulemap"
+    require_input "$framework/Headers/$name-Swift.h"
+    for arch in arm64 x86_64; do
+      verify_macho_has_arch "$framework/$name" "$arch"
+      require_input "$framework/Modules/$name.swiftmodule/$arch-apple-macos.swiftmodule"
+    done
   done
+  for name in "${PRIVATE_HEADER_MODULES[@]}"; do
+    require_input "$base/PrivateHeaders/$name/module.modulemap"
+  done
+  for name in "${WEAK_LIBRARIES[@]}"; do
+    require_input "$base/PrivateHeaders/$name/$name.tbd"
+  done
+  verify_idb_identity "$xc/idb-build.txt"
+  print_success "Verified idb modules and both architecture slices (arm64, x86_64)"
+}
 
-  print_success "XCFramework inputs include arm64 and x86_64 slices"
+function verify_idb_identity() {
+  local stamp="$1"
+  require_input "$stamp"
+  if ! idb_build_identity | cmp -s - "$stamp"; then
+    echo "❌ Cached idb inputs do not match the selected Xcode, revision or patches. Run scripts/build.sh dev." >&2
+    exit 1
+  fi
+}
+
+# Include only content, not absolute paths: the cache can move between worktrees.
+function idb_build_identity() {
+  local patch
+  xcodebuild -version || return 1
+  echo "$IDB_GIT_REF"
+  {
+    cat "$IDB_INPUTS" || return 1
+    for patch in "$IDB_PATCHES_DIR"/*.patch; do
+      [[ -f "$patch" ]] || continue
+      cat "$patch" || return 1
+    done
+  } | shasum -a 256
 }
 
 function verify_release_architectures() {
-  local output_base_dir="$1"
-  local frameworks_dir="${output_base_dir}/Frameworks"
-  local executable_path="${output_base_dir}/sim-use"
-  local expected_frameworks=("FBControlCore" "XCTestBootstrap" "FBSimulatorControl" "FBDeviceControl" "CompanionUtilities")
-
-  print_subsection "🧪" "Validating release artifact architectures"
-  verify_macho_has_arch "${executable_path}" "arm64"
-  verify_macho_has_arch "${executable_path}" "x86_64"
-
-  if [[ ! -d "${frameworks_dir}" ]]; then
-    echo "❌ Error: Frameworks directory not found under ${output_base_dir}"
-    exit 1
-  fi
-
-  for framework_name in "${expected_frameworks[@]}"; do
-    local framework_path="${frameworks_dir}/${framework_name}.framework"
-    if [[ ! -d "${framework_path}" ]]; then
-      echo "❌ Error: Expected framework missing from ${frameworks_dir}: ${framework_name}.framework"
-      exit 1
-    fi
-    local framework_binary
-    framework_binary="$(resolve_framework_binary "${framework_path}" "${framework_name}" || true)"
-    if [[ -z "${framework_binary}" ]]; then
-      echo "❌ Error: Could not locate framework binary in ${framework_path}"
-      exit 1
-    fi
-    verify_macho_has_arch "${framework_binary}" "arm64"
-    verify_macho_has_arch "${framework_binary}" "x86_64"
+  local base="$1" name arch
+  for arch in arm64 x86_64; do
+    verify_macho_has_arch "$base/sim-use" "$arch"
+    for name in "${FRAMEWORKS[@]}"; do
+      verify_macho_has_arch "$base/Frameworks/$name.framework/$name" "$arch"
+    done
   done
-
   print_success "Release artifacts include arm64 and x86_64 slices"
 }
 
@@ -613,8 +603,7 @@ Commands:
     Clean previous build products and derived data.
 
   frameworks
-    Build all IDB frameworks (CompanionUtilities, FBControlCore, XCTestBootstrap,
-    FBSimulatorControl, FBDeviceControl).
+    Build the frameworks listed in patches/idb/inputs.txt.
 
   install
     Install built frameworks and the idb PrivateHeaders modules to build_products/.
@@ -629,7 +618,7 @@ Commands:
     Code sign the sim-use executable with Developer ID.
 
   verify-xcframeworks
-    Verify XCFramework inputs include arm64 and x86_64 slices.
+    Verify the Xcode build, idb inputs, modules and both architecture slices.
 
   verify-arches
     Verify executable and frameworks include arm64 and x86_64 slices.
@@ -670,38 +659,43 @@ function cmd_clean() {
 
 function cmd_frameworks() {
   print_section "🔧" "Building Frameworks"
-  # CompanionUtilities must be built before FBSimulatorControl:
-  # FBSimulator.h imports CompanionUtilities-Swift.h and upstream's scheme
-  # dependency graph does not order the generated header for a bare
-  # xcodebuild invocation.
-  framework_build "CompanionUtilities" "${FBSIMCONTROL_PROJECT}" "${BUILD_OUTPUT_DIR}"
-  framework_build "FBControlCore" "${FBSIMCONTROL_PROJECT}" "${BUILD_OUTPUT_DIR}"
-  framework_build "XCTestBootstrap" "${FBSIMCONTROL_PROJECT}" "${BUILD_OUTPUT_DIR}"
-  framework_build "FBSimulatorControl" "${FBSIMCONTROL_PROJECT}" "${BUILD_OUTPUT_DIR}"
-  framework_build "FBDeviceControl" "${FBSIMCONTROL_PROJECT}" "${BUILD_OUTPUT_DIR}"
+  local name
+  verify_idb_identity "$FBSIMCONTROL_PROJECT/idb-build.txt"
+  mkdir -p "$DERIVED_DATA_PATH"
+  rm -f "$DERIVED_DATA_PATH/idb-build.txt"
+  for name in "${FRAMEWORKS[@]}"; do
+    framework_build "$name" "$FBSIMCONTROL_PROJECT" "$BUILD_OUTPUT_DIR"
+  done
+  cp "$FBSIMCONTROL_PROJECT/idb-build.txt" "$DERIVED_DATA_PATH/"
 }
 
 function cmd_install() {
   print_section "📦" "Installing Frameworks"
-  install_framework "CompanionUtilities" "${BUILD_OUTPUT_DIR}"
-  install_framework "FBControlCore" "${BUILD_OUTPUT_DIR}"
-  install_framework "XCTestBootstrap" "${BUILD_OUTPUT_DIR}"
-  install_framework "FBSimulatorControl" "${BUILD_OUTPUT_DIR}"
-  install_framework "FBDeviceControl" "${BUILD_OUTPUT_DIR}"
-  install_private_headers "${BUILD_OUTPUT_DIR}"
+  local name
+  verify_idb_identity "$DERIVED_DATA_PATH/idb-build.txt"
+  rm -f "$BUILD_OUTPUT_DIR/Frameworks/idb-build.txt"
+  for name in "${FRAMEWORKS[@]}"; do
+    install_framework "$name" "$BUILD_OUTPUT_DIR"
+  done
+  install_private_headers "$BUILD_OUTPUT_DIR"
+  cp "$DERIVED_DATA_PATH/idb-build.txt" "$BUILD_OUTPUT_DIR/Frameworks/"
 }
 
 function cmd_xcframeworks() {
   print_section "📦" "Creating XCFrameworks"
-  create_xcframework "CompanionUtilities" "${BUILD_OUTPUT_DIR}"
-  create_xcframework "FBControlCore" "${BUILD_OUTPUT_DIR}"
-  create_xcframework "XCTestBootstrap" "${BUILD_OUTPUT_DIR}"
-  create_xcframework "FBSimulatorControl" "${BUILD_OUTPUT_DIR}"
-  create_xcframework "FBDeviceControl" "${BUILD_OUTPUT_DIR}"
+  local name
+  verify_idb_identity "$BUILD_OUTPUT_DIR/Frameworks/idb-build.txt"
+  rm -f "$BUILD_OUTPUT_DIR/XCFrameworks/idb-build.txt"
+  for name in "${FRAMEWORKS[@]}"; do
+    create_xcframework "$name" "$BUILD_OUTPUT_DIR"
+  done
+  cp "$BUILD_OUTPUT_DIR/Frameworks/idb-build.txt" "$BUILD_OUTPUT_DIR/XCFrameworks/"
+  verify_xcframework_inputs "$BUILD_OUTPUT_DIR"
 }
 
 function cmd_executable() {
   print_section "⚡" "Building sim-use Executable"
+  verify_xcframework_inputs "$BUILD_OUTPUT_DIR"
   build_sim_use_executable "${BUILD_OUTPUT_DIR}"
 }
 
