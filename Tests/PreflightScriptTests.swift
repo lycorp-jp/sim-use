@@ -160,12 +160,65 @@ struct PreflightScriptTests {
         #expect(!result.output.contains("WARN"))
 
         let log = try String(contentsOf: fixture.logFile, encoding: .utf8)
-        #expect(log == "--version\ndevices --json\nui --json --device target-device\ndaemon stop --all\nui --json --device target-device\n")
+        #expect(log == "--version\ndevices --json\nui --json --device target-device\ndaemon stop --device target-device\nui --json --device target-device\n")
     }
 
-    private func runPreflight(fakeSimUse: URL) async throws -> (output: String, exitCode: Int32) {
-        try await CommandRunner.run(
-            "python3 skills/sim-use/scripts/preflight.py --device target-device --sim-use-bin \(fakeSimUse.path)",
+    @Test("UI recovery reports both failures without dumping screen content")
+    func uiFailureDetails() async throws {
+        let fixture = try makeFakeSimUse(
+            versionStamp: "0.16.0",
+            uiResponse: #"{"ok":false,"error":"No translation object","hint":"Wait a few seconds","data":{"outline":"private label"}}"#,
+            uiExitCode: 1,
+            retryScript: "echo 'Retry failed' >&2; exit 1"
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.tempRoot) }
+
+        let result = try await runPreflight(fakeSimUse: fixture.executable)
+
+        #expect(result.exitCode == 1)
+        #expect(result.output.contains("No translation object"))
+        #expect(result.output.contains("Wait a few seconds"))
+        #expect(result.output.contains("Retry failed"))
+        #expect(!result.output.contains("private label"))
+        #expect(!result.output.contains("--all"))
+    }
+
+    @Test("UI recovery stops only the auto-selected device and retries once")
+    func autoSelectedDeviceRecovers() async throws {
+        let fixture = try makeFakeSimUse(
+            versionStamp: "0.16.0",
+            uiResponse: #"{"ok":false,"error":"Read failed"}"#,
+            uiExitCode: 1,
+            retryScript: #"echo '{"ok":true}'; exit 0"#
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.tempRoot) }
+
+        let result = try await runPreflight(fakeSimUse: fixture.executable, autoSelect: true)
+
+        #expect(result.exitCode == 0)
+        #expect(result.output.contains("after autofix"))
+        let log = try String(contentsOf: fixture.logFile, encoding: .utf8)
+        #expect(log == "--version\ndevices --json\nui --json --device target-device\ndaemon stop --device target-device\nui --json --device target-device\n")
+    }
+
+    @Test("Without a device ID, recovery prompts for a target and leaves all daemons running")
+    func missingDeviceID() async throws {
+        let fixture = try makeFakeSimUse(versionStamp: "0.16.0", listedDeviceID: "")
+        defer { try? FileManager.default.removeItem(at: fixture.tempRoot) }
+
+        let result = try await runPreflight(fakeSimUse: fixture.executable, autoSelect: true)
+
+        #expect(result.exitCode == 1)
+        #expect(result.output.contains("--device"))
+        #expect(!result.output.contains("--all"))
+        let log = try String(contentsOf: fixture.logFile, encoding: .utf8)
+        #expect(!log.contains("daemon stop"))
+    }
+
+    private func runPreflight(fakeSimUse: URL, autoSelect: Bool = false) async throws -> (output: String, exitCode: Int32) {
+        let target = autoSelect ? "" : "--device target-device"
+        return try await CommandRunner.run(
+            "python3 skills/sim-use/scripts/preflight.py \(target) --sim-use-bin \(fakeSimUse.path)",
             allowFailure: true
         )
     }
@@ -174,7 +227,9 @@ struct PreflightScriptTests {
         versionStamp: String,
         versionExitCode: Int = 0,
         uiResponse: String = #"{"ok":true,"data":{"outline":"App: Test"}}"#,
-        uiExitCode: Int = 0
+        uiExitCode: Int = 0,
+        retryScript: String? = nil,
+        listedDeviceID: String = "target-device"
     ) throws -> (tempRoot: URL, executable: URL, logFile: URL) {
         let tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -187,7 +242,9 @@ struct PreflightScriptTests {
             versionStamp: versionStamp,
             versionExitCode: versionExitCode,
             uiResponse: uiResponse,
-            uiExitCode: uiExitCode
+            uiExitCode: uiExitCode,
+            retryScript: retryScript,
+            listedDeviceID: listedDeviceID
         ).write(to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
 
@@ -199,7 +256,9 @@ struct PreflightScriptTests {
         versionStamp: String,
         versionExitCode: Int,
         uiResponse: String,
-        uiExitCode: Int
+        uiExitCode: Int,
+        retryScript: String?,
+        listedDeviceID: String
     ) -> String {
         """
         #!/bin/bash
@@ -215,7 +274,7 @@ struct PreflightScriptTests {
             echo "devices must not receive --device" >&2
             exit 2
           fi
-          echo '{"ok":true,"data":{"devices":[{"deviceId":"target-device","name":"Test iPhone","platform":"ios","state":"Booted"}]}}'
+          echo '{"ok":true,"data":{"devices":[{"deviceId":"\(listedDeviceID)","name":"Test iPhone","platform":"ios","state":"Booted"}]}}'
           exit 0
         fi
 
@@ -224,13 +283,16 @@ struct PreflightScriptTests {
             echo "ui must receive --device" >&2
             exit 3
           fi
+          if grep -q '^daemon stop ' "\(logFile)"; then
+            \(retryScript ?? ":")
+          fi
           cat <<'PREFLIGHT_UI_RESPONSE'
         \(uiResponse)
         PREFLIGHT_UI_RESPONSE
           exit \(uiExitCode)
         fi
 
-        if [[ "$*" == "daemon stop --all" ]]; then
+        if [[ "$*" == "daemon stop --device target-device" ]]; then
           exit 0
         fi
 
