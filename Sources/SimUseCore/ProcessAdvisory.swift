@@ -74,3 +74,41 @@ public enum ProcessAdvisoryRenderer {
         return " (pid \(pid))"
     }
 }
+
+/// Both forms of `ui` already resolve the foreground package.
+package protocol ForegroundAppProviding {
+    var appPackage: String { get }
+}
+
+extension DescribeUIResult: ForegroundAppProviding {}
+
+/// The read after an action belongs to this request, not to the next command.
+/// Do not consult the alias cache: it can describe an app that has since exited.
+final class ProcessReminder: @unchecked Sendable {
+    @TaskLocal static var current: ProcessReminder?
+    private let lock = NSLock()
+    private var lastApp: String?
+
+    func observe(_ package: String?) {
+        lock.withLock { lastApp = package }
+    }
+
+    func visible(_ advisory: ProcessAdvisory, result: Any, homePackage: () -> String?) -> ProcessAdvisory {
+        let target: String?
+        switch result {
+        case let launch as AppControl.LaunchResult:
+            // The advisory predates the command. A new PID already disproves it.
+            target = launch.pid == nil ? launch.appId : nil
+        case let stop as AppControl.TerminateResult: target = stop.appId
+        case let install as AppControl.InstallResult: target = install.appId
+        default:
+            let front = (result as? ForegroundAppProviding)?.appPackage ?? lock.withLock { lastApp }
+            if let front, !front.isEmpty,
+               ForegroundLabel.systemShellName(forBundleId: front) != nil || homePackage() == front {
+                return advisory
+            }
+            target = front
+        }
+        return ProcessAdvisory(events: advisory.events, pending: advisory.pending.filter { $0.bundleId == target })
+    }
+}
