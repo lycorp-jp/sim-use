@@ -94,7 +94,8 @@ struct PhysicalDeviceRoutingTests {
             targeting: tap.targeting,
             duration: tap.duration,
             timing: tap.timing,
-            multiTouch: tap.multiTouch
+            multiTouch: tap.multiTouch,
+            expectation: tap.expect.expectation
         )
     }
 
@@ -113,6 +114,8 @@ struct PhysicalDeviceRoutingTests {
             (["--label", "Send", "--frame", "minY=0.7r"], "--frame"),
             (["--label", "Send", "--wait-timeout", "5"], "--wait-timeout"),
             (["--label", "Send", "--fingers", "2"], "--fingers"),
+            (["--label", "Send", "--expect", "Sent"], "--expect"),
+            (["#send", "--expect-gone", "Draft"], "--expect"),
         ]
         for (argv, fragment) in rejected {
             let error = try rejection(argv)

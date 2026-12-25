@@ -41,15 +41,16 @@ public enum JSONEnvelopeWriter {
     /// (Encodable strings always succeed), but stays non-throwing so
     /// callers can use it inside their own `catch` blocks without
     /// nesting another `do`.
+    /// An `ActionFailure` adds `sent`, and `settle` when the screen was
+    /// watched after the action.
     public static func writeError(
         _ error: Error,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        stats: OperationStats.Report? = nil,
         to handle: FileHandle = .standardOutput
     ) {
-        let envelope = ErrorEnvelope(
-            error: error.localizedDescription,
-            hint: (error as? HintProviding)?.hint
-        )
-        guard let encoded = try? makeEncoder().encode(envelope) else { return }
+        guard let encoded = try? encodeError(error, processAdvisory: processAdvisory, advisory: advisory, stats: stats) else { return }
         OutputStreamWriter.write(encoded + Data([0x0A]), to: handle)
     }
 
@@ -78,10 +79,21 @@ public enum JSONEnvelopeWriter {
     }
 
     /// Direct access for tests; see `encodeSuccess`.
-    public static func encodeError(_ error: Error) throws -> Data {
+    public static func encodeError(
+        _ error: Error,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        stats: OperationStats.Report? = nil
+    ) throws -> Data {
+        let failure = error as? ActionFailure
         let envelope = ErrorEnvelope(
             error: error.localizedDescription,
-            hint: (error as? HintProviding)?.hint
+            hint: (error as? HintProviding)?.hint,
+            sent: failure?.sent,
+            settle: failure?.settle,
+            advisory: advisory,
+            process: nonEmpty(processAdvisory),
+            stats: stats
         )
         return try makeEncoder().encode(envelope)
     }
@@ -116,13 +128,23 @@ private struct ErrorEnvelope: Encodable {
     let ok: Bool = false
     let error: String
     let hint: String?
+    let sent: Bool?
+    let settle: ActionObservation?
+    let advisory: CommandAdvisory?
+    let process: ProcessAdvisory?
+    let stats: OperationStats.Report?
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(ok, forKey: .ok)
         try container.encode(error, forKey: .error)
         if let hint { try container.encode(hint, forKey: .hint) }
+        if let sent { try container.encode(sent, forKey: .sent) }
+        if let settle { try container.encode(settle, forKey: .settle) }
+        if let advisory { try container.encode(advisory, forKey: .advisory) }
+        if let process { try container.encode(process, forKey: .process) }
+        if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, error, hint }
+    private enum CodingKeys: String, CodingKey { case ok, error, hint, sent, settle, advisory, process, stats }
 }

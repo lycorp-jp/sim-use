@@ -452,6 +452,7 @@ public enum DaemonClient {
             public let error: String?
             public let kind: DaemonErrorKind?
             public let hint: String?
+            public let sent: Bool?
         }
         let peek: Peek
         do {
@@ -460,6 +461,9 @@ public enum DaemonClient {
             throw DaemonClientError.malformedResponse(underlying: error)
         }
         if peek.ok { return response }
+        if let sent = peek.sent {
+            throw ActionFailure(message: peek.error ?? "", hint: peek.hint, sent: sent)
+        }
         throw DaemonClientError.remote(
             message: peek.error ?? "daemon returned ok=false with no error",
             kind: peek.kind ?? .other,

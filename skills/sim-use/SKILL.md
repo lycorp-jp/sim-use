@@ -22,7 +22,12 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 - *A whole new screen:* only the new `@N` are valid.
 - *`sent, no change`, `not settled`, `result unknown`,* or text was entered: wait for the result if needed, then run `ui`. Do not send the action again before that.
 
-**Late results:** use `wait`, not `sleep`:
+**Tap and confirm in one command** when you know the result:
+- `sim-use tap @N --expect 'Order placed'`: an element with this name must appear. Also `--expect-id`, `--expect-label-contains`.
+- `sim-use tap @N --expect-gone 'New order'`: for another page, a name that only the old page has. Not its title, which often becomes the back button.
+- *Exit 0:* confirmed; use the printed `@N`. *`The action was sent once, but …`:* read what changed, do not tap again before you know what it did. *`Nothing was sent`:* the screen already shows that result; name another one.
+
+**Late results of other actions:** use `wait`, not `sleep`:
 - **Same page:** `sim-use wait --label 'X' --device <id> && sim-use ui --device <id>`. Add `--absent` to wait for X to go away.
 - **Another page:** `sim-use wait --label 'X' --absent --device <id> && sim-use ui --device <id>` with a label unique to the old page that really goes away. Elements of the new page can appear while the old one is still listed, also when the action said `settled` (long animations). The new page can still be loading.
 - `wait` does not renumber your `@N`: if the screen changed during the wait, run `ui` before you use one.
