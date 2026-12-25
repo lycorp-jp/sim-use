@@ -77,6 +77,53 @@ struct AccessibilityNoAnswerTests {
         #expect(result == "screen")
     }
 
+    @Test("a calibration waits one time and keeps its fallback")
+    @MainActor
+    func calibration() async {
+        var requests = 0
+        func request() async throws {
+            try await AccessibilityRead.requests(udid: "U") {
+                requests += 1
+                throw CLIError(errorDescription: "No answer.")
+            }
+        }
+        let result = await UISpaceCalibrationLoader.load(
+            fallbackMessage: "native points",
+            logger: SimUseLogger(),
+            confirmSnapshot: { try? await request(); return nil },
+            readTree: { try await request(); return .identity(advisory: nil) }
+        )
+        #expect(requests == 1)
+        #expect(result.advisory?.kind == .orientationCalibrationFallback)
+        #expect(result.advisory?.message == "native points")
+    }
+
+    @Test("a point without an element still lets a calibration read the tree")
+    @MainActor
+    func calibrationAfterMiss() async {
+        let result = await UISpaceCalibrationLoader.load(
+            fallbackMessage: "native points",
+            logger: SimUseLogger(),
+            confirmSnapshot: {
+                try? await AccessibilityRead.requests(udid: "U") { throw FBAccessibilityError.noTranslationObject }
+                return nil
+            },
+            readTree: { try await AccessibilityRead.requests(udid: "U") { .identity(advisory: nil) } }
+        )
+        #expect(result.advisory == nil)
+    }
+
+    @Test("a calibration inside a read does not hide that the read has no answer")
+    func calibrationInsideRead() async {
+        await #expect(throws: AccessibilityNoAnswerError.self) {
+            try await AccessibilityRead.run {
+                await AccessibilityRead.waitingOnce {
+                    try? await AccessibilityRead.requests(udid: "U") { throw CLIError(errorDescription: "No answer.") }
+                }
+            }
+        }
+    }
+
     @Test("the error says what to do, and the daemon does not send the command again")
     func text() {
         let error = AccessibilityNoAnswerError(udid: "U", detail: "The service did not answer in 5 seconds.")

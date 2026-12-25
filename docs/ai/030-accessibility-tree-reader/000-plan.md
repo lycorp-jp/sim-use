@@ -74,6 +74,12 @@ Hint: The app or the simulator can be busy. Run the command again one time.
 An action that was already sent does not fail: it reports that the screen after
 it is not known (019).
 
+This rule is for the result of a read. An action that needs the orientation
+before it, such as a tap at a point, keeps what it did: without an answer it
+uses the orientation from CoreDevice, or it goes on with a warning. It only
+waits one time now (`AccessibilityRead.waitingOnce`). Before, the check of the
+last `ui` and the read of the tree each waited.
+
 A late answer cannot become the answer of another request. Each request has its
 own completion and its own variable for the answer, and nobody reads that
 variable after the time is over.

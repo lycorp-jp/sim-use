@@ -27,6 +27,17 @@ final class AccessibilityRead: @unchecked Sendable {
         }
     }
 
+    /// Runs steps that have an answer of their own when the service does not
+    /// answer, such as the calibration of an action. They do not fail, but
+    /// they wait for a request without an answer only one time.
+    static func waitingOnce<T>(
+        isolation: isolated (any Actor)? = #isolation, _ body: () async -> T
+    ) async -> T {
+        // Inside a read, the read must see the failure.
+        guard current == nil else { return await body() }
+        return await $current.withValue(AccessibilityRead(), operation: body)
+    }
+
     /// Runs requests of `TranslatorClient`, which throws a `CLIError` only
     /// when there is no answer.
     static func requests<T>(udid: String, _ body: () async throws -> T) async throws -> T {
