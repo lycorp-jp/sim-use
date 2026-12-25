@@ -5,10 +5,9 @@
 [scroll-pages.json](../../../Tests/Fixtures/scroll-pages.json) has 185 different
 pages that `ui` printed for real apps on iOS 27.2: 109 narrower than 600 points
 (iPhone and the closed Duo) and 76 wide (iPad mini and the open Duo). It has
-only frames, roles, lists and regions, no text. The pages
-were saved with different builds, so they show layouts, not the result of a
-build. `ScrollColumnTests` compares the area of the old and the new rule on each
-page:
+only frames, roles, lists and regions, no text. The pages were saved with
+different builds, so they show layouts, not the result of a build.
+`ScrollColumnTests` compares the area of the old and the new rule on each page:
 
 | Pages | Same area | One pane | Error with choices |
 | --- | --- | --- | --- |
@@ -31,9 +30,9 @@ swiped again. The six landscape pages were added after that.
 
 ## Simulators
 
-iOS 27.2. The old build is a clean main at `b01e11c`, the new build is
-`4eaefd4`. The bar with keyboard suggestions was in front of both panes in the
-runs with the grid.
+iOS 27.2. The old build is a clean main at `b01e11c`. All runs of the new build
+in the table used `9e67f42`, with main at `de34055` merged in. The bar with
+keyboard suggestions was in front of both panes in the runs with the grid.
 
 | Page | Old | New |
 | --- | --- | --- |
@@ -43,13 +42,15 @@ runs with the grid.
 | Duo, Settings | Only the sidebar is used | Error with two areas. Each one copied scrolls its own pane |
 | iPad mini in landscape, Settings and Contacts | `scroll_region` without a usable area | Error with two areas. Each one copied scrolls its own pane |
 
-The runs of the new build with an empty detail, Settings and Contacts used
-`a75c411`. The later change only affects panes with lists that the outline
-numbers, and gives the same result on all saved pages. An independent check repeated
-the Duo runs with `4eaefd4` and got the same results.
+An independent check of the Duo pages with the grid, and of the new build in
+Settings, used `b01e11c` and `4eaefd4` and got the same results.
 
-The right pane of Contacts needs about 4.7 s to come to rest, which is near the
-time limit of a scroll without a target. With the same `--in`, both builds in
-turn, 1 of 6 runs of each build ended with `scroll_timeout`. This is not new.
+The right pane of Contacts moves, but it needs about 3 s to come to rest, which
+is the limit after a scroll without a target. Thus `scroll down --in` often ends
+with `scroll_timeout` there. The rate changes with the state of the simulator,
+from 1 of 6 to 8 of 8 for the same old build. With the builds in turn, it was 8
+of 8 with `b01e11c`, 7 of 8 with `de34055` and 7 of 8 with `9e67f42`. This is
+not new. A search with a target uses the full time limit and found its target in
+3 of 3 runs.
 
 In portrait, both panes of Settings fit on the iPad mini and nothing can scroll.
