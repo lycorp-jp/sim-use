@@ -281,6 +281,7 @@ struct ScrollEngineTests {
         } catch let failure as ScrollFailure {
             let code = ["read", "app"].contains(reason) ? "scroll_unknown" : reason
             #expect(failure.localizedDescription.hasPrefix(code))
+            if reason == "scroll_no_movement" { #expect(failure.localizedDescription.contains("No match.")) }
             #expect(failure.hint != nil)
         }
         #expect(fixture.sent == (reason == "scroll_timeout" ? 0 : reason == "scroll_end" ? 3 : 1))

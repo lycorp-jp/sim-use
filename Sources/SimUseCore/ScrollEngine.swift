@@ -216,7 +216,7 @@ package enum ScrollEngine {
                         throw ScrollFailure("scroll_end: Reached the end of the list after \(distance). No match.",
                                             "Check the target or scroll in the opposite direction.")
                     }
-                    throw ScrollFailure("scroll_no_movement: No visible movement on scroll \(count) \(direction).",
+                    throw ScrollFailure("scroll_no_movement: No match. No visible movement on scroll \(count) \(direction).",
                                         "Check the direction or select a list with --in x,y,width,height.")
                 }
                 advanced = advanced || current.advanced(from: previous, in: area, direction: options.direction)
