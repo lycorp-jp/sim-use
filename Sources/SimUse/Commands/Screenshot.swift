@@ -21,13 +21,21 @@ struct Screenshot: SimUseExecutableCommand {
 
     static let configuration = CommandConfiguration(
         commandName: "screenshot",
-        abstract: "Capture a screenshot from the simulator display and save it as a PNG file"
+        abstract: "Capture a screenshot from the device display and save it as a PNG file",
+        discussion: """
+        On an iOS Simulator the image has the size and orientation of the
+        `ui` coordinates. On Android both use pixels. So a point in the image
+        is a point for `tap --point`. When small text is not readable, use
+        --full-resolution.
+        """
     )
 
     @OptionGroup var device: DeviceOptions
 
     @Option(help: "Output PNG file path. Defaults to 'Simulator Screenshot - <device name> - <timestamp>.png' in the current directory.")
     var output: String?
+
+    @OptionGroup var options: ScreenshotOptions
 
     @OptionGroup var json: JSONOutputOptions
 
@@ -42,10 +50,7 @@ struct Screenshot: SimUseExecutableCommand {
     var daemonBypass: Bool { true }
 
     func format(_ result: ExecutionResult) -> CommandOutput {
-        CommandOutput(
-            stdout: result.path + "\n",
-            stderr: "Screenshot saved to \(result.path)\n"
-        )
+        result.output
     }
 
     func execute() async throws -> ExecutionResult {
@@ -78,6 +83,7 @@ struct Screenshot: SimUseExecutableCommand {
         var sub = IOSSimScreenshotCommand()
         sub.output = output
         sub.device = device
+        sub.options = options
         sub.json = json
         return sub
     }
@@ -88,7 +94,7 @@ struct Screenshot: SimUseExecutableCommand {
         let url = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try png.write(to: url)
-        return ExecutionResult(path: url.path)
+        return ExecutionResult(path: url.path, image: ScreenshotImage(png: png, matchesUI: true))
     }
 
     private func resolveAndroidOutputPath(serial: String) -> String {

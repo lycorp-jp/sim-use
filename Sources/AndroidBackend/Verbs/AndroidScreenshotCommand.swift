@@ -16,13 +16,28 @@ public struct AndroidScreenshotCommand: SimUseExecutableCommand {
     @Option(name: .customLong("output"), help: "Output path. `-` writes raw PNG bytes to stdout (incompatible with --json). Default: ./screenshot.png")
     public var output: String = "screenshot.png"
 
-    @Flag(name: .customLong("json"), help: "Emit the unified `{ok, data: {path}}` envelope on success. Mirrors the iOS-side `sim-use ios screenshot --json` shape. Incompatible with `--output -` (the PNG bytes would collide with the envelope on stdout).")
+    /// The image and `ui` both use pixels here, so the flag changes nothing.
+    @OptionGroup public var options: ScreenshotOptions
+
+    @Flag(name: .customLong("json"), help: "Emit the unified `{ok, data: {path, width, height, matchesUI}}` envelope on success. Mirrors the iOS-side `sim-use ios screenshot --json` shape. Incompatible with `--output -` (the PNG bytes would collide with the envelope on stdout).")
     public var jsonOutput: Bool = false
 
     public init() {}
 
+    /// `width`, `height` and `matchesUI` are the fields of
+    /// `ScreenshotImage`, as on iOS.
     public struct ExecutionResult: Codable {
         public let path: String
+        public let width: Int?
+        public let height: Int?
+        public let matchesUI: Bool?
+
+        public init(path: String, image: ScreenshotImage? = nil) {
+            self.path = path
+            width = image?.width
+            height = image?.height
+            matchesUI = image?.matchesUI
+        }
     }
 
     public var simulatorUDIDForDaemon: String? { device.resolved }
@@ -53,7 +68,7 @@ public struct AndroidScreenshotCommand: SimUseExecutableCommand {
         }
         let url = URL(fileURLWithPath: output)
         try pngData.write(to: url)
-        return ExecutionResult(path: url.path)
+        return ExecutionResult(path: url.path, image: ScreenshotImage(png: pngData, matchesUI: true))
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {

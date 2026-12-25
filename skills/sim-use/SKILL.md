@@ -31,7 +31,8 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 **Keep output small:**
 - Use the text outline, also to check typed text. `--json --no-raw` can be ten times larger; use it only for exact frames or text that the outline cut (labels at 60 characters, values at 30).
 - Take a screenshot only for a visual question (color, image, layout) or a control that `ui` does not list.
-- An iOS screenshot is in pixels, `--point` takes points: divide by the screen scale (often 3).
+- When `screenshot` prints ``same coordinates as `ui` `` (on stderr; with `--json`: `matchesUI`), use a point of the image for `--point` as it is. When it prints a size and `not the coordinates`, do not convert: follow the `[i]` line. An older version prints no size: there an iOS image is in pixels, so divide by the screen scale (often 3).
+- If small text in the image is not readable: `sim-use screenshot --full-resolution`. Do not take points from that image.
 - Do not run `ui` twice without an action or a wait between.
 
 ## Common moves

@@ -60,6 +60,7 @@ docs/ai/NNN-<slug>/
 | 022 | [batch-target-rest](022-batch-target-rest/000-investigation.md) | 2026-12-24 | A batch tap by name waits until its target stays at one place, so it does not hit the old page or a sheet that takes no touch yet. |
 | 023 | [deep-read](023-deep-read/000-design.md) | 2026-12-24 | `ui` also reads the deeper tree that an app gives to a test client when the normal tree shows a sign that it has more, such as a map or a date picker; `--deep-read auto\|on\|off`. |
 | 024 | [tree-cycles](024-tree-cycles/000-investigation.md) | 2026-12-24 | `ui` crashed while Control Center was open, because an element was its own child; the walk skips a child that is above itself. |
+| 026 | [screenshot-points](026-screenshot-points/000-plan.md) | 2026-12-25 | An iOS Simulator screenshot has the size and the orientation of the `ui` coordinates; `--full-resolution` gives the raw image. |
 
 ## History
 

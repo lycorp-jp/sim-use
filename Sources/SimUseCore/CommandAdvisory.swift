@@ -18,6 +18,17 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         /// "Resizable" display while every simulator primitive sim-use
         /// drives is bound to the main display (issue #143).
         case resizableAppSession = "resizable_app_session"
+        /// CoreDevice did not report the rotation of the display, which the
+        /// screenshot of the main display or a tap on the inner display needs.
+        case screenshotOrientationUnknown = "screenshot_orientation_unknown"
+        /// The app does not fill the display: `ui` starts at the corner of
+        /// the app, the screenshot at the corner of the display.
+        case screenshotAppInset = "screenshot_app_inset"
+        /// The app and the screenshot have opposite orientations: the
+        /// interface turned during the capture.
+        case screenshotTurned = "screenshot_turned"
+        /// The app could not be read, so nothing confirms the coordinates.
+        case screenshotAppUnknown = "screenshot_app_unknown"
     }
 
     public let kind: Kind
