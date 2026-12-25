@@ -13,7 +13,7 @@ iPhone 17 Pro, iOS 26.5, release build, daemon off:
 
 | Case | `9e4122d` | Now |
 | --- | --- | --- |
-| `long.html`, `ui` 0.8 s after the finger is lifted: page lost | 7 of 8 | 0 of 22 |
+| `long.html`, `ui` 0.8 s after the finger is lifted: page lost | 7 of 8 | 0 of 11, and 0 of 11 again after the review changes |
 | The same reads: elements listed twice | — | 0 |
 | The same reads: time | 2.6 to 3.0 s | 2.9 to 6.3 s, mostly 4.7 s |
 | `long.html`, 4 s after the finger is lifted | 0 of 9 lost | 0 of 7 lost, 2.4 to 2.7 s |
@@ -24,7 +24,10 @@ left out. The scene `ios-safari-scrolled` was used with the daemon.
 
 The scenes `ios-web-view`, `ios-safari`, `ios-safari-icons`, `ios-safari-long`,
 `ios-safari-banner`, `ios-sheet` and `ios-popover` gave the same problems and
-operations before and after: `compare` says 0 worse, 0 better.
+operations before and after: `compare` says 0 worse, 0 better. The same holds
+after the review changes and the merge of main, against `dff5afa`. For
+`ios-safari-scrolled`, `compare` lists `otherReads` as worse (0 to 24 for each
+read): the elements are now kept, so their attributes are read.
 
 `ShareSheetTests/copy` and
 `RemoteContentRecoveryTests/describeUIRecoversPicker` pass, so the real share
