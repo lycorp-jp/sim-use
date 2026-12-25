@@ -6,7 +6,7 @@ Examples only. `sim-use <verb> --help` has the options of the installed version.
 
 | Namespace | Scope | Examples |
 |---|---|---|
-| `sim-use <verb>` | Cross-platform (iOS + Android) | `ui`, `tap`, `swipe`, `type`, `button`, `gesture`, `screenshot`, `record-video`, `stream-video`, `app-state` |
+| `sim-use <verb>` | Cross-platform (iOS + Android) | `ui`, `tap`, `scroll`, `swipe`, `type`, `button`, `gesture`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state` |
 | `sim-use ios <verb>` | iOS Simulator only | `key`, `key-combo`, `key-sequence`, `batch` |
 | `sim-use android <verb>` | Android device only | `init`, `devices`, `ping` |
 
@@ -17,6 +17,17 @@ A Linux build drives Android only: `sim-use ios …`, `record-video`, `stream-vi
 `--device` is optional. Resolution order: `--device` flag → `$SIM_USE_DEVICE` env → only live daemon → only booted simulator.
 
 When multiple devices exist, pass `--device <UDID>` explicitly. Run `sim-use devices` to list all connected devices across platforms.
+
+## Apps
+
+```bash
+sim-use install build/MyApp.app         # .apk on Android; stops the app, keeps its data, does not launch it
+sim-use launch com.example.app          # prints the first screen with @N; a running app comes to the front
+sim-use launch com.example.app --restart -- -SkipOnboarding YES   # app arguments: iOS Simulator only
+sim-use terminate com.example.app       # not running is not an error
+```
+
+If `launch` says that the process exited, treat it as a crash: see `crash-awareness.md`.
 
 ## Selectors
 
@@ -70,8 +81,8 @@ iOS `type` diagnostics omit input text in 0.16.1 and later; older builds can pri
 ## Gestures and timing
 
 ```bash
-sim-use gesture scroll-up           # scroll-up = content moves up = page down
-sim-use gesture scroll-down         # page up
+sim-use scroll down                 # show more below
+sim-use scroll up --until "Privacy" # search above
 sim-use swipe --from 50,500 --to 350,500
 sim-use long-press @5               # default 0.8s hold
 sim-use long-press --label "Photos" # selector targeting
@@ -84,7 +95,7 @@ sim-use tap @5 --pre-delay 0.3      # wait before tapping
 
 Note: some Android apps render long-press menus in a `PopupWindow` overlay that the bridge's `describe-ui` cannot walk — verify with a screenshot when this matters.
 
-**Naming gotcha:** `scroll-up` scrolls the *content* up (like swiping up), which shows content *below* — it's "page down" in reading order.
+Add `--max-scrolls 4` to limit a search. With `--json`, check `data.matches` and use the unique match’s `aliases.at` for the next tap.
 
 ## Pinch and rotate (two-finger gestures)
 

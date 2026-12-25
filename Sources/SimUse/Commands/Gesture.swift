@@ -30,8 +30,6 @@ struct Gesture: SimUseExecutableCommand {
           pinch-in, pinch-out, rotate-cw, rotate-ccw
 
         Examples:
-          sim-use gesture scroll-up --udid SIMULATOR_UDID
-          sim-use gesture scroll-down --duration 1.5 --udid SIMULATOR_UDID
           sim-use gesture swipe-from-left-edge --screen-width 430 --screen-height 932 --udid SIMULATOR_UDID
           sim-use gesture pinch-out --scale 2.5 --radius 100 --udid SIMULATOR_UDID
           sim-use gesture rotate-cw --angle 45 --udid SIMULATOR_UDID
@@ -50,7 +48,7 @@ struct Gesture: SimUseExecutableCommand {
         """
     )
 
-    @Argument(help: "The gesture preset to perform.")
+    @Argument(help: "Gesture preset. The four scroll-* presets are deprecated. Use sim-use scroll in the opposite direction.")
     var preset: GesturePreset
 
     @Option(name: .customLong("screen-width"), help: "Canvas width for the preset math. iOS single-finger presets: visual space, auto-detected by default (390 fallback); iOS pinch/rotate presets: the same visual canvas by default, device-native portrait with a fixed 390 default under --coordinate-space native. Android: real display pixels, auto-detected for all presets.")
@@ -102,6 +100,8 @@ struct Gesture: SimUseExecutableCommand {
     @OptionGroup var json: JSONOutputOptions
 
     var jsonOutput: Bool { json.enabled }
+
+    func clientPreflight() async { preset.warnIfDeprecated() }
 
     mutating func resolveDeferredArguments() throws {
         try device.resolve(allowPhysical: true)

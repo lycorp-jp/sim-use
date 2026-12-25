@@ -39,6 +39,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
     @OptionGroup public var settle: SettleOptions
 
+    @OptionGroup public var expect: ExpectOptions
+
     @OptionGroup public var device: DeviceOptions
 
     @OptionGroup public var json: JSONOutputOptions
@@ -64,7 +66,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         return filter.isEmpty ? nil : filter
     }
 
-    public struct ExecutionResult: Codable, CommandAdvisoryProviding {
+    public struct ExecutionResult: Codable, CommandAdvisoryProviding, ActionFailureProviding {
         /// Dispatch coordinates. Present on simulator and Android
         /// results; nil on physical-iOS results — the audit channel has
         /// no geometry, so a routed physical tap reports the matched
@@ -87,6 +89,11 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         /// What the screen did after the tap was sent. Nil with
         /// `--no-wait` and on physical iOS.
         public var settle: ActionObservation? = nil
+        /// Whether the result that the caller named came. Nil when none
+        /// was named.
+        public var expect: ExpectationResult? = nil
+
+        public var actionFailure: ActionFailure? { ActionFailure(expect: expect, settle: settle) }
 
         public init(x: Double, y: Double, commandAdvisory: CommandAdvisory? = nil) {
             self.x = x
@@ -127,7 +134,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         /// The success line, followed by what changed on the screen
         /// when the tap waited for it.
         public var outputText: String {
-            settle.map { summaryLine + "\n" + $0.text } ?? summaryLine
+            ActionObservation.text(settle, expect: expect).map { summaryLine + "\n" + $0 } ?? summaryLine
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -139,6 +146,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             case identifier
             case kind
             case settle
+            case expect
         }
     }
 
@@ -153,6 +161,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         try timing.validate()
         try TapTimingOptions.validateDuration(duration)
         try multiTouch.validate()
+        try expect.validate(settle: settle)
     }
 
     public func execute() async throws -> ExecutionResult {
@@ -165,6 +174,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             device: device,
             json: json,
             settle: settle,
+            expectation: expect.expectation,
             deepRead: deepRead.mode,
             touch: .activation
         )
@@ -178,6 +188,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     /// wrapper-definition trap (#41/#42) cannot occur on this path.
     /// Callers are expected to have run the shared validators first.
     /// `deepRead` is nil when the caller did not name a mode.
+    /// `expectation` needs a `settle` that waits (`ExpectOptions.validate`).
     public static func performTap(
         alias: String?,
         targeting: TapTargetingOptions,
@@ -187,12 +198,16 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         device: DeviceOptions,
         json: JSONOutputOptions,
         settle: SettleOptions,
+        expectation: ActionExpectation? = nil,
         deepRead: DeepReadMode?,
         touch: AccessibilityTargetResolver.TouchPolicy
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
         // The caller's last read, before anything is sent.
-        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
+        // An expected result needs the reads before and after the tap to be
+        // of the same kind, so a mode that the caller names is for both.
+        let watch = IOSSimActionSettle.begin(
+            udid: device.resolved, options: settle, deepRead: expectation == nil ? nil : deepRead)
         let deepReadMode = deepRead ?? .ofLastRead(udid: device.resolved)
         let jsonOutput = json.enabled
         let frameFilter = Self.frameFilter(from: targeting)
@@ -216,13 +231,39 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         // are too unless `--coordinate-space native` opts out.
         let calibration: OrientationCalibration?
 
+        var delayed = false
         func delayIfRequested() async throws {
+            guard !delayed else { return }
+            delayed = true
             if let preDelay = timing.preDelay, preDelay > 0 {
                 logger.info().log("Pre-delay: \(preDelay)s")
                 try await HostWait.pause(for: .seconds(preDelay))
             }
         }
-        var delayedBeforeVerification = false
+
+        // The screen that the expected result is compared with. It has to be
+        // the one that gets the tap, so the delay is over before it is read,
+        // and a selector takes the read that found its target.
+        var before: WaitSnapshot?
+        var rootsProvider: AccessibilityPoller.CalibratedRootsProvider?
+        if expectation != nil, let watch {
+            try await delayIfRequested()
+            var findsTargetLive = !targeting.hasExplicitCoordinates
+            if let alias {
+                if case .id = OutlineAliasResolver.parse(alias) { findsTargetLive = true } else { findsTargetLive = false }
+            }
+            if !findsTargetLive {
+                before = try await watch.readBefore(logger: logger)
+            } else {
+                rootsProvider = { _ in
+                    let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
+                        for: device.resolved, logger: logger, includeRaw: false, deepRead: deepReadMode)
+                    before = watch.snapshot(report: fetched.deepRead, outline: IOSSimDescribeUICommand.render(fetched, udid: device.resolved).outline)
+                    return (try AccessibilityFetcher.roots(of: fetched), fetched.calibration)
+                }
+            }
+        }
+
         if let alias {
             switch OutlineAliasResolver.parse(alias) {
             case .at, .list:
@@ -230,7 +271,6 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     let (_, entry, payload) = try OutlineAliasResolver.resolveWithPayload(alias, udid: device.resolved)
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
-                    delayedBeforeVerification = true
                     let (match, observation) = try await verifiedTarget(entry, cached: payload, touch: touch) { point in
                         try await AccessibilityFetcher.fetchAccessibilityInfo(
                             for: payload.udid, point: point, logger: logger, includeRaw: false, deepRead: deepReadMode)
@@ -263,6 +303,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                         pollInterval: timing.pollInterval,
                         elementType: targeting.elementType,
                         frameFilter: frameFilter,
+                        rootsProvider: rootsProvider,
                         deepRead: deepReadMode,
                         touch: touch,
                         logger: logger
@@ -319,6 +360,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     pollInterval: timing.pollInterval,
                     elementType: targeting.elementType,
                     frameFilter: frameFilter,
+                    rootsProvider: rootsProvider,
                     deepRead: deepReadMode,
                     touch: touch,
                     logger: logger
@@ -358,7 +400,10 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             logger.info().log("Orientation \(calibration.orientation.rawValue): dispatching HID at (\(dispatchPoint.x), \(dispatchPoint.y))")
         }
 
-        if !delayedBeforeVerification { try await delayIfRequested() }
+        try await delayIfRequested()
+
+        // Throws when the screen cannot show the result: nothing is sent.
+        let expecting = try before.flatMap { before in try expectation?.begin(before: before) }
 
         if multiTouch.fingers == 2 {
             // Finger geometry is defined in UI space (offsets relative to
@@ -439,7 +484,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
         logger.info().log("Tap completed successfully")
         var result = ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
-        result.settle = await watch?.observe(logger: logger)
+        let observation = await watch?.observe(expecting: expecting, logger: logger)
+        result.settle = observation
+        result.expect = observation.flatMap { expecting?.result($0) }
         return result
     }
 

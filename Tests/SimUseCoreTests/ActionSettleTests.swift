@@ -482,6 +482,44 @@ struct ActionSettleTests {
         #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [4])
     }
 
+    @Test("a launch gives the whole screen without an earlier read, and with one that is the same")
+    func launchGivesWholeScreen() async throws {
+        let home = try temporaryHome()
+        var launch = quick
+        launch.wholeScreen = true
+        let screen = [entry("Hello", at: 1), entry("Next", at: 2, y: 50)]
+        let text = "App: Fixture\n  @1  Button  \"Hello\"\n  @2  Button  \"Next\""
+
+        var baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        #expect(baseline.items == nil)
+        var result = await Stage { _ in screen }.observe(baseline: nil, highest: baseline.highest, settings: launch)
+        var observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(screen, app: "app.one"), screen: text, udid: "u", home: home)
+        #expect(observation.outcome == .noBaseline)
+        #expect(observation.added == 0)
+        #expect(observation.screen == text)
+        #expect(observation.aliasesUsable)
+        #expect(!observation.text.contains("sim-use ui") && !observation.text.contains("last read"))
+        #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [1, 2])
+
+        baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        result = await Stage { _ in screen }.observe(baseline: screen, highest: baseline.highest, settings: launch)
+        observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(screen, app: "app.one"), screen: text, udid: "u", home: home)
+        #expect(observation.outcome == .noChange)
+        #expect(observation.screen == text)
+        #expect(!observation.text.contains("sim-use wait"))
+    }
+
+    @Test("a launch whose screen does not come to rest gives no numbers")
+    func launchNotSettled() async {
+        var launch = quick
+        launch.wholeScreen = true
+        let stage = Stage { time in [entry("Frame \(Int(time * 10))", at: 1)] }
+        let result = await stage.observe(baseline: nil, settings: launch)
+        #expect(result.observation.outcome == .notSettled)
+        #expect(!result.observation.aliasesUsable)
+        #expect(result.settled == nil)
+    }
+
     @Test("a button with another identifier at the place of an old one does not get its number")
     func otherButtonAtTheSamePlace() async throws {
         func button(_ label: String, id: String, at: Int) -> Outline.Entry {
@@ -525,6 +563,11 @@ struct ActionSettleTests {
         #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [2])
         #expect(observation.text.contains("Another app is in front now (app.one -> app.two)."))
         #expect(observation.text.contains("Every @N above is new"))
+
+        // The same outline in another app keeps the advice, although the screen is given.
+        let same = await Stage { _ in before }.observe(baseline: before, settings: quick)
+        let unchanged = ActionSettle.conclude(same, baseline: baseline, payload: payload(before, app: "app.two"), screen: "S", udid: "u", home: home)
+        #expect(unchanged.outcome == .noChange && unchanged.text.contains("This does not prove that the action had no effect."))
     }
 
     @Test("more changes than the limit: the text is the new screen, and nothing of the old one")

@@ -76,6 +76,28 @@ struct TapValidationParityTests {
         }
     }
 
+    @Test("the --expect options are checked on every tap surface, and long-press does not have them")
+    func expectOptions() {
+        let rejected: [([String], String)] = [
+            (["--expect", "a", "--expect-id", "b"], "Use only one of"),
+            (["--expect", "a", "--no-wait"], "--no-wait"),
+            (["--expect-timeout", "2"], "needs --expect"),
+        ]
+        for (options, fragment) in rejected {
+            let argv = ["--label", "x"] + options + Self.udid
+            for message in [
+                failureMessage(Tap.self, argv), failureMessage(IOSSimTapCommand.self, argv), failureMessage(AndroidTapCommand.self, argv),
+            ] {
+                #expect(message?.contains(fragment) == true, "message for \(options): '\(message ?? "nil")'")
+            }
+        }
+        let valid = ["--label", "x", "--expect", "a", "--expect-gone", "b", "--expect-timeout", "2"] + Self.udid
+        #expect(failureMessage(Tap.self, valid) == nil)
+        #expect(failureMessage(IOSSimTapCommand.self, valid) == nil)
+        #expect(failureMessage(AndroidTapCommand.self, valid) == nil)
+        #expect(failureMessage(LongPress.self, valid) != nil)
+    }
+
     @Test("a kitchen-sink valid argv parses on every surface")
     func acceptedParityAcrossSurfaces() {
         // One selector + type filter + frame + full timing block —

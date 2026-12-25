@@ -91,6 +91,7 @@ ios_verb() {
         DescribeUI) extra="DeepReadTests SideBarOutlineTests" ;;
         MultiTouch) extra="TouchTests UICoordinateDefaultTests" ;;
         Rotate) extra="OrientationTests UICoordinateDefaultTests" ;;
+        Scroll) add_ios GestureTests/scroll; return 0 ;;
         Tap|Swipe|Touch|Gesture) extra="UICoordinateDefaultTests" ;;
         LongPress) extra="TouchTests" ;;
         RecordVideo|StreamVideo) extra="$IOS_VIDEO" ;;
@@ -109,7 +110,7 @@ ios_verb() {
 android_verb() {
     local verb="$1"
     case "$verb" in
-        Swipe|Scroll) add_android AndroidSwipeScrollTests ;;
+        Swipe|Scroll|ScrollUntil) add_android AndroidSwipeScrollTests ;;
         # The pinch presets are covered by the multi-touch suite.
         Gesture) add_android AndroidSwipeScrollTests AndroidMultiTouchTests ;;
         # The Android paste command is exercised by the type suite.
@@ -184,6 +185,8 @@ plan_for_file() {
             else
                 add_ios $IOS_SMOKE; add_android $ANDROID_SMOKE; note "$file" "smoke"
             fi ;;
+        Sources/SimUseCore/ScrollEngine.swift|Sources/SimUseCore/ScrollRegion.swift|Sources/SimUseCore/Options/ScrollOptions.swift)
+            add_ios GestureTests/scroll; add_android AndroidSwipeScrollTests; note "$file" "scroll suites" ;;
         # The wait loop and its flags are shared by both platforms.
         Sources/SimUseCore/WaitEngine.swift|Sources/SimUseCore/Options/WaitOptions.swift)
             add_ios WaitTests; add_android AndroidWaitTests; note "$file" "wait suites" ;;
