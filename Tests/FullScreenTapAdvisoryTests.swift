@@ -41,6 +41,9 @@ struct FullScreenTapAdvisoryTests {
         )
         #expect(message?.contains("100%") == true)
         #expect(message?.contains("Flutter wrapper") == true)
+        #expect(message?.contains("sim-use ui --device <UDID>") == true)
+        #expect(message?.contains("@N") == true)
+        #expect(message?.contains("--point") == true)
     }
 
     @Test("warns at the 90% threshold")

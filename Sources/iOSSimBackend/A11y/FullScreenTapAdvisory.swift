@@ -31,6 +31,7 @@ public enum FullScreenTapAdvisory {
         let pct = Int((min(fraction, 1.0) * 100).rounded())
         return "The element matching '\(query)' covers ~\(pct)% of the screen; " +
             "tapping its center may hit a full-screen wrapper rather than the intended control. " +
-            "Use a positional @N/#N alias or explicit -x/-y coordinates."
+            "Check the result with `sim-use ui --device <UDID>` first. " +
+            "If the tap missed, use the intended control's current @N or #N, or verified coordinates (--point x,y or -x/-y)."
     }
 }

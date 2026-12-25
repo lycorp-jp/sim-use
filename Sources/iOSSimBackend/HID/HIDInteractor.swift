@@ -204,7 +204,9 @@ public struct HIDInteractor {
                 CLIError(errorDescription: """
                 HID event delivery timed out after \(timeoutMs) ms; the connection to \
                 simulator \(udid) may be dead (rebooted mid-command?). The cached \
-                connection is dropped and rebuilt on the next command.
+                connection is dropped and rebuilt on the next command. Some input may \
+                have reached the app. Check `sim-use ui --device \(udid)` before sending \
+                more input. Do not repeat the action if the result is unclear.
                 """)
             }
         } else {
