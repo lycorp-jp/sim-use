@@ -15,7 +15,9 @@ and at the end (Contacts is short: only the top and the end):
   `WebView` contains the page. The check now looks inside it.
 - Review found two false hints: a page or list that is the whole window skipped
   the rules, because the check began at its children; and an area with a side of
-  less than 24 px, which `scroll` refuses. A `HorizontalScrollView` never counts.
+  less than 24 px, which `scroll` refuses. A `HorizontalScrollView` with only
+  `forward` does not count. The checks on the emulator were before these fixes;
+  the fixes have unit tests.
 - The command from the hint moved the content, with and without `--in`.
 - New client with the old bridge: hints on web pages only. Old client with the
   new bridge: its output did not change.
