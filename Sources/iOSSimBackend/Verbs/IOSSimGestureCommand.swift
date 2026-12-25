@@ -45,7 +45,7 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
         """
     )
 
-    @Argument(help: "The gesture preset to perform.")
+    @Argument(help: "Gesture preset. The four scroll-* presets are deprecated. Use sim-use scroll in the opposite direction.")
     public var preset: GesturePreset
 
     @Option(name: .customLong("screen-width"), help: "Canvas width in points for the preset math. Single-finger presets: visual space, auto-detected from the current orientation by default (390 when the screen size is unknown). Pinch/rotate presets: the same visual canvas by default; with --coordinate-space native, device-native portrait space with a fixed 390 default.")
@@ -102,6 +102,8 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
     public var jsonOutput: Bool { json.enabled }
 
     public init() {}
+
+    public func clientPreflight() async { preset.warnIfDeprecated() }
 
     public mutating func resolveDeferredArguments() throws {
         try device.resolve()

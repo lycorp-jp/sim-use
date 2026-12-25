@@ -255,9 +255,9 @@ When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
-  * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, `scroll`.
+  * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
 
 Run `sim-use --help` or `sim-use <command> --help` for the full flag set.
@@ -290,14 +290,48 @@ sim-use touch -x 150 -y 250 --down --device $UDID             # then: touch ... 
 sim-use touch -x 150 -y 250 --down --up --delay 1.0 --device $UDID   # long press
 
 # Gesture presets
-sim-use gesture scroll-up --device $UDID
 sim-use gesture swipe-from-left-edge --device $UDID
-sim-use gesture scroll-down --pre-delay 0.5 --post-delay 1.0 --device $UDID
 ```
 
 `--pre-delay` / `--post-delay` / `--duration` work on `tap`, `swipe`, and `gesture` alike for coarse timing control.
 
-Single-finger presets (`scroll-*`, `swipe-from-*-edge`) name **visual** directions and are orientation-aware on iOS: their canvas size and rotation are auto-detected per command, so `scroll-up` scrolls the on-screen content up whether the device is portrait, landscape, or upside-down. Explicit `tap`/`swipe`/`touch`/`multi-touch` coordinates, `paste --via-menu --target-x/--target-y` and the pinch/rotate `--center-x/--center-y` are in the same visual space `ui` prints (orientation-calibrated per command; the split `touch --down` / `--up` form calibrates each half). `--coordinate-space native` gives them in the device's native portrait points, as before 0.16.0. Calibration reuses the last `ui` snapshot when it can, so it costs a few milliseconds; with no snapshot it reads the tree once. On Android the flag is accepted and ignored — display coordinates already rotate with the UI.
+Edge swipes use visual directions and follow the interface orientation. Explicit `tap`/`swipe`/`touch`/`multi-touch` coordinates, `paste --via-menu --target-x/--target-y` and the pinch/rotate `--center-x/--center-y` are in the same visual space `ui` prints (orientation-calibrated per command; the split `touch --down` / `--up` form calibrates each half). `--coordinate-space native` gives them in the device's native portrait points, as before 0.16.0. Calibration reuses the last `ui` snapshot when it can, so it costs a few milliseconds; with no snapshot it reads the tree once. On Android the flag is accepted and ignored — display coordinates already rotate with the UI.
+
+### Scroll to an element
+
+Use the direction you want to read. `down` shows content below the current view.
+Without a target, `scroll` sends one swipe. With a target it checks the first
+screen, then each settled screen, and stops as soon as it finds a match.
+
+```sh
+sim-use scroll down --device "$UDID"
+sim-use scroll down --until "Option 28" --device "$UDID" --json
+sim-use scroll up --until-id sheet-row-13 --max-scrolls 4 --device "$UDID"
+sim-use scroll right --until "Next" --in 20,180,350,160 --device "$UDID"
+```
+
+`--until` takes a literal label. Combine `--until-id`, `--until-label-contains`,
+`--until-label-regex`, `--until-value` and `--element-type` as in `wait`. All
+conditions apply to the same element. When several lists compete, give
+`--in x,y,width,height` in the visual coordinates of `ui` (iOS Simulator
+points or Android pixels). Both the swipe and the matched centres stay inside.
+
+The first line gives the matching `@N`. In JSON, read `data.scrolls` (zero
+if already visible) and `data.matches`. To tap a unique match, use its
+`aliases.at` number in a separate `sim-use tap @N`. A match means the outline
+shows the element. Another view can still block a tap. Verify the result.
+
+On iOS Simulator, an edge match beside a fixed control can trigger one
+shorter swipe to bring it into view. It counts against the limit. If the
+target still looks covered, the search fails without returning a number.
+Android relies on the foreground tree and the selected bounds. On either
+platform, use `--in` to exclude browser bars and fixed overlays, especially
+on long pages. Dismiss the keyboard if its bounds are unavailable.
+
+The search stops after six swipes or 15 seconds by default. Override these with
+`--max-scrolls` and `--timeout`. No movement, the apparent end of a list,
+a limit or an uncertain result all exit nonzero with a hint. If a swipe may
+have been sent, check `sim-use ui` before acting again.
 
 ### Text input
 
@@ -352,7 +386,7 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 
 ### What an action prints
 
-`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, iOS Simulator `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
+`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, iOS Simulator `paste`, `multi-touch`, `scroll` and `ios batch` wait after the action was sent until the screen stops changing and compare it with your last `ui`. The usual limit is 3 s. On slow screens, `scroll` can wait longer per swipe to allow two reads within its overall timeout. A small change is printed as the lines that differ:
 
 ```
 ✓ Tap at (319.0, 539.0) completed successfully
