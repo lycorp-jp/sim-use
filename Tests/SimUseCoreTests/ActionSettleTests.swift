@@ -563,6 +563,11 @@ struct ActionSettleTests {
         #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [2])
         #expect(observation.text.contains("Another app is in front now (app.one -> app.two)."))
         #expect(observation.text.contains("Every @N above is new"))
+
+        // The same outline in another app keeps the advice, although the screen is given.
+        let same = await Stage { _ in before }.observe(baseline: before, settings: quick)
+        let unchanged = ActionSettle.conclude(same, baseline: baseline, payload: payload(before, app: "app.two"), screen: "S", udid: "u", home: home)
+        #expect(unchanged.outcome == .noChange && unchanged.text.contains("This does not prove that the action had no effect."))
     }
 
     @Test("more changes than the limit: the text is the new screen, and nothing of the old one")

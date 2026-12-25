@@ -151,6 +151,8 @@ public enum AppControlError: LocalizedError, HintProviding, Equatable {
     case invalidId(String)
     case notInstalled(String, similar: [String])
     case launchFailed(String, reason: String)
+    /// The launch was sent, and the device did not confirm it in time.
+    case launchUnconfirmed(String)
     /// The process of the launch is gone, or another one took its place.
     case exitedAfterLaunch(String)
     /// The app runs already, and arguments reach only a new process.
@@ -164,6 +166,7 @@ public enum AppControlError: LocalizedError, HintProviding, Equatable {
         case .invalidId(let id): "'\(id)' is not a bundle id or package name."
         case .notInstalled(let id, _): "\(id) is not installed."
         case .launchFailed(let id, let reason): "Could not launch \(id). \(reason)"
+        case .launchUnconfirmed(let id): "The launch of \(id) was sent once, but its result is unknown: the device did not confirm it in time."
         case .exitedAfterLaunch(let id): "\(id) was launched, but its process exited while sim-use waited for the screen."
         case .argumentsNeedRestart(let id): "\(id) is already running, so the launch arguments would not reach it. Nothing was sent."
         case .argumentsUnsupported: "Launch arguments are not supported on Android. Nothing was sent."
@@ -179,6 +182,7 @@ public enum AppControlError: LocalizedError, HintProviding, Equatable {
             (similar.isEmpty ? "" : "Similar installed apps: \(similar.joined(separator: ", ")). ")
                 + "To install an app, run `sim-use install <path>`."
         case .launchFailed, .terminateFailed: nil
+        case .launchUnconfirmed: "Run `sim-use ui` to see the screen before you launch the app again."
         case .exitedAfterLaunch: "This is probably a crash at the start. Read the crash log. sim-use did not launch the app again."
         case .argumentsNeedRestart: "Add --restart to stop the app and launch it with the arguments."
         case .argumentsUnsupported: "To send intent extras, use `adb shell am start`."

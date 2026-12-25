@@ -59,3 +59,9 @@ running app comes to the front as it was. `am start` can print an error and
 return 0, so the output is checked too. adb does not name the package that it
 installed. Each installation gets a new directory, so the package whose path
 changed is the one.
+
+An activity can declare a process of its own, so the check after a launch looks
+for the declared process. A service that still runs in another process does not
+count. When `am start -W` stops waiting, the result is reported as unknown. An
+app can have more than one icon (LeakCanary adds one); `launch` takes the first
+activity, as Android does.

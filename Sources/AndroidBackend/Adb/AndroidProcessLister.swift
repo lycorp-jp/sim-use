@@ -121,7 +121,7 @@ public enum AndroidProcessLister {
         return AppSnapshot(appsByPid: parse(psOutput: result.stdout, installedPackages: installedPackages))
     }
 
-    /// The main processes of all packages, with the system apps, as
+    /// All processes, with those of the system, as
     /// `[pid: process name]`.
     static func allProcesses(serial: String, adb: Adb) throws -> [Int: String] {
         parseAll(psOutput: try adb.shell(serial: serial, args: ["ps", "-A", "-o", "PID,NAME"]).stdout)
@@ -135,8 +135,13 @@ public enum AndroidProcessLister {
         }, uniquingKeysWith: { first, _ in first })
     }
 
-    static func pids(of package: String, serial: String, adb: Adb) throws -> Set<Int> {
-        Set(try allProcesses(serial: serial, adb: adb).filter { $0.value == package }.keys)
+    static func pids(named name: String, serial: String, adb: Adb) throws -> Set<Int> {
+        Set(try allProcesses(serial: serial, adb: adb).filter { $0.value == name }.keys)
+    }
+
+    /// The main process of the app, or another one, as `com.example.app:push`.
+    static func isProcess(_ name: String, of package: String) -> Bool {
+        name == package || name.hasPrefix(package + ":")
     }
 
     /// After an installation, the cached list does not have the new app.

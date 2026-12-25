@@ -109,7 +109,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
             out.append("sent, changed: \(counts) compared with your last read, settled after \(after)s")
         case .noChange:
             out.append("sent, no change compared with your last read, settled after \(after)s."
-                + (screen == nil ? " This does not prove that the action had no effect. " + Self.waitAdvice : ""))
+                + (screen == nil || appChange != nil ? " This does not prove that the action had no effect. " + Self.waitAdvice : ""))
         case .noBaseline:
             out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements."
                 + (screen == nil ? " There was no earlier read to compare with: run `sim-use ui` to see the screen." : ""))

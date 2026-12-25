@@ -10,6 +10,8 @@ public enum Simctl {
         public let reason: String
     }
 
+    public static let timeoutCode: Int32 = -1
+
     @discardableResult
     public static func run(
         _ arguments: [String], timeout: TimeInterval = 30, executable: [String] = ["/usr/bin/xcrun", "simctl"]
@@ -27,7 +29,7 @@ public enum Simctl {
         guard exited.wait(timeout: .now() + timeout) == .success else {
             process.terminate()
             _ = exited.wait(timeout: .now() + 0.5)
-            throw Failure(code: -1, reason: "simctl did not answer in \(Int(timeout)) s. The result is unknown.")
+            throw Failure(code: timeoutCode, reason: "simctl did not answer in \(Int(timeout)) s. The result is unknown.")
         }
         let data = output.finish()
         guard process.terminationStatus == 0 else {

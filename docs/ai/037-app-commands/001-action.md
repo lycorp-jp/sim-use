@@ -22,6 +22,10 @@ emulator (API 36), with the Playground of each platform:
 | Process killed after a `launch`, then `ui` | Crash banner, as before |
 | Id with a missing letter | Error with the correct id as a suggestion |
 
+On Android also with small test apps: an activity in the process `:ui` and in
+one with another name, an app with two icons, and an app that crashes while its
+service still runs.
+
 Settings on Android stayed on its Apps page when it came back to the front.
 The Android Playground shows its menu again, because it draws itself from each
 new intent.
@@ -32,4 +36,6 @@ so and gives no numbers, as for any action.
 ## Limits
 
 - An `.ipa` or `.aab` is not accepted.
+- Android keeps the process of an app that crashed again as long as its crash
+  dialog is open. `launch` then succeeds, and the screen shows the dialog.
 - With `--no-wait`, `launch` does not check that the process stays.

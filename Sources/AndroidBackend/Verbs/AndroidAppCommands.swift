@@ -11,13 +11,12 @@ public enum AndroidApps {
         guard arguments.isEmpty else { throw AppControlError.argumentsUnsupported }
         try AppControl.validate(appId: package)
         try requireInstalled(package, serial: serial, adb: adb)
-        let wasRunning = try pid(of: package, serial: serial, adb: adb) != nil
-        let resolved = try adb.shell(serial: serial, args: [
-            "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", package,
-        ])
-        guard let activity = launcherActivity(in: resolved.stdout, package: package) else {
+        guard let activity = try launcherActivity(of: package, serial: serial, adb: adb) else {
             throw AppControlError.launchFailed(package, reason: "It has no activity that the home screen can open.")
         }
+        // The activity can run in another process than the rest of the app.
+        func pids() throws -> Set<Int> { try AndroidProcessLister.pids(named: activity.process, serial: serial, adb: adb) }
+        let wasRunning = try !pids().isEmpty
 
         // The caller's last read, before anything is sent.
         let watch = AndroidActionSettle.begin(udid: serial, options: settle, wholeScreen: true)
@@ -27,17 +26,24 @@ public enum AndroidApps {
             let started = try adb.run(args: [
                 "-s", serial, "shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
                 "-f", "0x10200000",
-            ] + (restart ? ["-S"] : []) + ["-n", "'\(activity)'"], timeout: 30)
-            // `am start` can fail with exit code 0.
-            if let reason = startError(in: started.stdout + "\n" + started.stderr) { throw AppControlError.launchFailed(package, reason: reason) }
-        } catch BridgeError.adbFailure(_, _, let stderr) {
-            throw AppControlError.launchFailed(package, reason: startError(in: stderr) ?? stderr)
+            ] + (restart ? ["-S"] : []) + ["-n", "'\(activity.component)'"], timeout: 30)
+            // `am start` can fail, or stop waiting, with exit code 0.
+            let output = started.stdout + "\n" + started.stderr
+            if let reason = startError(in: output) { throw AppControlError.launchFailed(package, reason: reason) }
+            if startTimedOut(in: output) { throw AppControlError.launchUnconfirmed(package) }
+        } catch {
+            // With --restart, the old process is gone already.
+            accept(package, serial: serial, adb: adb)
+            guard case BridgeError.adbFailure(_, let code, let stderr) = error else { throw error }
+            throw code == Adb.timeoutExitCode
+                ? AppControlError.launchUnconfirmed(package)
+                : AppControlError.launchFailed(package, reason: startError(in: stderr) ?? stderr)
         }
-        let launched = try? pid(of: package, serial: serial, adb: adb)
+        let launched = (try? pids())?.min()
         let observation = await watch?.observe()
 
         accept(package, serial: serial, adb: adb)
-        if watch != nil, let now = try? AndroidProcessLister.pids(of: package, serial: serial, adb: adb),
+        if watch != nil, let now = try? pids(),
            now.isEmpty || launched.map({ !now.contains($0) }) == true {
             throw AppControlError.exitedAfterLaunch(package)
         }
@@ -49,14 +55,19 @@ public enum AndroidApps {
         try AppControl.validate(appId: package)
         // `am force-stop` accepts any name.
         try requireInstalled(package, serial: serial, adb: adb)
-        let wasRunning = try pid(of: package, serial: serial, adb: adb) != nil
-        // Also without a main process: its services can run in another one.
+        let process = try launcherActivity(of: package, serial: serial, adb: adb)?.process
+        func pids() throws -> Set<Int> {
+            Set(try AndroidProcessLister.allProcesses(serial: serial, adb: adb)
+                .filter { $0.value == process || AndroidProcessLister.isProcess($0.value, of: package) }.keys)
+        }
+        let running = try pids()
+        // Also when none is found: a service can have a process name of its own.
         try adb.shell(serial: serial, args: ["am", "force-stop", package])
-        if wasRunning, try pid(of: package, serial: serial, adb: adb) != nil {
+        if !running.isEmpty, try !running.isDisjoint(with: pids()) {
             throw AppControlError.terminateFailed(package, reason: "Its process is still running after `am force-stop`.")
         }
         accept(package, serial: serial, adb: adb)
-        return AppControl.TerminateResult(appId: package, wasRunning: wasRunning)
+        return AppControl.TerminateResult(appId: package, wasRunning: !running.isEmpty)
     }
 
     public static func install(_ path: String, serial: String, adb: Adb = Adb()) throws -> AppControl.InstallResult {
@@ -75,16 +86,12 @@ public enum AndroidApps {
         let changed = (try? packagePaths(serial: serial, adb: adb))?.filter { before[$0.key] != $0.value }.map(\.key) ?? []
         guard changed.count == 1, let package = changed.first else { return AppControl.InstallResult(appId: nil, stoppedRunningApp: false) }
         accept(package, serial: serial, adb: adb)
-        let old = Set(running.filter { $0.value == package }.keys)
-        let now = try? AndroidProcessLister.pids(of: package, serial: serial, adb: adb)
+        let old = Set(running.filter { AndroidProcessLister.isProcess($0.value, of: package) }.keys)
+        let now = (try? AndroidProcessLister.allProcesses(serial: serial, adb: adb)).map { Set($0.keys) }
         return AppControl.InstallResult(appId: package, stoppedRunningApp: !old.isEmpty && now.map(old.isDisjoint) == true)
     }
 
     // MARK: - Helpers
-
-    private static func pid(of package: String, serial: String, adb: Adb) throws -> Int? {
-        try AndroidProcessLister.pids(of: package, serial: serial, adb: adb).min()
-    }
 
     /// The same reader as the crash detection, so both know the same apps.
     private static func accept(_ package: String, serial: String, adb: Adb) {
@@ -111,17 +118,32 @@ public enum AndroidApps {
         return paths
     }
 
-    /// The last line is `com.example/.MainActivity`, or `No activity found`.
-    static func launcherActivity(in output: String, package: String) -> String? {
-        output.split(whereSeparator: \.isNewline).last
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .flatMap { $0.hasPrefix(package + "/") && !$0.contains("'") ? $0 : nil }
+    private static func launcherActivity(of package: String, serial: String, adb: Adb) throws -> (component: String, process: String)? {
+        launcherActivity(in: try adb.shell(serial: serial, args: [
+            "cmd", "package", "query-activities", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", package,
+        ]).stdout, package: package)
+    }
+
+    /// The first activity, as Android itself chooses it for an app with more
+    /// than one icon. `processName` is there only when it is not the package.
+    static func launcherActivity(in output: String, package: String) -> (component: String, process: String)? {
+        let lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let start = lines.firstIndex(of: "ActivityInfo:") else { return nil }
+        // The information about the app repeats the same keys.
+        let activity = lines[(start + 1)...].prefix { $0 != "ApplicationInfo:" && $0 != "ActivityInfo:" }
+        func value(_ key: String) -> String? { activity.first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) } }
+        guard value("packageName") == package, let name = value("name"), !name.contains("'") else { return nil }
+        return ("\(package)/\(name)", value("processName") ?? package)
     }
 
     static func startError(in output: String) -> String? {
         let lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         // `Error type 3` comes first, and the next line tells the cause.
         return lines.first { $0.hasPrefix("Error:") || $0.contains("Exception:") } ?? lines.first { $0.hasPrefix("Error") }
+    }
+
+    static func startTimedOut(in output: String) -> Bool {
+        output.split(whereSeparator: \.isNewline).contains { $0.trimmingCharacters(in: .whitespaces) == "Status: timeout" }
     }
 
     /// `adb: failed to install a.apk: Failure [INSTALL_FAILED_X: text]`

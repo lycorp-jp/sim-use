@@ -10,7 +10,25 @@ private final class FakeDevice {
     let directory: URL
     let adb: Adb
 
-    init(processes: String = "", packages: String = "package:/data/app/a==/base.apk=com.example.app\n", activity: String = "com.example.app/.Main", start: String = "Status: ok", startExit: Int = 0, install: String = "echo Success") throws {
+    /// One entry of `cmd package query-activities`, shortened.
+    static func activity(_ name: String = "com.example.Main", package: String = "com.example.app", process: String? = nil) -> String {
+        """
+          Activity #0:
+            priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
+            ActivityInfo:
+              name=\(name)
+              packageName=\(package)
+              \(process.map { "processName=\($0)" } ?? "labelRes=0x0")
+              enabled=true exported=true directBootAware=false
+              ApplicationInfo:
+                name=com.example.Application
+                packageName=\(package)
+                processName=\(package)
+
+        """
+    }
+
+    init(processes: String = "", packages: String = "package:/data/app/a==/base.apk=com.example.app\n", activity: String = FakeDevice.activity(), start: String = "Status: ok", startExit: Int = 0, install: String = "echo Success") throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("fake-adb-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (name, text) in ["ps": processes, "packages": packages, "activity": activity, "start": start] {
@@ -26,7 +44,7 @@ private final class FakeDevice {
           "shell ps"*) cat ps ;;
           "shell pm list packages -f") cat packages ;;
           "shell pm list packages"*) sed 's/^package:.*=/package:/' packages ;;
-          "shell cmd package resolve-activity"*) cat activity ;;
+          "shell cmd package query-activities"*) cat activity ;;
           "shell am start"*) cat start; [ -f ps.started ] && mv ps.started ps; exit \(startExit) ;;
           "shell am force-stop"*) : > ps ;;
           install*) \(install) ;;
@@ -46,9 +64,9 @@ private final class FakeDevice {
         ((try? String(contentsOf: directory.appendingPathComponent("log"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     }
 
-    func launch(_ package: String = "com.example.app", arguments: [String] = [], restart: Bool = false) async throws -> AppControl.LaunchResult {
+    func launch(_ package: String = "com.example.app", arguments: [String] = [], restart: Bool = false, noWait: Bool = true) async throws -> AppControl.LaunchResult {
         var settle = SettleOptions()
-        settle.noWait = true
+        settle.noWait = noWait
         return try await AndroidApps.launch(package, arguments: arguments, restart: restart, serial: "fake-\(directory.lastPathComponent)", settle: settle, adb: adb)
     }
 }
@@ -62,7 +80,7 @@ struct AndroidAppCommandsTests {
         let result = try await device.launch()
         #expect(result.start == .launched && result.pid == 42)
         let start = try #require(device.log.first { $0.contains("am start") })
-        #expect(start.hasSuffix("-f 0x10200000 -n 'com.example.app/.Main'"))
+        #expect(start.hasSuffix("-f 0x10200000 -n 'com.example.app/com.example.Main'"))
     }
 
     @Test("a running app comes to the front, and only --restart stops it")
@@ -89,9 +107,40 @@ struct AndroidAppCommandsTests {
         }
     }
 
+    @Test("a launch that Android does not confirm in time has an unknown result")
+    func startTimesOut() async throws {
+        let device = try FakeDevice(processes: "42 com.example.app\n", start: "Status: timeout\nComplete")
+        await #expect(throws: AppControlError.launchUnconfirmed("com.example.app")) { try await device.launch() }
+        let warning = "Warning: Activity not started, intent has been delivered to currently running top-most instance.\nStatus: ok\nComplete"
+        #expect(try await FakeDevice(processes: "42 com.example.app\n", start: warning).launch().start == .broughtToFront)
+    }
+
+    @Test("an activity with its own process is running without the main process")
+    func otherProcess() async throws {
+        let device = try FakeDevice(activity: FakeDevice.activity(process: "com.example.app:ui"))
+        try device.write("43 com.example.app:ui\n", to: "ps.started")
+        let result = try await device.launch(noWait: false)
+        #expect(result.start == .launched && result.pid == 43)
+        #expect(try await device.launch().start == .broughtToFront)
+        #expect(try AndroidApps.terminate("com.example.app", serial: "fake", adb: device.adb).wasRunning)
+    }
+
+    @Test("terminate finds a process with a name of its own")
+    func terminateOtherName() throws {
+        let device = try FakeDevice(processes: "43 org.other.name\n", activity: FakeDevice.activity(process: "org.other.name"))
+        #expect(try AndroidApps.terminate("com.example.app", serial: "fake", adb: device.adb).wasRunning)
+    }
+
+    @Test("a service that still runs does not hide that the launched process is gone")
+    func onlyServiceLeft() async throws {
+        let device = try FakeDevice()
+        try device.write("44 com.example.app:push\n", to: "ps.started")
+        await #expect(throws: AppControlError.exitedAfterLaunch("com.example.app")) { try await device.launch(noWait: false) }
+    }
+
     @Test("an app that is not installed or has no launcher activity is not started")
     func cannotLaunch() async throws {
-        let device = try FakeDevice(activity: "No activity found")
+        let device = try FakeDevice(activity: "No activities found")
         await #expect(throws: AppControlError.notInstalled("com.example.ap", similar: ["com.example.app"])) { try await device.launch("com.example.ap") }
         await #expect(throws: AppControlError.launchFailed("com.example.app", reason: "It has no activity that the home screen can open.")) {
             try await device.launch()
@@ -133,11 +182,13 @@ struct AndroidAppCommandsTests {
         #expect(AndroidApps.installHint(for: "INSTALL_PARSE_FAILED_NO_CERTIFICATES") == nil)
     }
 
-    @Test("the launcher activity is the last line, and only of this package")
+    @Test("the launcher activity is the first of the app, with the process that it declares")
     func launcherActivity() {
-        #expect(AndroidApps.launcherActivity(in: "priority=0 isDefault=true\na.b/.Main\n", package: "a.b") == "a.b/.Main")
-        #expect(AndroidApps.launcherActivity(in: "android/com.android.internal.app.ResolverActivity", package: "a.b") == nil)
-        #expect(AndroidApps.launcherActivity(in: "a.b/.M'; reboot'", package: "a.b") == nil)
+        let two = "2 activities found:\n" + FakeDevice.activity("a.Main", package: "a.b") + FakeDevice.activity("leak.Main", package: "a.b", process: "a.b:leak")
+        #expect(AndroidApps.launcherActivity(in: two, package: "a.b").map { [$0.component, $0.process] } == ["a.b/a.Main", "a.b"])
+        #expect(AndroidApps.launcherActivity(in: FakeDevice.activity(package: "a.b", process: "x.y"), package: "a.b")?.process == "x.y")
+        #expect(AndroidApps.launcherActivity(in: FakeDevice.activity("M'; reboot'", package: "a.b"), package: "a.b") == nil)
+        #expect(AndroidApps.launcherActivity(in: "No activities found", package: "a.b") == nil)
     }
 
     @Test("everything after -- is an argument of the app")

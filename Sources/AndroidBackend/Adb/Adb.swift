@@ -183,6 +183,9 @@ public struct Adb: Sendable {
 
     // MARK: - Core runner
 
+    /// The exit code in the error when adb did not answer in time.
+    static let timeoutExitCode: Int32 = -1
+
     @discardableResult
     public func run(args: [String], timeout: TimeInterval? = nil) throws -> RunResult {
         let process = Process()
@@ -247,7 +250,7 @@ public struct Adb: Sendable {
             collectedErr.finish()
             throw BridgeError.adbFailure(
                 command: args.joined(separator: " "),
-                exitCode: -1,
+                exitCode: Self.timeoutExitCode,
                 stderr: "timed out after \(effectiveTimeout)s"
             )
         }

@@ -21,6 +21,9 @@ public enum IOSSimApps {
         do {
             output = try Simctl.run(["launch"] + (restart ? ["--terminate-running-process"] : []) + [udid, appId] + arguments)
         } catch let failure as Simctl.Failure {
+            // With --restart, the old process is gone already.
+            if let now = BundleIdentifierResolver.appSnapshot(udid: udid) { DaemonDispatch.processTracker.accept(appId, from: now) }
+            if failure.code == Simctl.timeoutCode { throw AppControlError.launchUnconfirmed(appId) }
             try requireInstalled(appId, udid: udid)
             throw AppControlError.launchFailed(appId, reason: failure.reason)
         }
