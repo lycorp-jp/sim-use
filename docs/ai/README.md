@@ -78,6 +78,7 @@ docs/ai/NNN-<slug>/
 | 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
 | 048 | [covered-targets](048-covered-targets/000-plan.md) | 2026-12-25 | Refuse a numbered tap that another control in front would get. |
 | 050 | [keyboard-wait](050-keyboard-wait/000-plan.md) | 2026-12-25 | Include keyboard reads in the wait after connecting a hardware keyboard. |
+| 052 | [scroll-columns](052-scroll-columns/000-plan.md) | 2026-12-26 | On a wide page with panes side by side, `scroll` swipes the pane that repeats, or asks which one. |
 
 ## History
 

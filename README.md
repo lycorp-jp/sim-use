@@ -323,6 +323,16 @@ points or Android pixels). Both the swipe and the matched centres stay inside.
 When several lists compete, a target that is already visible is found without
 `--in`, in any of them. With one list, only that list is searched.
 
+On an iOS Simulator page that is 600 points wide or more, such as on an iPad or
+an open iPhone Duo, `scroll` looks for panes side by side. When only one has a
+list, a grid or a stack of buttons, it scrolls that one. When more than one can
+scroll, it sends nothing, and the error has a ready `--in` for each:
+
+```
+Error: scroll_region: The page has 2 parts side by side that can scroll.
+Hint: Choose one part: --in 20,0,280,669 (with "General") or --in 340,0,527,669 (with "About").
+```
+
 The first line gives the matching `@N`. In JSON, read `data.scrolls` (zero
 if already visible) and `data.matches`. To tap a unique match, use its
 `aliases.at` number in a separate `sim-use tap @N`. A match means the outline

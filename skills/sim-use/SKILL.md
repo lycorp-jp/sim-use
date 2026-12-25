@@ -56,7 +56,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 | Rotate, fold (iOS) | `sim-use ios rotate landscape-left`; iPhone Duo: `sim-use ios fold open`; then `ui` |
 | Record | `sim-use record-video --output demo.gif`; stop with SIGTERM, never SIGKILL |
 
-Scroll in reading order. Use `--in x,y,width,height` for one list. Tap the returned `@N` only if the match is unambiguous. On an unknown result read `ui` before acting again. `--timeout` covers the whole search. Increase it for slow reads. If the screen keeps changing, wait for it to settle first. If `scroll` is absent from top-level help, use `swipe` inside the list and check `ui`.
+Scroll in reading order. Use `--in x,y,width,height` for one list. If the error names parts side by side, copy the `--in` of the part that has your target. Tap the returned `@N` only if the match is unambiguous. On an unknown result read `ui` before acting again. `--timeout` covers the whole search. Increase it for slow reads. If the screen keeps changing, wait for it to settle first. If `scroll` is absent from top-level help, use `swipe` inside the list and check `ui`.
 
 `sim-use --help` lists all verbs. `sim-use <verb> --help` has the options of the installed version and wins over any file here. `references/cheatsheet.md` has examples (pinch, long press, keys). If you do not have the `references/` files, `sim-use init` installs them next to this one.
 
