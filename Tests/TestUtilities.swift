@@ -122,6 +122,24 @@ func withClientTestDaemon(
     await finish()
 }
 
+/// Send `command` on a socket that is already connected to an in-process
+/// daemon, and wait for the response line.
+///
+/// Call it with no `await` after the connect. The daemon reads an accepted
+/// connection on the main actor and blocks until the request arrives, so the
+/// request must not wait for a free cooperative thread: parallel tests can
+/// hold all of them while they wait for the main actor. The read blocks a
+/// Dispatch thread for the same reason.
+@MainActor
+func sendDaemonRequest(_ command: String, on fd: Int32) async throws -> Data? {
+    var request = try JSONEncoder().encode(DaemonRequest(cmd: command))
+    request.append(0x0A)
+    guard DaemonSocket.writeAll(fd: fd, data: request).ok else { return nil }
+    return await withCheckedContinuation { continuation in
+        DispatchQueue.global().async { continuation.resume(returning: DaemonSocket.readLine(fd: fd)) }
+    }
+}
+
 // MARK: - Command Execution
 
 let defaultSimulatorUDID = ProcessInfo.processInfo.environment["SIMULATOR_UDID"]
