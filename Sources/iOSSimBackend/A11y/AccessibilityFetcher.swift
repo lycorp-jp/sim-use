@@ -432,6 +432,7 @@ public struct AccessibilityFetcher {
             var read: [ID: CutOffElements.Element] = [:]
             let found = try CutOffElements.find(
                 all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
+                roots: roots,
                 frame: { id in
                     guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
                           let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }

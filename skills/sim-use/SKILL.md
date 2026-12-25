@@ -38,13 +38,14 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 - Take a screenshot only for a visual question (color, image, layout) or a control that `ui` does not list.
 - When `screenshot` prints ``same coordinates as `ui` `` (on stderr; with `--json`: `matchesUI`), use a point of the image for `--point` as it is. When it prints a size and `not the coordinates`, do not convert: follow the `[i]` line. An older version prints no size: there an iOS image is in pixels, so divide by the screen scale (often 3).
 - If small text in the image is not readable: `sim-use screenshot --full-resolution`. Do not take points from that image.
-- Do not run `ui` twice without an action or a wait between.
+- Skip `ui` when an action lists all changes and the numbers are still usable. Do not run `ui` twice without an action or a wait between.
 
 ## Common moves
 
 | Task | Command |
 |---|---|
-| Scroll down the page | `sim-use gesture scroll-up` (the content moves up) |
+| Scroll down the page | `sim-use scroll down` |
+| Find a row | `sim-use scroll down --until "Option 28"` or `scroll up --until-id sheet-row-13` |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500` |
 | Type ASCII | `sim-use type 'hello'` |
 | Unicode text | Focus first. Android uses `sim-use type 'こんにちは'`. iOS Simulator uses `sim-use paste 'こんにちは'` (`--replace` overwrites) |
@@ -52,6 +53,8 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 | Known steps in one call (iOS) | `sim-use ios batch`, see `references/batch-reference.md` |
 | Rotate, fold (iOS) | `sim-use ios rotate landscape-left`; iPhone Duo: `sim-use ios fold open`; then `ui` |
 | Record | `sim-use record-video --output demo.gif`; stop with SIGTERM, never SIGKILL |
+
+Scroll in reading order. Use `--in x,y,width,height` for one list. Tap the returned `@N` only if the match is unambiguous. On an unknown result read `ui` before acting again. If `scroll` is absent from top-level help, use `swipe` inside the list and check `ui`.
 
 `sim-use --help` lists all verbs. `sim-use <verb> --help` has the options of the installed version and wins over any file here. `references/cheatsheet.md` has examples (pinch, long press, keys). If you do not have the `references/` files, `sim-use init` installs them next to this one.
 

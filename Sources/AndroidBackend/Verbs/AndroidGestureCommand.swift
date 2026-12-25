@@ -20,7 +20,7 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
 
     @OptionGroup public var settle: SettleOptions
 
-    @Argument(help: "The gesture preset to perform.")
+    @Argument(help: "Gesture preset. The four scroll-* presets are deprecated. Use sim-use scroll in the opposite direction.")
     public var preset: GesturePreset
 
     @Option(name: .customLong("screen-width"), help: "Screen width in pixels. Optional — defaults to the bridge's reported display width.")
@@ -84,6 +84,8 @@ public struct AndroidGestureCommand: SimUseExecutableCommand {
             coordinateSpace: coordinateSpace
         )
     }
+
+    public func clientPreflight() async { preset.warnIfDeprecated() }
 
     public mutating func resolveDeferredArguments() throws {
         try device.resolve()
