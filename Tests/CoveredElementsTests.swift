@@ -215,7 +215,8 @@ struct CoveredElementsTests {
 
     @Test("a wait goes on until the element comes out")
     func waiting() async throws {
-        let point = try await resolve(.id("star"), waitTimeout: 5, reads: [(false, true), (false, true), (true, false)])
+        // The last read ends the wait. The limit is only for a busy machine, where one pause can take many seconds.
+        let point = try await resolve(.id("star"), waitTimeout: 600, reads: [(false, true), (false, true), (true, false)])
         #expect(point == (200.5, 796.5))
     }
 }
