@@ -23,7 +23,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
 
     public let outcome: Outcome
     /// Seconds from the end of the action to the last read.
-    public let seconds: Double
+    public var seconds: Double
     public let reads: Int
     public let added: Int
     public let removed: Int
@@ -97,6 +97,12 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         + "`sim-use wait --label '<expected label>' --device <id> && sim-use ui --device <id>`. "
         + "For a page change, wait instead for a label found only on the old page to disappear: "
         + "`sim-use wait --label '<old label>' --absent --device <id> && sim-use ui --device <id>`."
+
+    /// The screen without a word about its rest, for a launch that is not in front.
+    var screenText: String {
+        guard let screen, aliasesUsable else { return "Run `sim-use ui` to see the screen." }
+        return "The screen now:\n" + screen.trimmingCharacters(in: .newlines)
+    }
 
     /// The text an action prints after its own first line.
     public var text: String { text(advice: true) }

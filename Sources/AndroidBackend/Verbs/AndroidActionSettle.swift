@@ -29,26 +29,36 @@ public enum AndroidActionSettle {
         public func observe(
             withholdText: Bool = false,
             expecting: ExpectationWatch? = nil,
+            launched: (package: String, wait: LaunchedAppWait)? = nil,
             controller: AndroidDeviceController = AndroidDeviceController()
         ) async -> ActionObservation {
             let clock = ContinuousClock()
             let start = clock.now
             let last = LastRead()
-            let result = await ActionSettle.observe(
+            func read() throws -> (snapshot: WaitSnapshot, package: String) {
+                let frame = try controller.observe(serial: udid)
+                let outline = frame.outline
+                last.screen = outline.text
+                last.payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: frame.root.package)
+                return (WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries), frame.root.package)
+            }
+            let sleep: (TimeInterval) async throws -> Void = { try await HostWait.poll(for: .seconds($0)) }
+            var result = await ActionSettle.observe(
                 baseline: baseline.items,
                 highest: baseline.highest,
                 settings: ActionSettle.Settings(quiet: AndroidWaitCommand.defaultQuiet, withholdText: withholdText, wholeScreen: wholeScreen),
                 expecting: expecting,
-                now: { (clock.now - start).settleSeconds },
-                sleep: { try await HostWait.poll(for: .seconds($0)) },
+                now: { (clock.now - start).settleSeconds - (launched?.wait.waited ?? 0) },
+                sleep: sleep,
                 fetch: { _ in
-                    let frame = try controller.observe(serial: udid)
-                    let outline = frame.outline
-                    last.screen = outline.text
-                    last.payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: frame.root.package)
-                    return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
+                    guard let launched else { return try read().snapshot }
+                    return try await launched.wait.read(now: { (clock.now - start).settleSeconds }, sleep: sleep) {
+                        let (snapshot, package) = try read()
+                        return .init(screen: snapshot, front: package, isLaunchedApp: package == launched.package)
+                    }
                 }
             )
+            result.observation.seconds += launched?.wait.waited ?? 0
             return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)
         }
     }

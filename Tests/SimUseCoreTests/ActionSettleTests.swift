@@ -49,6 +49,36 @@ private final class Stage: @unchecked Sendable {
     }
 }
 
+/// A launch: `apps` has the app in front at a time, and `screen` shows what it has.
+private struct Launch {
+    let stage: Stage
+    let wait: LaunchedAppWait
+
+    init(isRunning: @escaping () -> Bool = { true }, front app: @escaping (TimeInterval) -> String) {
+        stage = Stage { app($0) == "home" ? Self.home : [entry(app($0), at: 1, y: 300)] }
+        wait = LaunchedAppWait(isRunning: isRunning)
+        self.app = app
+    }
+    private let app: (TimeInterval) -> String
+    static let home = [entry("Files", at: 1), entry("Maps", at: 2, y: 100)]
+
+    func observe() async -> ActionSettle.Result {
+        var settings = quick
+        settings.wholeScreen = true
+        return await ActionSettle.observe(
+            baseline: Self.home.map(OutlineDiff.Item.init), settings: settings,
+            now: { stage.time - wait.waited }, sleep: { stage.time += $0 },
+            fetch: { _ in
+                try await wait.read(now: { stage.time }, sleep: { stage.time += $0 }) {
+                    stage.reads += 1
+                    let app = app(stage.time), entries = stage.screen(stage.time)
+                    stage.time += 0.1
+                    return .init(screen: WaitSnapshot(appLabel: app, entries: entries), front: app, isLaunchedApp: app == "new", isSystemAlert: app == "alert")
+                }
+            })
+    }
+}
+
 private func entry(_ label: String, role: String = "Button", at: Int, y: Int = 0, value: String? = nil, deep: Bool? = nil) -> Outline.Entry {
     Outline.Entry(
         aliases: Outline.Aliases(at: at), role: role, label: label,
@@ -538,6 +568,61 @@ struct ActionSettleTests {
         let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(after, app: "app.one"), screen: "S", udid: "u", home: home)
         #expect(observation.lines == ["+ @3  Button  \"Delete\"  (0,50 100x40)  #delete", "- was @2  Button  \"Save\""])
         #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [1, 3])
+    }
+
+    @Test("the app before a launch rests in front for some seconds, and its screen is not the first one of the launch")
+    func launchWaitsForItsApp() async {
+        let launch = Launch { $0 < 5 ? "home" : "new" }
+        let result = await launch.observe()
+        #expect(result.settled?.entries.map(\.label) == ["new"])
+        #expect(launch.wait.otherApp == nil)
+        // The wait for the app does not use up the time to come to rest.
+        #expect(launch.wait.waited >= 4 && result.observation.outcome == .changed)
+    }
+
+    @Test("an app that is in front at once costs no read more")
+    func launchInFront() async {
+        let launch = Launch { _ in "new" }
+        _ = await launch.observe()
+        let plain = Stage { _ in [entry("new", at: 1, y: 300)] }
+        _ = await plain.observe(baseline: Launch.home, settings: quick)
+        #expect(launch.stage.reads == plain.reads)
+        #expect(launch.wait.waited == 0)
+    }
+
+    @Test("an alert that comes after the app does not count as another app in front")
+    func launchThenAlert() async {
+        let launch = Launch { $0 < 0.3 ? "new" : "alert" }
+        _ = await launch.observe()
+        #expect(launch.wait.otherApp == nil)
+    }
+
+    @Test("an alert before the app ends the wait, and it is named as the app in front")
+    func launchBehindAlert() async {
+        let launch = Launch { $0 < 1 ? "home" : "alert" }
+        let result = await launch.observe()
+        #expect(launch.wait.otherApp == "alert")
+        #expect(launch.stage.time < 3)
+        #expect(result.settled?.entries.map(\.label) == ["alert"])
+    }
+
+    @Test("an app that never comes to the front ends at the limit, and the output does not say that the screen settled")
+    func launchNotInFront() async {
+        let launch = Launch { _ in "home" }
+        let result = await launch.observe()
+        #expect(launch.wait.otherApp == "home")
+        #expect(launch.stage.time < LaunchedAppWait.defaultLimit + 3)
+        let text = AppControl.LaunchResult(
+            appId: "new", pid: 7, start: .launched, settle: result.observation, otherAppInFront: launch.wait.otherApp).output.stdout
+        #expect(text.contains("home is in front"))
+        #expect(!text.contains("settled") && !text.contains("✓"))
+    }
+
+    @Test("an app that exits ends the wait")
+    func launchExited() async {
+        let launch = Launch(isRunning: { false }) { _ in "home" }
+        _ = await launch.observe()
+        #expect(launch.stage.time < 2)
     }
 
     @Test("another app in front: its whole screen is given, with the numbers of the read")
