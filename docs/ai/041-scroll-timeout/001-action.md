@@ -5,7 +5,10 @@
 On 2026-12-25 the two platforms began passing the remaining search time
 to the existing stability check in [ScrollEngine](../../../Sources/SimUseCore/ScrollEngine.swift).
 A search can spend its entire budget waiting for one screen. An in-flight
-read can finish after the deadline, but it cannot publish a late match.
+read that finishes at or after the deadline cannot publish a match.
+Once matching starts within the budget, the search returns a valid match
+even if local filtering or obstruction checks finish late, so the caller
+does not lose a result from a screen that settled in time.
 The default 15 s and six swipes are unchanged.
 
 The timeout message describes the current observation only. A swipe
