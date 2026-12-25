@@ -74,6 +74,7 @@ docs/ai/NNN-<slug>/
 | 039 | [web-page-lost-after-scroll](039-web-page-lost-after-scroll/000-investigation.md) | 2026-12-25 | Keep the elements of a web page when the one that is checked is covered or moves. |
 | 040 | [panel-edge-rows](040-panel-edge-rows/000-investigation.md) | 2026-12-25 | Check the outer rows of a clipped column on a simulator sheet. |
 | 041 | [scroll-timeout](041-scroll-timeout/000-plan.md) | 2026-12-25 | Use the remaining search time to confirm each scroll. |
+| 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
 
 ## History
 
