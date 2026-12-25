@@ -115,11 +115,15 @@ final class RemoteFrameCorrector {
         let corrector = RemoteFrameCorrector(tree: tree, display: display, probe: probe)
         var hit = hit
         corrector.record(hit, at: point)
-        if await corrector.findScenes() == .moved, let now = try? await probe(point), Self.pid(of: now) == pid {
+        if await corrector.findScenes() == .moved {
             corrector.startAgain()
-            hit = now
-            corrector.record(hit, at: point)
-            await corrector.findScenes()
+            if let now = try? await probe(point), Self.pid(of: now) == pid {
+                hit = now
+                corrector.record(hit, at: point)
+                await corrector.findScenes()
+            } else {
+                corrector.unplaced.insert(pid)
+            }
         }
         if let scene = corrector.scenes[pid] { return (moved(hit, by: scene.offset), nil) }
         guard corrector.unplaced.contains(pid) else { return (hit, nil) }
@@ -211,7 +215,8 @@ final class RemoteFrameCorrector {
             if fits { fitting += 1 } else { failing += 1 }
             if max(fitting, failing) > Self.otherElements / 2 { break }
         }
-        return fitting > failing ? .fit : .doNotFit
+        // WebKit finds the nearest element, so one can fit a wrong frame by chance.
+        return fitting >= 2 && fitting > failing ? .fit : .doNotFit
     }
 
     /// Whether the same point still finds the element, but with another frame.

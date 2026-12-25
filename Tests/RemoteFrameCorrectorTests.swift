@@ -279,6 +279,33 @@ struct RemoteFrameCorrectorTests {
         #expect(page.extraProbes == 2)
     }
 
+    @Test("One link that fits by chance does not prove that the frames are right")
+    func oneFitIsNotEnough() async throws {
+        let page = FakePage()
+        page.links = Array(page.links.prefix(2))
+        page.links[0].size.width = 40
+        // The clock hides the first link. The second is the nearest one to its
+        // wrong frame, and the middle of that frame is outside the link.
+        page.reportedOffset = 18
+        #expect(try await page.read() == .remoteFramesUnknown)
+    }
+
+    @Test("A point query gives no old frame when the moved element is not found again", arguments: [false, true])
+    func pointQueryLosesMovedElement(found: Bool) async throws {
+        let frame = CGRect(x: 51, y: 100, width: 44, height: 20)
+        func link(_ y: CGFloat) -> [String: Any] {
+            FakeScreen.node(.init(pid: 2, label: "Link", area: .zero, frame: frame.offsetBy(dx: 0, dy: y), role: "AXLink"))
+        }
+        var probes = 0
+        let point = CGPoint(x: 240, y: 110)
+        let result = await RemoteFrameCorrector.correct(link(0), at: point, tree: FakeScreen().tree, display: FakeScreen.display) { _ in
+            probes += 1
+            return probes <= 2 || found ? link(-30) : nil
+        }
+        #expect(CollapsedChildrenRecovery.rect(of: result.hit) == (found ? frame.offsetBy(dx: 0, dy: -30) : nil))
+        #expect((result.advisory?.kind == .remoteFramesUnknown) == !found)
+    }
+
     @Test("Most of the checked links must fit, and a covered one alone does not count")
     func coveredWebLinks() async throws {
         let page = FakePage()

@@ -44,12 +44,14 @@ page is lost at the same scroll position without the banner.
 - The first element fits: nothing changes, and there are no more probes.
 - An element has moved since its hit-test: read the content again, once.
 - Otherwise test up to five more of the smallest elements. The frames are right
-  if most of them fit. An element does not count when another process is found
-  at its frame.
+  if at least two fit, and most of them. An element does not count when another
+  process is found at its frame.
 - If they do not fit, the search for the offset is as before.
 
 A majority is necessary because a wrong answer here sends a tap to a wrong
-place. One element that fits by chance must not be enough.
+place. One element that fits by chance must not be enough: WebKit answers with
+the nearest link, so a lone link can fill a frame that is off by 18 points. A
+page that shows only one more small element can therefore still be lost.
 
 **Rejected:** to accept a moving page with fresh frames for the check only. It
 kept the page, but the result had old frames: one icon was listed at five
