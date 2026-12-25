@@ -109,9 +109,10 @@ struct Devices: SimUseExecutableCommand {
         // `sim-use devices` on a host with no tooling sees something
         // more actionable than "No devices found".
         if combined.isEmpty, iosResult.failed, androidResult.failed, physicalResult.failed, platform == nil {
-            FileHandle.standardError.write(Data(
-                "warning: iOS (simctl), Android (adb) and physical-iOS (FBDeviceControl) listings all failed; pass --platform ios|android to scope, or install the missing tooling.\n".utf8
-            ))
+            OutputStreamWriter.write(
+                "warning: iOS (simctl), Android (adb) and physical-iOS (FBDeviceControl) listings all failed; pass --platform ios|android to scope, or install the missing tooling.\n",
+                to: .standardError
+            )
         }
         return ExecutionResult(devices: combined)
     }
@@ -137,7 +138,7 @@ struct Devices: SimUseExecutableCommand {
             let devices = try SimctlDeviceLister.listDevices(bootedOnly: false)
             return SideResult(devices: devices, failed: false)
         } catch {
-            FileHandle.standardError.write(Data("warning: iOS device listing failed: \(error.localizedDescription)\n".utf8))
+            OutputStreamWriter.write("warning: iOS device listing failed: \(error.localizedDescription)\n", to: .standardError)
             return SideResult(devices: [], failed: true)
         }
     }
@@ -151,7 +152,7 @@ struct Devices: SimUseExecutableCommand {
             let devices = try AndroidDeviceController().listUnifiedDevices()
             return SideResult(devices: devices, failed: false)
         } catch {
-            FileHandle.standardError.write(Data("warning: Android device listing failed: \(error.localizedDescription)\n".utf8))
+            OutputStreamWriter.write("warning: Android device listing failed: \(error.localizedDescription)\n", to: .standardError)
             return SideResult(devices: [], failed: true)
         }
     }
@@ -167,7 +168,7 @@ struct Devices: SimUseExecutableCommand {
             let devices = try await DeviceSession.connectedDevices()
             return SideResult(devices: devices.map(\.unifiedDevice), failed: false)
         } catch {
-            FileHandle.standardError.write(Data("warning: physical iOS device listing failed: \(error.localizedDescription)\n".utf8))
+            OutputStreamWriter.write("warning: physical iOS device listing failed: \(error.localizedDescription)\n", to: .standardError)
             return SideResult(devices: [], failed: true)
         }
     }
