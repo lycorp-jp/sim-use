@@ -25,7 +25,8 @@ Two cases send a tap to the wrong place on a landscape screen:
 Ask it when CoreDevice does not report the rotation.
 
 - **A.** Use the answer in place of the guess. The guess and its warning stay
-  when there is no answer, or when the answer does not fit the screen size.
+  when there is no answer, or when the answer does not fit the size of the tree.
+  This also holds for a scene that does not fill the display.
 - **B.** Extend the check of 058 to a root with the portrait size. When there
   are buttons and all texts are taller than wide, ask for the orientation.
   Only a landscape answer changes the tree. Without an answer the tree stays as
@@ -37,8 +38,8 @@ wide on an ordinary page.
 
 **Which line counts.** Only a screen with `Screen Type: Integrated`. Other
 screens are `Ambiguous`. The text does not tell which of two integrated screens
-hosts the app, so two different orientations are no answer. On the iPhone Duo
-both screens always gave the same one.
+hosts the app, so all of them must give the same orientation. On the iPhone Duo
+they always did.
 
 **Cost.** About 0.15 s, only in the two cases. The limit is 5 seconds, the
 same as for CoreDevice, because a call can be slow on a very busy Mac. After

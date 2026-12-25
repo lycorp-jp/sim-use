@@ -16,25 +16,27 @@ enum SimctlOrientation {
         }.value
     }
 
-    /// Only an integrated screen counts: the TV and CarPlay screens are
+    /// Only the integrated screens count: the TV and CarPlay screens are
     /// `Ambiguous`. The text does not tell which of two integrated screens
-    /// hosts the app, so they must agree. On the iPhone Duo they do.
+    /// hosts the app, so all of them must give the same orientation. On the
+    /// iPhone Duo they do.
     static func parse(_ output: String) -> DisplayOrientation? {
         var isIntegrated = false
-        var found: Set<DisplayOrientation> = []
+        var found: [DisplayOrientation?] = []
         for line in output.split(separator: "\n") {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2 else { continue }
             switch parts[0] {
             case "Screen ID": isIntegrated = false
-            case "Screen Type": isIntegrated = parts[1] == "Integrated"
+            case "Screen Type":
+                isIntegrated = parts[1] == "Integrated"
+                if isIntegrated { found.append(nil) }
             case "UI Orientation" where isIntegrated:
-                if let orientation = DisplayOrientation(rawValue: parts[1].lowercased().replacingOccurrences(of: " ", with: "-")) {
-                    found.insert(orientation)
-                }
+                found[found.count - 1] = DisplayOrientation(rawValue: parts[1].lowercased().replacingOccurrences(of: " ", with: "-"))
             default: break
             }
         }
-        return found.count == 1 ? found.first : nil
+        guard let first = found.first, found.allSatisfy({ $0 == first }) else { return nil }
+        return first
     }
 }

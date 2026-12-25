@@ -193,8 +193,16 @@ public enum OrientationCalibrator {
             guard insetScene else { return base }
             return await resolveSceneOffset(base, sceneSize: scene, discriminators: discriminators, probe: probe, logger: logger)
         }
-        if insetScene, let authoritative, let reported = await authoritative() {
-            logger.info().log("OrientationCalibrator: scene \(scene.map { "\(Int($0.width))x\(Int($0.height))" } ?? "?") is smaller than the display; CoreDevice reports \(reported.rawValue)")
+        // An answer that has no room for the scene is from another moment.
+        func fits(_ orientation: DisplayOrientation) -> Bool {
+            uiScreenSize.map { Self.fits($0, in: orientation, native: native, uiScale: uiScale) } ?? true
+        }
+        func reportedOrientation() async -> DisplayOrientation? {
+            guard let reported = await authoritative?(), fits(reported) else { return nil }
+            return reported
+        }
+        if insetScene, let reported = await reportedOrientation() {
+            logger.info().log("OrientationCalibrator: scene \(scene.map { "\(Int($0.width))x\(Int($0.height))" } ?? "?") is smaller than the display; the simulator reports \(reported.rawValue)")
             return await placed(OrientationCalibration(orientation: reported, native: native, uiScale: uiScale, probesUsed: 0, advisory: nil))
         }
         if candidates.count == 1, let only = candidates.first {
@@ -300,11 +308,12 @@ public enum OrientationCalibrator {
         // Ambiguous. CoreDevice reports the display's rotation directly
         // (`devicectl device info displays`, Xcode 26.6+), and simctl does
         // when CoreDevice cannot; prefer them to a guess. Probes run first
-        // because they cost milliseconds and settle the common cases; they cannot settle a scene that does
-        // not fill the display — an iOS 27.0 SDK app on the iPhone Duo
-        // cover keeps out of the status bar strip, so its 678x386 root
-        // matches no device size (plan E29).
-        if let authoritative, let reported = await authoritative(), priorOrder.contains(reported) {
+        // because they cost milliseconds and settle the common cases; they
+        // cannot settle a scene that does not fill the display — an iOS 27.0
+        // SDK app on the iPhone Duo cover keeps out of the status bar strip,
+        // so its 678x386 root matches no device size (plan E29).
+        // A smaller scene asked already, above.
+        if !insetScene, let reported = await reportedOrientation() {
             logger.info().log("OrientationCalibrator: ambiguous after \(probesUsed) probe(s); the simulator reports \(reported.rawValue)")
             return await placed(OrientationCalibration(
                 orientation: reported,
@@ -319,7 +328,8 @@ public enum OrientationCalibrator {
         // candidate rather than hard-coding portrait: when the AX dims are
         // swapped, portrait is certainly wrong while either landscape has
         // even odds.
-        let guess = priorOrder.first(where: candidates.contains) ?? .portrait
+        let possible = priorOrder.filter(candidates.contains)
+        let guess = possible.first(where: fits) ?? possible.first ?? .portrait
         logger.info().log(
             "OrientationCalibrator: ambiguous after \(probesUsed) probe(s); guessing \(guess.rawValue) among \(candidates.map(\.rawValue).joined(separator: ","))"
         )
@@ -352,6 +362,16 @@ public enum OrientationCalibrator {
         }
         func fits(_ w: Double, _ h: Double) -> Bool { size.width <= w + 1 && size.height <= h + 1 }
         return fits(portrait.width, portrait.height) || fits(portrait.height, portrait.width)
+    }
+
+    /// False when the scene has room only in the other direction of the display.
+    /// A scene that is too large for both says nothing.
+    nonisolated static func fits(
+        _ scene: (width: Double, height: Double), in orientation: DisplayOrientation, native: NativePortraitSize, uiScale: UIPointScale
+    ) -> Bool {
+        let size = orientation.uiSize(native: native, uiScale: uiScale)
+        func fits(_ w: Double, _ h: Double) -> Bool { scene.width <= w + 1 && scene.height <= h + 1 }
+        return fits(size.width, size.height) || !fits(size.height, size.width)
     }
 
     /// Finds where a scene smaller than its display sits, by probing small
@@ -783,8 +803,8 @@ public enum CoreDeviceOrientation {
             let topology = await monitor.state(for: udid, fresh: true).topology
             let display = topology?.activeIntegrated ?? topology?.primary
             if let display, display.isRotationReported { return display.rotation.interfaceOrientation }
-            let reported = if let simctl { await simctl() } else { await SimctlOrientation.read(udid: udid) }
-            return reported ?? display?.rotation.interfaceOrientation
+            // An unreported rotation is a placeholder, not an answer.
+            return if let simctl { await simctl() } else { await SimctlOrientation.read(udid: udid) }
         }
     }
 }

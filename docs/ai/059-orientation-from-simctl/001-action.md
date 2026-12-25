@@ -60,6 +60,13 @@ the alert (iPhone 17, `landscape-right`, 2 of 2).
   screens always gave the orientation of the screen in use: closed, open, both
   landscapes, and folded while in landscape.
 
+The review found three more cases, which unit tests now cover:
+
+- CoreDevice listed the display without a rotation, and simctl had no answer.
+  The placeholder for the rotation then counted as portrait, without a warning.
+- Two integrated screens, and one of them gave no orientation.
+- An answer that has no room for a scene smaller than the display.
+
 The 18.5 tap that did not count was on such a portrait tree. Maps can show a
 contacts alert after the location alert, and the script did not tell them apart
 yet, so it is not certain that the tap missed. The later 18.5 taps used the

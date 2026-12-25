@@ -29,7 +29,10 @@ struct SimctlOrientationTests {
     @Test("Only integrated screens count, and they must agree")
     func screens() {
         let left = screen("Integrated", "Landscape Left")
-        #expect(SimctlOrientation.parse(left + screen("Integrated", "Ambiguous", id: 2) + screen("CarPlay", "Ambiguous", id: 3)) == .landscapeLeft)
+        #expect(SimctlOrientation.parse(left + screen("CarPlay", "Ambiguous", id: 3)) == .landscapeLeft)
+        #expect(SimctlOrientation.parse(left + screen("Integrated", "Ambiguous", id: 2)) == nil)
+        #expect(SimctlOrientation.parse(screen("Integrated", "Ambiguous") + screen("Integrated", "Landscape Left", id: 2)) == nil)
+        #expect(SimctlOrientation.parse(left + "Screen ID: 2\nScreen Type: Integrated\n") == nil)
         #expect(SimctlOrientation.parse(screen("TVOut", "Landscape Right", id: 2) + left) == .landscapeLeft)
         #expect(SimctlOrientation.parse(left + screen("Integrated", "Landscape Left", id: 2)) == .landscapeLeft)
         #expect(SimctlOrientation.parse(left + screen("Integrated", "Portrait", id: 2)) == nil)
@@ -56,6 +59,8 @@ struct SimctlOrientationTests {
         )
         let answer = await CoreDeviceOrientation.provider(udid: "x", monitor: monitor, simctl: { .landscapeLeft })()
         #expect(answer == (isReported ? .landscapeRight : .landscapeLeft))
+        let noSimctl = await CoreDeviceOrientation.provider(udid: "x", monitor: monitor, simctl: { nil })()
+        #expect(noSimctl == (isReported ? .landscapeRight : nil))
 
         let none = SimulatorDisplayTopologyMonitor(probe: { _ in .unavailable(reason: "unsupported") }, environment: [:])
         #expect(await CoreDeviceOrientation.provider(udid: "x", monitor: none, simctl: { .landscapeLeft })() == .landscapeLeft)
@@ -78,6 +83,26 @@ struct SimctlOrientationTests {
             let guessed = await calibrate(reported)
             #expect(guessed.orientation == .landscapeRight)
             #expect(guessed.advisory != nil)
+        }
+    }
+
+    @Test("An answer without room for a smaller scene is not used")
+    @MainActor
+    func smallerScene() async {
+        func calibrate(_ scene: (Double, Double), _ reported: DisplayOrientation, hint: Bool = false) async -> OrientationCalibration {
+            let size = (width: scene.0, height: scene.1)
+            return await OrientationCalibrator.calibrate(
+                native: NativePortraitSize(width: 402, height: 874), uiScreenSize: hint ? nil : size, hint: hint ? size : nil,
+                discriminators: [], probe: { _ in nil }, logger: SimUseLogger(writeToStdErr: false), authoritative: { reported }
+            )
+        }
+        let wide = await calibrate((844, 402), .portrait)
+        #expect(wide.orientation.swapsDimensions)
+        #expect(wide.advisory != nil)
+        #expect(await calibrate((844, 402), .landscapeLeft).orientation == .landscapeLeft)
+        for reported in [DisplayOrientation.portrait, .landscapeLeft] {
+            #expect(await calibrate((300, 300), reported).orientation == reported)
+            #expect(await calibrate((844, 402), reported, hint: true).orientation == reported)
         }
     }
 }

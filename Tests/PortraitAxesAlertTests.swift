@@ -174,6 +174,21 @@ struct PortraitAxesAlertTests {
         #expect(OrientationCalibrator.frameRect(of: hit) == button.frame)
     }
 
+    @Test("A display with an unknown rotation and no simctl answer gives the warning")
+    func unknownRotation() async throws {
+        let display = SimulatorDisplayTopologyProbe.display(from: [
+            "displayId": 1, "primary": true, "nativeSize": [1206, 2622], "currentOrientation": "unknown",
+        ])!
+        let monitor = SimulatorDisplayTopologyMonitor(
+            probe: { _ in .available(SimulatorDisplayTopology(displays: [display], deviceOrientation: nil)) }, environment: [:]
+        )
+        let alert = await PortraitAxesAlert.find(
+            in: tree(location, width: 402, height: 874), native: iPhone, probe: { _ in nil },
+            authoritative: CoreDeviceOrientation.provider(udid: "x", monitor: monitor, simctl: { nil })
+        )
+        #expect(alert?.calibration.advisory?.kind == .orientationCalibrationFallback)
+    }
+
     @Test("Ordinary pages do not ask for the orientation")
     func orientationQueries() async {
         let button: Element = ("AXButton", "Done", CGRect(x: 300, y: 200, width: 80, height: 44))
