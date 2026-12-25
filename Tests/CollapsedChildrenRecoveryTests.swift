@@ -711,11 +711,14 @@ struct SheetToolbarRecoveryTests {
     func partialToolbar() async throws {
         let items = controls()
         let tree = sheet([toolbar()], children: Array(items.dropFirst()))
+        var calls = 0
         let result = try await recoverPhaseOne(in: tree, probe: { point in
-            items.first { CollapsedChildrenRecovery.rect(of: $0)?.contains(point) == true }
+            calls += 1
+            return items.first { CollapsedChildrenRecovery.rect(of: $0)?.contains(point) == true }
         }, maxProbes: 3)
         let groups = try appChildren(of: result)
         let hits = groups.flatMap { $0["children"] as? [Node] ?? [] }
+        #expect(calls == 1)
         #expect(hits.count == 3)
         #expect(hits.filter { $0["synthesized"] as? Bool == true }.compactMap { $0["AXLabel"] as? String } == ["取消"])
     }
