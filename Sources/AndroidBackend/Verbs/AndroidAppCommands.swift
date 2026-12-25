@@ -40,7 +40,10 @@ public enum AndroidApps {
                 : AppControlError.launchFailed(package, reason: startError(in: stderr) ?? stderr)
         }
         let launched = (try? pids())?.min()
-        let observation = await watch?.observe(controller: AndroidDeviceController(adb: adb))
+        // `am start -W` returned after the first screen was drawn. Another package in front
+        // now is mostly one that the app opened itself, such as a sign-in or a permission.
+        let wait = LaunchedAppWait(limit: 2, isRunning: { (try? pids().isEmpty) != true })
+        let observation = await watch?.observe(launched: (package, wait), controller: AndroidDeviceController(adb: adb))
 
         accept(package, serial: serial, adb: adb)
         if watch != nil, let now = try? pids(),
@@ -48,7 +51,8 @@ public enum AndroidApps {
             throw AppControlError.exitedAfterLaunch(package)
         }
         return AppControl.LaunchResult(
-            appId: package, pid: launched, start: wasRunning ? (restart ? .restarted : .broughtToFront) : .launched, settle: observation)
+            appId: package, pid: launched, start: wasRunning ? (restart ? .restarted : .broughtToFront) : .launched, settle: observation,
+            otherAppInFront: wait.otherApp)
     }
 
     public static func terminate(_ package: String, serial: String, adb: Adb = Adb()) throws -> AppControl.TerminateResult {

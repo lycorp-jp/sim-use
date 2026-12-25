@@ -28,14 +28,16 @@ public enum IOSSimApps {
             throw AppControlError.launchFailed(appId, reason: failure.reason)
         }
         let launched = launchedPid(in: String(decoding: output, as: UTF8.self))
-        let observation = await watch?.observe(logger: logger)
+        let wait = LaunchedAppWait(isRunning: { launched.map { BundleIdentifierResolver.executablePath(pid: $0) != nil } ?? true })
+        let observation = await watch?.observe(launched: (appId, launched, wait), logger: logger)
 
         let now = BundleIdentifierResolver.appSnapshot(udid: udid)
         if let now { DaemonDispatch.processTracker.accept(appId, from: now) }
         // Without a screen to wait for, the process can still be starting.
         if watch != nil, let now, let launched, now.appsByPid[launched] != appId { throw AppControlError.exitedAfterLaunch(appId) }
         return AppControl.LaunchResult(
-            appId: appId, pid: launched, start: wasRunning ? (restart ? .restarted : .broughtToFront) : .launched, settle: observation)
+            appId: appId, pid: launched, start: wasRunning ? (restart ? .restarted : .broughtToFront) : .launched, settle: observation,
+            otherAppInFront: wait.otherApp)
     }
 
     public static func terminate(_ appId: String, udid: String) throws -> AppControl.TerminateResult {
