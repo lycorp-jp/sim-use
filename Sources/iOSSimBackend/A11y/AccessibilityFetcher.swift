@@ -420,8 +420,10 @@ public struct AccessibilityFetcher {
         let client = TranslatorClient(device: target.device)
         defer { OperationStats.count { $0.otherReads += client.requestCount } }
         try Task.checkCancellation()
+        let front = try client.frontmostApplication(display: 0)
+        try Task.checkCancellation()
         // Another app came to the front after the tree was read.
-        guard let app = try client.frontmostApplication(display: 0), Int(app.pid) == (roots[0]["pid"] as? NSNumber)?.intValue else { return [] }
+        guard let app = front, Int(app.pid) == (roots[0]["pid"] as? NSNumber)?.intValue else { return [] }
         func list(_ attribute: Int) throws -> [AXPTranslationObject] {
             try Task.checkCancellation()
             return try client.guestAttribute(attribute, of: app) as? [AXPTranslationObject] ?? []
