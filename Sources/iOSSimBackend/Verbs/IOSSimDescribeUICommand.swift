@@ -232,6 +232,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         }
     }
 
+    var compactStatusBar: Bool { !jsonOutput && point == nil }
+
     public func execute() async throws -> ExecutionResult {
         let logger = SimUseLogger()
         try await performGlobalSetup(logger: logger)
@@ -257,7 +259,9 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         // `entries` cover every other consumer.
         let tree: JSONValue? = includeRaw ? try JSONValue.decode(from: jsonData) : nil
 
-        let (outline, appPackage, pid) = Self.render(fetchResult, udid: device.resolved)
+        let (outline, appPackage, pid) = Self.render(
+            fetchResult, udid: device.resolved, compactStatusBar: compactStatusBar
+        )
         let orientation = fetchResult.calibration?.orientation
         let routing = fetchResult.routing
         var snapshotId: String?
@@ -308,6 +312,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
 
     static func render(
         _ fetchResult: AccessibilityFetcher.FetchResult, udid: String,
+        compactStatusBar: Bool = false,
         inspectTree: (([AccessibilityElement]) -> Void)? = nil
     ) -> (outline: Outline, appPackage: String, processID: Int?) {
         // Decode the same bytes into the typed tree for outline rendering.
@@ -356,7 +361,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             orientationTag: orientation.flatMap { $0 == .portrait ? nil : $0.rawValue },
             displayTag: fetchResult.displayTag,
             screenSize: screenSize,
-            note: fetchResult.deepRead?.line
+            note: fetchResult.deepRead?.line,
+            compactStatusBar: compactStatusBar
         )
 
         return (outline, appPackage, typedTree.first?.pid)

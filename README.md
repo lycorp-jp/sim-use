@@ -67,6 +67,13 @@ Multiple selector styles for different needs:
 | `--label` | `tap --label "General"` | Scripted flows with `--wait-timeout` |
 | `-x -y` / `--point` | `tap --point 100,200` | Last resort — no AX data |
 
+On iOS Simulator, `ui` can group the time, network and battery on one
+`StatusBar` line. Its `@N` and frame belong to an icon on the right. Tap
+that number to scroll to the top in apps that support it. The return
+button for the previous app stays separate. Numbers can have gaps.
+You can still target individual items by label or ID. Use
+`ui --json --no-raw` for their original labels, IDs and frames.
+
 On iOS Simulator and Android, `tap` and `long-press` recheck `@N`, `#N` and
 `#N@M` against the current screen. They follow an identifiable control when
 it moves. If verification fails, run `sim-use ui` again and choose from
