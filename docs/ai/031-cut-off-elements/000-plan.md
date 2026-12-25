@@ -48,8 +48,8 @@ complete, `AccessibilityFetcher.cutOffElements` reads both.
 5. When it removed something, the output has the advisory `cut_off_elements`
    with the number of elements.
 
-**Cost.** Three requests on a screen where everything is visible: the frontmost
-app and the two lists. Around a cut-off row, one request for the frame and one
+**Cost.** On a native screen where everything is visible, each read has three
+more requests, the frontmost app and the two lists, which take about 18 ms. Around a cut-off row, one request for the frame and one
 for the hit-test of each checked element: 18 to 21 in all for a sheet with 30
 rows on an iPad mini.
 
@@ -87,3 +87,28 @@ with more than 500 leaves is not checked.
 Unit tests for `CutOffElements`. The sheet scenes of the baseline on an iPad mini
 and an iPhone Duo, and the outline of all native scenes before and after on both
 and on an iPhone.
+
+## Amendments
+
+### 2026-12-25 — Results
+
+Release builds, before and after the change, on an iPad mini (iOS 26.5), an
+iPhone Duo (iOS 27.2) and an iPhone 17 Pro (iOS 26.5).
+
+- **Sheets of the baseline:** every row that the scenes expect is found, and
+  every tap arrives. Cut-off rows are gone, except row 15 on the iPad.
+
+  | Scene | Left out: iPad | Duo | iPhone |
+  | --- | --- | --- | --- |
+  | `sheet` | 6 | 0 | 0 |
+  | `sheet-scrolled` | 6 | 2 | 3 |
+
+- **Requests of one read for this step:** 18 and 21 on the iPad, 5 and 11 on the
+  Duo, for the two scenes.
+- **All 16 native scenes on the three devices:** nothing else went away, except
+  elements behind a navigation bar in `images-scrolled` (2 on the iPad, 3 on the
+  iPhone) and `dense-controls-scrolled` (5 on the iPhone). The scenes do not
+  expect any of them, and all 53 taps on the rest of those two scenes arrive on
+  the iPhone.
+- **Keyboard:** the outline of `sheet-keyboard` with a Chinese keyboard on the
+  iPad is the same, with all suggestions.

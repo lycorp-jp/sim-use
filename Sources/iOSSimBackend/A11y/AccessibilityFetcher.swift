@@ -409,14 +409,14 @@ public struct AccessibilityFetcher {
 
     /// The elements of the frontmost app that have a place on the screen but do not get a touch there.
     private static func cutOffElements(
-        of target: FBSimulator, roots: [[String: Any]], display: CGRect, displayId: UInt32, calibration: OrientationCalibration
+        of target: Simulator, roots: [[String: Any]], display: CGRect, displayId: UInt32, calibration: OrientationCalibration
     ) throws -> [CutOffElements.Element] {
         struct ID: Hashable {
             let pid: Int32
             let object: UInt64
             init(_ element: AXPTranslationObject) { (pid, object) = (element.pid, element.objectID) }
         }
-        try FBSimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
+        try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         let client = TranslatorClient(device: target.device)
         defer { OperationStats.count { $0.otherReads += client.requestCount } }
         // Another app came to the front after the tree was read.
