@@ -94,49 +94,48 @@ private struct FakeSlowCommand: SimUseExecutableCommand {
 @Suite("DaemonClient.invoke connection identity", .serialized)
 @MainActor
 struct DaemonClientConnectionIdentityTests {
-    enum TestError: Error { case daemonNeverReady, commandNeverStarted }
+    enum TestError: Error { case commandNeverStarted }
 
-    private func startTestDaemon(
+    /// Switch the client's identity only once A starts. Surface an early
+    /// failure and drain the request before releasing the parser.
+    private func switchConnectionDuringRequest(
         udid: String,
-        connectionIdentity: String,
-        baseDirectory: URL
-    ) async throws -> (DaemonPaths, Task<Void, Error>) {
-        let paths = DaemonPaths(udid: udid, baseDirectory: baseDirectory)
-        try paths.ensureBaseDirectory()
-        let server = DaemonServer(udid: udid, idleTimeout: 30, paths: paths, connectionIdentity: connectionIdentity)
-        let task = Task { try await server.run() }
-        for _ in 0..<50 {
-            if FileManager.default.fileExists(atPath: paths.socketURL.path),
-               paths.readPidfile() != nil {
-                return (paths, task)
-            }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        task.cancel()
-        throw TestError.daemonNeverReady
-    }
-
-    /// Install a provider that answers for `udid` only, so concurrently
-    /// running suites (which use other UDIDs) keep their identities.
-    private func withClientConnection(
-        _ connection: ClientConnection,
-        udid: String,
-        body: () async throws -> Void
-    ) async rethrows {
+        directory: URL,
+        retryDelay: TimeInterval = 1,
+        afterSwitch: () async throws -> Void
+    ) async throws {
+        let connection = ClientConnection("adb=A")
+        // Keep other suites' identities intact.
         let saved = DaemonClient.connectionIdentityProvider
         DaemonClient.connectionIdentityProvider = { candidate in
             candidate == udid ? connection.identity : saved?(candidate)
         }
         defer { DaemonClient.connectionIdentityProvider = saved }
-        try await body()
-    }
 
-    private func waitUntilCommandStarted() async throws {
-        for _ in 0..<250 {
-            if SlowCommandState.started { return }
-            try? await Task.sleep(nanoseconds: 20_000_000)
+        var finished = false
+        let request = Task {
+            defer { finished = true }
+            _ = try await DaemonClient.invoke(
+                command: "fake-slow", args: [], udid: udid, baseDirectory: directory, transientRetryDelay: retryDelay
+            )
         }
-        throw TestError.commandNeverStarted
+        do {
+            for _ in 0..<250 {
+                if SlowCommandState.started || finished { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            if !SlowCommandState.started {
+                if finished { try await request.value }
+                throw TestError.commandNeverStarted
+            }
+            connection.identity = "adb=B"
+            try await afterSwitch()
+        } catch {
+            request.cancel()
+            _ = await request.result
+            throw error
+        }
+        try await request.value
     }
 
     @Test("A request whose identity probe times out behind a busy daemon is refused, not run")
@@ -145,22 +144,14 @@ struct DaemonClientConnectionIdentityTests {
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         let udid = "emulator-\(Int.random(in: 5554...5680))"
-        let (paths, task) = try await startTestDaemon(udid: udid, connectionIdentity: "adb=A", baseDirectory: tmp)
-        defer { task.cancel() }
-        let pidBefore = paths.readPidfile()
-
         // Longer than the 2 s `_ping` timeout, so B's probe is inconclusive.
         SlowCommandState.reset(duration: 3.5)
-        let connection = ClientConnection("adb=A")
 
-        try await withExclusiveCommandParser({ _ in FakeSlowCommand() }) {
-            try await withClientConnection(connection, udid: udid) {
-                let requestA = Task {
-                    try await DaemonClient.invoke(command: "fake-slow", args: [], udid: udid, baseDirectory: tmp)
-                }
-                try await waitUntilCommandStarted()
-
-                connection.identity = "adb=B"
+        try await withParsedDaemon(
+            udid: udid, baseDirectory: tmp, connectionIdentity: "adb=A", parser: { _ in FakeSlowCommand() }
+        ) { paths in
+            let pidBefore = paths.readPidfile()
+            try await switchConnectionDuringRequest(udid: udid, directory: tmp) {
                 do {
                     _ = try await DaemonClient.invoke(command: "fake-slow", args: [], udid: udid, baseDirectory: tmp)
                     Issue.record("B's request must not run in A's daemon")
@@ -174,18 +165,11 @@ struct DaemonClientConnectionIdentityTests {
                     #expect(!message.contains("adb=A") && !message.contains("adb=B"))
                     #expect(hint?.contains("daemon stop --udid \(udid)") == true)
                 }
-
-                // A's request was not disturbed.
-                _ = try await requestA.value
             }
+            #expect(SlowCommandState.executeCount == 1)
+            // The probe was inconclusive, so the daemon was not restarted.
+            #expect(paths.readPidfile() == pidBefore)
         }
-
-        #expect(SlowCommandState.executeCount == 1)
-        // The probe was inconclusive, so the daemon was not restarted.
-        #expect(paths.readPidfile() == pidBefore)
-
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
     }
 
     @Test("The transient_booting retry carries the identity read at invoke entry")
@@ -194,34 +178,13 @@ struct DaemonClientConnectionIdentityTests {
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         let udid = "emulator-\(Int.random(in: 5554...5680))"
-        let (paths, task) = try await startTestDaemon(udid: udid, connectionIdentity: "adb=A", baseDirectory: tmp)
-        defer { task.cancel() }
-
         SlowCommandState.reset(duration: 0.3, failures: 1)
-        let connection = ClientConnection("adb=A")
 
-        try await withExclusiveCommandParser({ _ in FakeSlowCommand() }) {
-            try await withClientConnection(connection, udid: udid) {
-                let request = Task {
-                    try await DaemonClient.invoke(
-                        command: "fake-slow",
-                        args: [],
-                        udid: udid,
-                        baseDirectory: tmp,
-                        transientRetryDelay: 0.05
-                    )
-                }
-                try await waitUntilCommandStarted()
-                // Changing the environment mid-call must not split one
-                // invocation across two connections.
-                connection.identity = "adb=B"
-                _ = try await request.value
-            }
+        try await withParsedDaemon(
+            udid: udid, baseDirectory: tmp, connectionIdentity: "adb=A", parser: { _ in FakeSlowCommand() }
+        ) { _ in
+            try await switchConnectionDuringRequest(udid: udid, directory: tmp, retryDelay: 0.05) {}
+            #expect(SlowCommandState.executeCount == 2)
         }
-
-        #expect(SlowCommandState.executeCount == 2)
-
-        await DaemonClient.stopDaemon(paths: paths, timeout: 2.0)
-        _ = try? await task.value
     }
 }

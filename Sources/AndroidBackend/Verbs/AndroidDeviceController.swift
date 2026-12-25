@@ -54,9 +54,22 @@ public final class AndroidDeviceController {
         BridgeClientRegistry.shared(for: serial, adb: adb)
     }
 
+    struct Observation {
+        let root: ElementNode
+        let raw: Data
+        let outline: Outline
+        let emptyWebView: Outline.Frame?
+
+        init(root: ElementNode, raw: Data, display: DisplayMetrics?, options: AndroidOutlineRenderer.RendererOptions) {
+            self.root = root
+            self.raw = raw
+            (outline, emptyWebView) = AndroidOutlineRenderer.renderForRead(root: root, display: display, options: options)
+        }
+    }
+
     func observe(
         serial: String, options: AndroidOutlineRenderer.RendererOptions = .default
-    ) throws -> (root: ElementNode, outline: Outline, raw: Data) {
+    ) throws -> Observation {
         let client = bridge(serial: serial)
         _ = try client.ping()
 
@@ -66,9 +79,7 @@ public final class AndroidDeviceController {
             throw BridgeError.malformedEnvelope(underlying: "Bridge returned a tree without a root element")
         }
 
-        let outline = AndroidOutlineRenderer.render(root: root, display: decoded.display, options: options)
-
-        return (root, outline, rawBytes)
+        return Observation(root: root, raw: rawBytes, display: decoded.display, options: options)
     }
 
     /// End-to-end describe-ui pipeline: ensure connection, fetch tree,
@@ -79,7 +90,15 @@ public final class AndroidDeviceController {
         includeRaw: Bool = true,
         writeCache: Bool = true
     ) throws -> DescribeUIResult {
-        let (root, outline, rawBytes) = try observe(serial: serial, options: options)
+        let frame = try observe(serial: serial, options: options)
+        return try result(for: frame, serial: serial, includeRaw: includeRaw, writeCache: writeCache)
+    }
+
+    func result(
+        for frame: Observation, serial: String, includeRaw: Bool, writeCache: Bool
+    ) throws -> DescribeUIResult {
+        let root = frame.root
+        let outline = frame.outline
         // Timing-insensitive crash detection: if the system crash dialog
         // ("<app> keeps stopping") is on screen, surface it as a banner
         // above the outline (so the default text surface can't miss it)
@@ -99,7 +118,7 @@ public final class AndroidDeviceController {
         // 200 KB tree, and encoding it across the daemon socket is
         // another ~80 ms. Only pay that cost when the caller has asked
         // for `--json` output (the only consumer of `raw`).
-        let rawJSON: JSONValue? = includeRaw ? try JSONValue.decode(from: rawBytes) : nil
+        let rawJSON: JSONValue? = includeRaw ? try JSONValue.decode(from: frame.raw) : nil
 
         var snapshotId: String?
         if writeCache {

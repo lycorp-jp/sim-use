@@ -103,17 +103,17 @@ public struct IOSSimKeyComboCommand: SimUseExecutableCommand {
 
         // Build composite event:
         //   modifierDown1, modifierDown2, ..., shortKeyPress(key), ..., modifierUp2, modifierUp1
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [SimulatorHIDEvent] = []
 
         for modifier in parsedModifiers {
-            events.append(FBSimulatorHIDEvent.keyboard(direction: .down, keyCode: UInt32(modifier)))
+            events.append(SimulatorHIDEvent.keyboard(direction: .down, keyCode: UInt32(modifier)))
         }
-        events.append(FBSimulatorHIDEvent.shortKeyPress(UInt32(key)))
+        events.append(SimulatorHIDEvent.shortKeyPress(UInt32(key)))
         for modifier in parsedModifiers.reversed() {
-            events.append(FBSimulatorHIDEvent.keyboard(direction: .up, keyCode: UInt32(modifier)))
+            events.append(SimulatorHIDEvent.keyboard(direction: .up, keyCode: UInt32(modifier)))
         }
 
-        let comboEvent = FBSimulatorHIDEvent.composite(events)
+        let comboEvent = SimulatorHIDEvent.composite(events)
 
         let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
         try await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)

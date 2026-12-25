@@ -76,7 +76,7 @@ public enum VendorDefinedHID {
     /// services (a new peer's services take ~0.8 s to appear — plan E5).
     static let settleNanos: UInt64 = 1_000_000_000
 
-    public static func send(_ control: VirtualMachineControl, to simulator: FBSimulator, logger: SimUseLogger) async throws {
+    public static func send(_ control: VirtualMachineControl, to simulator: Simulator, logger: SimUseLogger) async throws {
         let data = try control.serializedPayload()
         let connection = try connect(to: simulator)
         defer { xpc_connection_cancel(connection) }
@@ -115,7 +115,7 @@ public enum VendorDefinedHID {
     /// Starts the simulator's dtuhidd, if it is not running, by sending a
     /// barrier to its XPC service: launchd starts the daemon on demand, as
     /// for a fold report. No report is sent.
-    public static func startDtuhidd(on simulator: FBSimulator, logger: SimUseLogger) async throws {
+    public static func startDtuhidd(on simulator: Simulator, logger: SimUseLogger) async throws {
         let connection = try connect(to: simulator)
         defer { xpc_connection_cancel(connection) }
         let barrier = xpc_dictionary_create(nil, nil, 0)
@@ -138,7 +138,7 @@ public enum VendorDefinedHID {
     private typealias ConnectionFromEndpointFn = @convention(c) (xpc_object_t) -> xpc_connection_t?
     private typealias EnableSim2HostFn = @convention(c) (xpc_connection_t) -> Void
 
-    private static func connect(to simulator: FBSimulator) throws -> xpc_connection_t {
+    private static func connect(to simulator: Simulator) throws -> xpc_connection_t {
         guard let handle = dlopen(nil, RTLD_NOW),
               let endpointFromPort = symbol(handle, "xpc_endpoint_create_mach_port_4sim", as: EndpointFromMachPortFn.self),
               let connectionFromEndpoint = symbol(handle, "xpc_connection_create_from_endpoint", as: ConnectionFromEndpointFn.self),
@@ -160,7 +160,7 @@ public enum VendorDefinedHID {
         return connection
     }
 
-    private static func lookup(_ service: String, on simulator: FBSimulator) throws -> mach_port_t {
+    private static func lookup(_ service: String, on simulator: Simulator) throws -> mach_port_t {
         var error: NSError?
         let port = simulator.device.lookup(service, error: &error)
         guard port != MACH_PORT_NULL else {

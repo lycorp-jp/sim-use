@@ -93,7 +93,7 @@ struct BatchGestureOrientationTests {
 
     private func twoFingerDown(_ primitives: [BatchPrimitive]) -> (CGPoint, CGPoint)? {
         guard primitives.count == 1, case .hidBarrier(let event) = primitives[0] else { return nil }
-        func first(_ event: FBSimulatorHIDEvent) -> (CGPoint, CGPoint)? {
+        func first(_ event: SimulatorHIDEvent) -> (CGPoint, CGPoint)? {
             switch event {
             case .twoFingerTouch(.down, let finger1, let finger2): return (finger1, finger2)
             case .composite(let events): return events.lazy.compactMap(first).first

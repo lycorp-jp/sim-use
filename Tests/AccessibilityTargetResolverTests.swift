@@ -200,6 +200,10 @@ struct LabelRegexResolverTests {
             }
             #expect(count == 2)
             #expect(candidates == ["'Reply 1' [Button]", "'Reply 2' [Button]"])
+            let message = error.localizedDescription
+            #expect(message.contains("sim-use ui --device <UDID>"))
+            #expect(message.contains("--element-type or --frame"))
+            #expect(!message.contains("--id"))
         }
     }
 

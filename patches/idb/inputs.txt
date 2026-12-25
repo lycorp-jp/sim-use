@@ -1,0 +1,10 @@
+framework CompanionUtilities
+force-load FBControlCore
+force-load XCTestBootstrap
+force-load FBSimulatorControl
+force-load FBDeviceControl
+weak-link CoreSimulator
+headers SimulatorApp
+headers SimulatorKit
+headers AXRuntime
+weak-link AccessibilityPlatformTranslation

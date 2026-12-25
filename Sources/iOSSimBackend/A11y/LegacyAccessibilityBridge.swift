@@ -12,7 +12,7 @@ enum AccessibilityClientType {
 
 /// Reads the screen with `TranslatorClient`. The dictionaries have the shape
 /// that the serializer of idb gave, so the code that uses them did not change.
-extension FBSimulator {
+extension Simulator {
     /// The tree of the frontmost application, as an array with one root.
     ///
     /// `includeRemoteContent` also looks for elements of other processes, with
@@ -75,7 +75,7 @@ extension FBSimulator {
 
     private func withTranslatorClient<T>(_ body: (TranslatorClient) async throws -> T) async throws -> T {
         guard state == .booted else { throw FBAccessibilityError.simulatorNotBooted(description: "\(self)") }
-        try FBSimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(logger)
+        try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(logger)
         let client = TranslatorClient(device: device, clientType: AccessibilityClientType.current)
         return try await AccessibilityRead.requests(udid: udid) { try await body(client) }
     }

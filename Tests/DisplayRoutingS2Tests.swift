@@ -94,12 +94,12 @@ struct RoutingDisplayAddressingTests {
 struct HIDEventTouchDetectionTests {
     @Test("touches and two-finger touches, also inside composites, are touch; keys are not")
     func detection() {
-        #expect(FBSimulatorHIDEvent.touch(direction: .down, x: 1, y: 1).containsTouch)
-        #expect(FBSimulatorHIDEvent.twoFingerTouch(direction: .down, finger1: .zero, finger2: .zero).containsTouch)
-        #expect(FBSimulatorHIDEvent.composite([.delay(0.1), .touch(direction: .up, x: 1, y: 1)]).containsTouch)
-        #expect(!FBSimulatorHIDEvent.keyboard(direction: .down, keyCode: 4).containsTouch)
-        #expect(!FBSimulatorHIDEvent.composite([.keyboard(direction: .down, keyCode: 4), .delay(0.1)]).containsTouch)
-        #expect(!FBSimulatorHIDEvent.deviceOrientation(.portrait).containsTouch)
+        #expect(SimulatorHIDEvent.touch(direction: .down, x: 1, y: 1).containsTouch)
+        #expect(SimulatorHIDEvent.twoFingerTouch(direction: .down, finger1: .zero, finger2: .zero).containsTouch)
+        #expect(SimulatorHIDEvent.composite([.delay(0.1), .touch(direction: .up, x: 1, y: 1)]).containsTouch)
+        #expect(!SimulatorHIDEvent.keyboard(direction: .down, keyCode: 4).containsTouch)
+        #expect(!SimulatorHIDEvent.composite([.keyboard(direction: .down, keyCode: 4), .delay(0.1)]).containsTouch)
+        #expect(!SimulatorHIDEvent.deviceOrientation(.portrait).containsTouch)
     }
 }
 

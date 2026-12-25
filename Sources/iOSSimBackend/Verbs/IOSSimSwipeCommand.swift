@@ -166,14 +166,14 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
             dispatch = (coords.startX, coords.startY, coords.endX, coords.endY)
         }
 
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [SimulatorHIDEvent] = []
 
         if let preDelay, preDelay > 0 {
             logger.info().log("Pre-delay: \(preDelay)s")
-            events.append(FBSimulatorHIDEvent.delay(preDelay))
+            events.append(SimulatorHIDEvent.delay(preDelay))
         }
 
-        let swipeEvent = FBSimulatorHIDEvent.swipe(
+        let swipeEvent = SimulatorHIDEvent.swipe(
             dispatch.startX,
             yStart: dispatch.startY,
             xEnd: dispatch.endX,
@@ -185,10 +185,10 @@ public struct IOSSimSwipeCommand: SimUseExecutableCommand {
 
         if let postDelay, postDelay > 0 {
             logger.info().log("Post-delay: \(postDelay)s")
-            events.append(FBSimulatorHIDEvent.delay(postDelay))
+            events.append(SimulatorHIDEvent.delay(postDelay))
         }
 
-        let finalEvent = events.count == 1 ? events[0] : FBSimulatorHIDEvent.composite(events)
+        let finalEvent = events.count == 1 ? events[0] : SimulatorHIDEvent.composite(events)
 
         try await HIDInteractor.performHIDEvent(
             finalEvent,

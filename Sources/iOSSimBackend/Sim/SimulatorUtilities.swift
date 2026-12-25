@@ -7,9 +7,9 @@ import FBSimulatorControl
 public func getSimulatorSet(
     deviceSetPath: String?,
     logger: SimUseLogger,
-    reporter: FBEventReporter
-) async throws -> FBSimulatorSet {
-    let configuration = FBSimulatorControlConfiguration(
+    reporter: EventReporter
+) async throws -> SimulatorSet {
+    let configuration = SimulatorControlConfiguration(
         deviceSetPath: deviceSetPath,
         logger: logger,
         reporter: reporter

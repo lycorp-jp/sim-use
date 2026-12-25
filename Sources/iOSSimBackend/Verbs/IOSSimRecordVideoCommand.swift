@@ -168,7 +168,7 @@ public struct IOSSimRecordVideoCommand: SimUseExecutableCommand {
     // MARK: - H.264 native recording
 
     private func recordVideoViaNativeRecording(
-        simulator: FBSimulator,
+        simulator: Simulator,
         source: CaptureSource?,
         outputURL: URL,
         fps: Int,
@@ -176,7 +176,7 @@ public struct IOSSimRecordVideoCommand: SimUseExecutableCommand {
         scale: Double,
         cancellationFlag: CancellationFlag
     ) async throws {
-        let config = FBVideoStreamConfiguration.h264Capture(fps: fps, quality: quality, scale: scale, transport: .annexB)
+        let config = VideoStreamConfiguration.h264Capture(fps: fps, quality: quality, scale: scale, transport: .annexB)
 
         let recorder = try H264PassthroughRecorder(outputURL: outputURL)
         var recorderFinalized = false
@@ -233,7 +233,7 @@ public struct IOSSimRecordVideoCommand: SimUseExecutableCommand {
     /// CoreSimulator surface). Polls screenshots and re-encodes through
     /// `H264StreamRecorder`; caps near ~8-10 fps.
     private func recordVideoViaScreenshots(
-        simulator: FBSimulator,
+        simulator: Simulator,
         outputURL: URL,
         fps: Int,
         quality: Int,

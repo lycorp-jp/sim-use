@@ -13,7 +13,7 @@ struct AccessibilityTreeReaderTests {
         private(set) var requests: [[TranslatorClient.Attribute]] = []
 
         init() throws {
-            try FBSimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
+            try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         }
 
         func element(_ id: UInt64, pid: pid_t = 7) -> AXPTranslationObject {

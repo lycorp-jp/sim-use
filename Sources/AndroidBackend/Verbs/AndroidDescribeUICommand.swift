@@ -61,6 +61,24 @@ public struct AndroidDescribeUICommand: SimUseExecutableCommand {
         controller: AndroidDeviceController = AndroidDeviceController()
     ) throws -> DescribeUIResult {
         let opts = AndroidOutlineRenderer.RendererOptions(filterOffscreen: !includeOffscreen)
-        return try controller.describeUI(serial: udid, options: opts, includeRaw: includeRaw)
+        let frame = try readForUI { try controller.observe(serial: udid, options: opts) }
+        return try controller.result(for: frame, serial: udid, includeRaw: includeRaw, writeCache: true)
+    }
+
+    // The first read can show just the WebView even after page layout.
+    // Keep these polls out of action verification, wait and settle.
+    static func readForUI(
+        observe: () throws -> AndroidDeviceController.Observation,
+        poll: (TimeInterval) -> Void = HostWait.blockingPoll
+    ) throws -> AndroidDeviceController.Observation {
+        var frame = try observe()
+        guard let bounds = frame.emptyWebView else { return frame }
+        let package = frame.root.package
+        for _ in 0..<3 {
+            poll(0.2)
+            frame = try observe()
+            if frame.emptyWebView != bounds || frame.root.package != package { break }
+        }
+        return frame
     }
 }

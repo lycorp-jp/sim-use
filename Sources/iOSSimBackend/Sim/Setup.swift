@@ -8,8 +8,8 @@ import FBSimulatorControl
 /// Centralized function to obtain and configure an FBSimulatorSet.
 /// This ensures that the necessary configurations, logging, and event reporting are set up consistently.
 @MainActor
-public func getSimulatorSet(deviceSetPath: String?, logger: FBControlCoreLogger, reporter: FBEventReporter) async throws -> FBSimulatorSet {
-    let controlConfig = FBSimulatorControlConfiguration(
+public func getSimulatorSet(deviceSetPath: String?, logger: ControlCoreLogger, reporter: EventReporter) async throws -> SimulatorSet {
+    let controlConfig = SimulatorControlConfiguration(
         deviceSetPath: deviceSetPath,
         logger: logger, // Pass logger to specific configuration
         reporter: reporter
@@ -18,7 +18,7 @@ public func getSimulatorSet(deviceSetPath: String?, logger: FBControlCoreLogger,
     // Set the global logger. This might be crucial for some internal FBSimulatorControl/CoreSimulator
     // mechanisms to correctly identify the client or enable certain behaviors, including HID event handling.
     // This was present in earlier versions and its absence might be related to the 'clientClass' issue.
-    FBControlCoreGlobalConfiguration.defaultLogger = logger
+    ControlCoreGlobalConfiguration.defaultLogger = logger
 
     // Initialize FBSimulatorControl with the set configuration
     let control = try FBSimulatorControl.withConfiguration(controlConfig)

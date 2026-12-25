@@ -641,7 +641,7 @@ class InputTests(unittest.TestCase):
         result = run_scene({"id": "s", "screen": "s"}, device, Tool("", {}), reads=1, cold_reads=1)
         return {e["id"]: problems(e) for e in result["elements"]}
 
-    def test_only_missing_fields_are_known_on_each_fresh_page(self):
+    def test_missing_fields_on_fresh_pages_are_regressions(self):
         scene = next(s for s in run.load_scenes() if s["id"] == "android-web-view")
         fields = [ReadElement(id.upper(), Frame(10 + 60 * n, 10, 12, 12)) for n, id in enumerate("ab")]
         tool = unittest.mock.Mock()
@@ -652,16 +652,28 @@ class InputTests(unittest.TestCase):
         a, b = run_scene(scene, FormDevice(), tool, reads=0, cold_reads=0)["elements"]
         self.assertEqual(tool.read.call_count, 5)
         self.assertEqual((tool.tap.call_count, tool.fill.call_count), (1, 1))
-        for item, field, new, known in (
-            (a, "ascii-input", "input-failed", "missing-before-tap"),
-            (b, "unicode-input", "tap-failed", "missing-before-input"),
+        for item, field, failures in (
+            (a, "ascii-input", ["missing-before-tap", "input-failed"]),
+            (b, "unicode-input", ["tap-failed", "missing-before-input"]),
         ):
             entry = scene["known"][field]
-            self.assertEqual(triage(problems(item), applicable(entry, item))[:2], ([new], [known]))
+            self.assertEqual(triage(problems(item), applicable(entry, item))[:2], (failures, []))
             # A result from before the fresh-read flags must not hide a command failure.
             for action in ("tap", "input"):
                 item[action].pop("field_found", None)
             self.assertEqual(problems(item), ["tap-failed", "input-failed"])
+
+    def test_only_the_unicode_clipboard_failure_is_known(self):
+        scene = next(s for s in load_scenes() if s["id"] == "android-web-view")
+        for field, message, new in (
+            ("unicode-input", "Bridge error (clipboard_write_failed): denied", []),
+            ("unicode-input", "timed out", ["input-failed"]),
+            ("ascii-input", "Bridge error (clipboard_write_failed): denied", ["input-failed"]),
+        ):
+            item = {"tap": None, "input": {"reported": False, "message": message}}
+            entry = applicable(scene["known"][field], item)
+            codes = ["misnamed", "input-failed"]
+            self.assertEqual(triage(codes, entry), (new, ["misnamed"] if new else codes, []))
 
     def test_the_keyboard_moves_the_page(self):
         self.assertEqual(self.score(FormDevice()), {"a": [], "b": []})

@@ -32,7 +32,7 @@ struct AccessibilityNoAnswerTests {
         }
 
         func client() throws -> TranslatorClient {
-            try FBSimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
+            try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
             return TranslatorClient(device: unsafeBitCast(self, to: SimDevice.self), timeout: 0.05)
         }
     }

@@ -11,7 +11,7 @@ import SimUseVideo
 /// idb delivers encoded bytes on its own capture queue. `ingest` parses and
 /// appends synchronously under the pipeline's lock, so the producer sees the
 /// same natural backpressure the Android path relies on.
-final class AnnexBPipelineConsumer: NSObject, FBDataConsumer {
+final class AnnexBPipelineConsumer: NSObject, DataConsumer {
     private let pipeline: H264MuxingPipeline
 
     init(pipeline: H264MuxingPipeline) {

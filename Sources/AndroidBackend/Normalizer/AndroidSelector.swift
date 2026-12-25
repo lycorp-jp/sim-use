@@ -105,6 +105,8 @@ public enum AndroidSelectorError: Error, LocalizedError, HintProviding, Equatabl
             if let suggestedAlternative {
                 msg += " \(suggestedAlternative)"
             }
+            msg += " Run `sim-use ui --device <serial>` to check current labels and IDs. "
+                + "If a visible control is missing, run `sim-use screenshot --device <serial>`."
             return msg
         case .ambiguous(let selector, let count, _):
             // Mention the selector flag so agents can tell from the
@@ -132,7 +134,8 @@ public enum AndroidSelectorError: Error, LocalizedError, HintProviding, Equatabl
             if suggestions.isEmpty {
                 msg += "; the constraint set is already maximal — pick by coordinate or change the screen state."
             } else {
-                msg += "; add \(suggestions.joined(separator: " / ")) to disambiguate."
+                msg += "; add \(suggestions.joined(separator: " / ")) to disambiguate. "
+                    + "Run `sim-use ui --device <serial>` to see which filters identify just one element."
             }
             return msg
         case .empty:
