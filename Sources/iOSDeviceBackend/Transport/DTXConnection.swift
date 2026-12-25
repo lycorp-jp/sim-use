@@ -13,7 +13,7 @@ import os
 /// of the difference between a snappy `ui` and a sluggish one.
 ///
 /// This is only safe because the transport talks to the raw socket. Reading and
-/// writing `FBAMDServiceConnection` itself from two threads fails the socket
+/// writing `LockdownServiceConnection` itself from two threads fails the socket
 /// with `Protocol not supported`; a plain fd is full duplex.
 ///
 /// The daemon also pushes unsolicited events (focus changes, app state) down
@@ -33,17 +33,16 @@ public final class DTXConnection: DTXInvoking, Sendable {
     /// Held across the blocking write so two senders cannot interleave frames.
     private let writeGate = OSAllocatedUnfairLock(initialState: ())
 
-    /// Talks to the raw socket rather than `FBAMDServiceConnection`'s own
+    /// Talks to the raw socket rather than `LockdownServiceConnection`'s own
     /// send/receive. Those push bytes through the connection's SSL context,
     /// but this daemon wants the DTX stream in plaintext once lockdown has
     /// finished starting the service — encrypted frames make the device hang
     /// up on the first message.
-    public convenience init(connection: FBAMDServiceConnection) throws {
-        guard let getSocket = connection.calls.ServiceConnectionGetSocket,
-              let reference = connection.connection else {
+    public convenience init(connection: LockdownServiceConnection) throws {
+        guard let reference = connection.connection else {
             throw DTXError.connectionClosed
         }
-        try self.init(borrowing: getSocket(reference))
+        try self.init(borrowing: connection.calls.ServiceConnectionGetSocket(reference))
     }
 
     init(borrowing socket: Int32) throws {

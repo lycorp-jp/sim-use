@@ -151,12 +151,14 @@ public struct IOSSimTouchCommand: SimUseExecutableCommand {
             // Send down and up as separate HID submissions so iOS
             // recognizers observe a real hold duration for long-press
             // gestures.
+            // A new connection cannot release the original contact after an interruption.
+            let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
             let touchDelay = delay ?? 0.1
 
             logger.info().log("Touch down")
             try await HIDInteractor.performHIDEvent(
                 SimulatorHIDEvent.touch(direction: .down, x: point.x, y: point.y),
-                for: device.resolved,
+                in: session,
                 logger: logger
             )
 
@@ -168,7 +170,7 @@ public struct IOSSimTouchCommand: SimUseExecutableCommand {
             logger.info().log("Touch up")
             try await HIDInteractor.performHIDEvent(
                 SimulatorHIDEvent.touch(direction: .up, x: point.x, y: point.y),
-                for: device.resolved,
+                in: session,
                 logger: logger
             )
         } else if touchDown {

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import CompanionUtilities
 import FBSimulatorControl
 import Foundation
 import SimUseCore
@@ -96,10 +95,10 @@ public enum BundleIdentifierResolver {
     public static func daemonSnapshot(udid: String) async -> AppSnapshot? {
         await probe {
             let set = try await getSimulatorSet(
-                deviceSetPath: nil, logger: SimUseLogger(), reporter: EmptyEventReporter.shared
+                deviceSetPath: nil, logger: SimUseLogger()
             )
             guard let simulator = set.allSimulators.first(where: { $0.udid == udid }) else { return nil }
-            let output = try await simulator.runRuntimeTool("bin/launchctl", arguments: ["list"])
+            let output = try await simulator.runtimeTools.run("bin/launchctl", arguments: ["list"])
             guard output.exitCode == 0 else { return nil }
             return String(data: output.stdout, encoding: .utf8)
         }

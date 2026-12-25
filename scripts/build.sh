@@ -7,7 +7,7 @@ set -o pipefail
 
 # Environment and Configuration
 IDB_CHECKOUT_DIR="${IDB_CHECKOUT_DIR:-./idb_checkout}"
-IDB_GIT_REF="${IDB_GIT_REF:-1f6943f8a2cc1ce449f031241818032adaea2079}"
+IDB_GIT_REF="${IDB_GIT_REF:-fae388fecb1eeae00f7a44c75d56b431fcb343b5}"
 IDB_PATCHES_DIR="${IDB_PATCHES_DIR:-./patches/idb}"
 BUILD_OUTPUT_DIR="${BUILD_OUTPUT_DIR:-./build_products}"
 DERIVED_DATA_PATH="${DERIVED_DATA_PATH:-./build_derived_data}"
@@ -255,11 +255,6 @@ function framework_build() {
   print_subsection "🔨" "Building framework: ${scheme_name}"
   print_info "Project: ${project_file}"
 
-  # No BUILD_LIBRARY_FOR_DISTRIBUTION: upstream's Swift 6 code rejects the
-  # non-frozen-enum exhaustiveness rules that library evolution imposes, and
-  # the frameworks are static archives consumed from source in this repo —
-  # binary .swiftmodule files are toolchain-locked instead, so re-run
-  # `build.sh dev` after switching Xcode versions.
   invoke_xcodebuild \
     -project "${project_file}" \
     -scheme "${scheme_name}" \
@@ -268,6 +263,8 @@ function framework_build() {
     -configuration "${FRAMEWORK_CONFIGURATION}" \
     -derivedDataPath "${DERIVED_DATA_PATH}" \
     build \
+    MACOSX_DEPLOYMENT_TARGET=14.0 \
+    ENABLE_USER_SCRIPT_SANDBOXING=NO \
     SKIP_INSTALL=NO \
     ONLY_ACTIVE_ARCH=NO \
     ARCHS="arm64 x86_64" \
@@ -283,37 +280,13 @@ function framework_build() {
   fi
 }
 
-# Function to install a single framework to Frameworks/
-# $1: Scheme name (used to find the .framework in derived data)
-# $2: Base output directory
-function install_framework() {
-  local scheme_name="$1"
-  local output_base_dir="$2"
-  local built_framework_path="${DERIVED_DATA_PATH}/Build/Products/${FRAMEWORK_CONFIGURATION}/${scheme_name}.framework"
-  local final_framework_install_dir="${output_base_dir}/Frameworks"
-
-  print_info "Installing framework ${scheme_name}.framework to ${final_framework_install_dir}..."
-  if [[ ! -d "${built_framework_path}" ]]; then
-    echo "❌ Error: Built framework not found at ${built_framework_path} for installation."
-    exit 1
-  fi
-
-  mkdir -p "${final_framework_install_dir}"
-  print_info "Copying ${built_framework_path} to ${final_framework_install_dir}/"
-  cp -R "${built_framework_path}" "${final_framework_install_dir}/"
-  print_success "Framework ${scheme_name}.framework installed to ${final_framework_install_dir}/"
-}
-
-# The FB* frameworks are static archives whose Swift modules import the
-# reverse-engineered private-framework Clang modules (CoreSimulator,
-# SimulatorKit, ...), and whose CoreSimulator / AccessibilityPlatformTranslation
-# class references must be weak-linked at the *final* executable link. Stage
-# the idb PrivateHeaders module directories (module maps + headers + .tbd
-# stubs) next to the XCFrameworks so Package.swift can reference them.
-# Package.swift reads the same rows. Preserve their order: CompanionUtilities
-# must generate its Swift header before FBSimulatorControl builds.
+# A scheme builds its own archive and all of its dependencies. Stage only
+# the libraries named in the manifest, not everything in DerivedData.
 IDB_INPUTS="$(dirname "$0")/../patches/idb/inputs.txt"
-FRAMEWORKS=()
+SCHEMES=()
+LIBRARIES=()
+SWIFT_MODULES=()
+OBJC_MODULES=()
 PRIVATE_HEADER_MODULES=()
 WEAK_LIBRARIES=()
 while read -r policy name extra || [[ -n "$policy" ]]; do
@@ -322,7 +295,10 @@ while read -r policy name extra || [[ -n "$policy" ]]; do
     exit 1
   fi
   case "$policy" in
-    framework|force-load) FRAMEWORKS+=("$name") ;;
+    scheme|library)
+      if [[ "$policy" == scheme ]]; then SCHEMES+=("$name"); fi
+      LIBRARIES+=("$name"); SWIFT_MODULES+=("$name") ;;
+    objc) LIBRARIES+=("$name"); OBJC_MODULES+=("$name") ;;
     headers) PRIVATE_HEADER_MODULES+=("$name") ;;
     weak-link) PRIVATE_HEADER_MODULES+=("$name"); WEAK_LIBRARIES+=("$name") ;;
     *) echo "Unknown idb linkage policy: $policy" >&2; exit 1 ;;
@@ -347,44 +323,6 @@ function install_private_headers() {
     cp -R "${source_dir}/${module}" "${dest_dir}/"
   done
   print_success "PrivateHeaders modules staged to ${dest_dir}"
-}
-
-# Function to create a single XCFramework
-# $1: Scheme name
-# $2: Base output directory (where XCFrameworks/ subdirectory will be created)
-function create_xcframework() {
-  local scheme_name="$1"
-  local output_base_dir="$2"
-  local framework_path="${output_base_dir}/Frameworks/${scheme_name}.framework"
-  local final_xcframework_output_dir="${output_base_dir}/XCFrameworks"
-  local xcframework_path="${final_xcframework_output_dir}/${scheme_name}.xcframework"
-
-  print_subsection "📦" "Creating XCFramework for ${scheme_name}"
-  if [[ ! -d "${framework_path}" ]]; then
-    echo "❌ Error: Framework not found at ${framework_path} for XCFramework creation."
-    exit 1
-  fi
-
-  mkdir -p "${final_xcframework_output_dir}"
-  rm -rf "${xcframework_path}"
-
-  print_info "Packaging ${framework_path} into ${xcframework_path}"
-  # -allow-internal-distribution: the static frameworks are built without
-  # library evolution (no .swiftinterface), which is fine for same-repo,
-  # same-toolchain consumption via SwiftPM binary targets.
-  invoke_xcodebuild \
-    -create-xcframework \
-    -allow-internal-distribution \
-    -framework "${framework_path}" \
-    -output "${xcframework_path}"
-  local xcframework_exit_code=$?
-
-  if [ $xcframework_exit_code -eq 0 ]; then
-    print_success "XCFramework ${scheme_name}.xcframework created at ${xcframework_path}"
-  else
-    echo "❌ Error: XCFramework creation for ${scheme_name} failed with exit code ${xcframework_exit_code}"
-    exit $xcframework_exit_code
-  fi
 }
 
 function remove_rpaths_matching() {
@@ -503,20 +441,29 @@ function verify_idb_deployment_target() {
   fi
 }
 
+function archive_list() {
+  printf 'lib%s.a\n' "${LIBRARIES[@]}"
+}
+
 function verify_xcframework_inputs() {
-  local base="$1" name framework arch
+  local base="$1" name arch
   local xc="$base/XCFrameworks"
   print_subsection "🧪" "Validating XCFramework inputs"
-  for name in "${FRAMEWORKS[@]}"; do
-    framework="$xc/$name.xcframework/macos-arm64_x86_64/$name.framework"
-    require_input "$xc/$name.xcframework/Info.plist"
-    require_input "$framework/Modules/module.modulemap"
-    require_input "$framework/Headers/$name-Swift.h"
+  for name in "${LIBRARIES[@]}"; do
+    require_input "$xc/lib$name.a"
     for arch in arm64 x86_64; do
-      verify_macho_has_arch "$framework/$name" "$arch"
-      verify_idb_deployment_target "$framework/$name" "$arch"
-      require_input "$framework/Modules/$name.swiftmodule/$arch-apple-macos.swiftmodule"
+      verify_macho_has_arch "$xc/lib$name.a" "$arch"
+      verify_idb_deployment_target "$xc/lib$name.a" "$arch"
     done
+  done
+  for name in "${SWIFT_MODULES[@]}"; do
+    for arch in arm64 x86_64; do
+      require_input "$xc/$name.swiftmodule/$arch-apple-macos.swiftmodule"
+    done
+  done
+  for name in "${OBJC_MODULES[@]}"; do
+    require_input "$xc/$name/module.modulemap"
+    require_input "$xc/$name/FBObjCExceptionGuard.h"
   done
   for name in "${PRIVATE_HEADER_MODULES[@]}"; do
     require_input "$base/PrivateHeaders/$name/module.modulemap"
@@ -524,6 +471,10 @@ function verify_xcframework_inputs() {
   for name in "${WEAK_LIBRARIES[@]}"; do
     require_input "$base/PrivateHeaders/$name/$name.tbd"
   done
+  if ! archive_list | cmp -s - "$xc/libraries.txt"; then
+    echo "❌ Archive list does not match the idb inputs: $xc/libraries.txt" >&2
+    exit 1
+  fi
   verify_idb_identity "$xc/idb-build.txt"
   print_success "Verified idb modules and both architecture slices (arm64, x86_64)"
 }
@@ -555,8 +506,8 @@ function verify_release_architectures() {
   local base="$1" name arch
   for arch in arm64 x86_64; do
     verify_macho_has_arch "$base/sim-use" "$arch"
-    for name in "${FRAMEWORKS[@]}"; do
-      verify_macho_has_arch "$base/Frameworks/$name.framework/$name" "$arch"
+    for name in "${LIBRARIES[@]}"; do
+      verify_macho_has_arch "$base/XCFrameworks/lib$name.a" "$arch"
     done
   done
   print_success "Release artifacts include arm64 and x86_64 slices"
@@ -628,7 +579,7 @@ Commands:
     Install built frameworks and the idb PrivateHeaders modules to build_products/.
 
   xcframeworks
-    Create XCFrameworks from the built frameworks.
+    Stage the static libraries and modules in the XCFrameworks cache.
 
   executable
     Build the sim-use executable using Swift Package Manager.
@@ -657,7 +608,7 @@ Examples:
   ./build.sh                    # Build everything (default)
   ./build.sh help               # Show this help
   ./build.sh frameworks         # Only build frameworks
-  ./build.sh dev                # Frameworks + XCFrameworks, no executable
+  ./build.sh dev                # Static libraries and modules, no executable
 EOF
 }
 
@@ -684,7 +635,7 @@ function cmd_frameworks() {
   verify_idb_identity "$FBSIMCONTROL_PROJECT/idb-build.txt"
   mkdir -p "$DERIVED_DATA_PATH"
   rm -f "$DERIVED_DATA_PATH/idb-build.txt"
-  for name in "${FRAMEWORKS[@]}"; do
+  for name in "${SCHEMES[@]}"; do
     framework_build "$name" "$FBSIMCONTROL_PROJECT" "$BUILD_OUTPUT_DIR"
   done
   cp "$FBSIMCONTROL_PROJECT/idb-build.txt" "$DERIVED_DATA_PATH/"
@@ -696,25 +647,32 @@ function cmd_install() {
   # The archives come from DerivedData, but the headers come from the checkout.
   verify_idb_identity "$DERIVED_DATA_PATH/idb-build.txt"
   verify_idb_identity "$FBSIMCONTROL_PROJECT/idb-build.txt"
-  rm -f "$BUILD_OUTPUT_DIR/Frameworks/idb-build.txt"
-  for name in "${FRAMEWORKS[@]}"; do
-    install_framework "$name" "$BUILD_OUTPUT_DIR"
+  local products="$DERIVED_DATA_PATH/Build/Products/$FRAMEWORK_CONFIGURATION"
+  local stage="$BUILD_OUTPUT_DIR/Frameworks"
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  for name in "${LIBRARIES[@]}"; do
+    cp "$products/lib$name.a" "$stage/"
   done
-  # The old XCFrameworks no longer form a valid pair once we replace their headers.
+  for name in "${SWIFT_MODULES[@]}"; do
+    cp -R "$products/$name.swiftmodule" "$stage/"
+  done
+  for name in "${OBJC_MODULES[@]}"; do
+    cp -R "$IDB_CHECKOUT_DIR/$name/include" "$stage/$name"
+  done
   rm -f "$BUILD_OUTPUT_DIR/XCFrameworks/idb-build.txt"
   install_private_headers "$BUILD_OUTPUT_DIR"
-  cp "$DERIVED_DATA_PATH/idb-build.txt" "$BUILD_OUTPUT_DIR/Frameworks/"
+  cp "$DERIVED_DATA_PATH/idb-build.txt" "$stage/"
 }
 
+# Keep the existing CI cache location and split-build command. The new idb
+# builds archives with adjacent Swift modules rather than framework bundles.
 function cmd_xcframeworks() {
-  print_section "📦" "Creating XCFrameworks"
-  local name
-  verify_idb_identity "$BUILD_OUTPUT_DIR/Frameworks/idb-build.txt"
-  rm -f "$BUILD_OUTPUT_DIR/XCFrameworks/idb-build.txt"
-  for name in "${FRAMEWORKS[@]}"; do
-    create_xcframework "$name" "$BUILD_OUTPUT_DIR"
-  done
-  cp "$BUILD_OUTPUT_DIR/Frameworks/idb-build.txt" "$BUILD_OUTPUT_DIR/XCFrameworks/"
+  local stage="$BUILD_OUTPUT_DIR/Frameworks" cache="$BUILD_OUTPUT_DIR/XCFrameworks"
+  verify_idb_identity "$stage/idb-build.txt"
+  rm -rf "$cache"
+  cp -R "$stage" "$cache"
+  archive_list > "$cache/libraries.txt"
   verify_xcframework_inputs "$BUILD_OUTPUT_DIR"
 }
 

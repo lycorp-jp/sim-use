@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 @preconcurrency import FBControlCore
+import FBVideoCore
+import CoreVideo
+import CoreGraphics
 @testable import iOSSimBackend
 import SimUseCore
 import Testing
@@ -26,7 +29,7 @@ struct NativeVideoCaptureTests {
 
     private enum Failure: Error { case completion, stop }
 
-    private actor Stream: FBVideoStream {
+    private actor Stream: VideoStreamOperation {
         private(set) var stops = 0
         private let failOnCompletion: Bool
         private var waiter: CheckedContinuation<Void, Never>?
@@ -35,7 +38,7 @@ struct NativeVideoCaptureTests {
             self.failOnCompletion = failOnCompletion
         }
 
-        nonisolated func startStreaming(_ consumer: any FBDataConsumer) async throws {}
+        nonisolated func startStreaming(_ consumer: any DataConsumer) async throws {}
         func stopStreaming() async throws {
             stops += 1
             if failOnCompletion { throw Failure.stop }
@@ -82,7 +85,7 @@ struct NativeVideoCaptureTests {
 
     /// Start the stop path only after the completion task is running. The
     /// negative case deliberately never gets a completion signal from stop.
-    private actor StoppingStream: FBVideoStream {
+    private actor StoppingStream: VideoStreamOperation {
         let flag = CancellationFlag()
         private let stopFails: Bool
         private let stopped = AsyncStream<Void>.makeStream()
@@ -90,7 +93,7 @@ struct NativeVideoCaptureTests {
 
         init(stopFails: Bool) { self.stopFails = stopFails }
 
-        nonisolated func startStreaming(_ consumer: any FBDataConsumer) async throws {}
+        nonisolated func startStreaming(_ consumer: any DataConsumer) async throws {}
 
         func awaitCompletion() async throws {
             defer { exited = true }
@@ -126,5 +129,33 @@ struct NativeVideoCaptureTests {
             try await NativeVideoCapture(stream: stream).runStream(untilCancelled: stream.flag) {}
         }
         #expect(await stream.exited)
+    }
+
+    @Test("a native crop uses the top left of the surface, not the Core Image origin")
+    func topLeftCrop() throws {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(nil, 4, 4, kCVPixelFormatType_32BGRA, nil, &buffer)
+        try #require(status == kCVReturnSuccess)
+        let frame = try #require(buffer)
+        CVPixelBufferLockBaseAddress(frame, [])
+        let bytes = try #require(CVPixelBufferGetBaseAddress(frame))
+        for y in 0..<4 {
+            let row = bytes.advanced(by: y * CVPixelBufferGetBytesPerRow(frame))
+            for x in 0..<4 {
+                let color: UInt32 = x < 2 && y < 2 ? 0xFFFF0000 : 0xFF0000FF
+                row.storeBytes(of: color, toByteOffset: x * 4, as: UInt32.self)
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(frame, [])
+        let result = try NativeFrameCrop(CGRect(x: 0, y: 0, width: 2, height: 2)).apply(to: frame)
+        #expect(CVPixelBufferGetWidth(result) == 2)
+        #expect(CVPixelBufferGetHeight(result) == 2)
+        CVPixelBufferLockBaseAddress(result, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(result, .readOnly) }
+        let pixel = try #require(CVPixelBufferGetBaseAddress(result)).assumingMemoryBound(to: UInt8.self)
+        #expect(pixel[2] > 200 && pixel[0] < 30)
+        #expect(throws: CLIError.self) {
+            try NativeFrameCrop(CGRect(x: 0, y: 0, width: 6, height: 4)).apply(to: frame)
+        }
     }
 }

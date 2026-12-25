@@ -11,7 +11,7 @@ public func performGlobalSetup(logger: SimUseLogger) async throws {
 
     // Check Xcode availability
     logger.info().log("Checking Xcode availability...")
-    let xcodePath = FBXcodeConfiguration.developerDirectory
+    let xcodePath = XcodeConfiguration.developerDirectory
     guard !xcodePath.isEmpty else {
         let message = "Xcode is not available (xcode-select path is empty). FBSimulatorControl may not function correctly."
         logger.error().log(message)

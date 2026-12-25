@@ -16,7 +16,7 @@ extension AsyncParsableCommand {
 /// command instances (e.g. `IOSSimTapCommand.performTap`) need the same
 /// preflight.
 public func performEssentialSetup(logger: SimUseLogger) async throws {
-    guard !FBXcodeConfiguration.developerDirectory.isEmpty else {
+    guard !XcodeConfiguration.developerDirectory.isEmpty else {
         let message = "Xcode is not available, idb will not be able to use Simulators"
         logger.error().log(message)
         throw CLIError(errorDescription: message)
