@@ -6,19 +6,23 @@
 | --- | --- | --- |
 | 2026-12-25 | Added a shared loop and two device adapters. Kept the old preset paths. | [Plan](000-plan.md) |
 | 2026-12-25 | Used visible list rows on flat sheets, checked edge matches and allowed for slow reads. | [Panel clipping](../031-cut-off-elements/000-plan.md) |
+| 2026-12-25 | Preserved the requested deep-read mode during polling and excluded other columns from edge checks. | [Tests](../../../Tests/SimUseCoreTests/ScrollEngineTests.swift) |
 
 ## Outcome (as of 2026-12-25)
 
 `Sources/SimUseCore/ScrollEngine.swift` checks the initial screen and the
 settled result of each swipe. It uses the same selectors as wait and the
 same alias publication as other actions. Private reads never change the
-agent's table. `ScrollRegion.swift` limits the gestures and the match
+agent's table. A poll can skip a deep read while the screen moves.
+The original mode determines whether it is complete and is saved with the
+final numbers. `ScrollRegion.swift` limits the gestures and the match
 centres. On an iPad sheet the tree can have no scroll container and the
 detected list bounds can include offscreen rows. The visible rows give a
 better starting point for a swipe.
 
 On iOS Simulator, a match at the edge of the area can share a horizontal
-band with a control outside the list or one that stayed in place. In that
+band with a control outside the list or one that stayed in place. Controls
+wholly to the left or right of the scroll area are ignored. In that
 case one shorter swipe can move it inward. This costs no extra point query.
 A remaining obstruction gives an error without a number. Android uses the
 foreground tree, scrollable nodes and visible bounds without the edge check.
@@ -32,8 +36,8 @@ can finish after the deadline.
   Option 28 and from the bottom for Option 13. The returned numbers led to
   the expected app events after three and one swipes respectively. The
   landscape search for Option 28 took three swipes and also reached the row.
-  The portrait searches took nine and five full tree reads, exactly the
-  number of reads in the receipts. The trees themselves use point queries.
+  The portrait searches took nine and five full tree reads, then nine
+  and four on a repeat. Each count matched its receipt. The trees themselves use point queries.
 - On Android 16 the scroll list exposed row_28 and an immediate second
   search took zero swipes. On the sheet a search for Choose also took zero
   swipes. Tapping its number produced the choose event.

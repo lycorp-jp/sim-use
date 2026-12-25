@@ -35,6 +35,24 @@ public struct ScrollResult: Codable {
     }
 }
 
+/// Only the fetch may skip deep elements during motion. A settled screen
+/// and its alias table must still satisfy the caller's original mode.
+package struct ScrollRead {
+    package let mode: DeepReadMode
+    let wanted: DeepReadMode
+
+    package func screen(
+        outline: Outline, udid: String, region: ScrollRegion, orientation: String?,
+        appPackage: String?, processID: Int?, report: DeepReadReport?
+    ) -> ScrollScreen {
+        let payload = OutlineCache.makePayload(
+            outline: outline, udid: udid, orientation: orientation, appPackage: appPackage,
+            processID: processID, deepRead: wanted)
+        return ScrollScreen(outline: outline, payload: payload, region: region,
+                            partial: report?.isPartial(for: wanted) == true)
+    }
+}
+
 package struct ScrollScreen {
     let outline: Outline
     let payload: OutlineCache.Payload
@@ -110,7 +128,7 @@ package enum ScrollEngine {
         home: URL = OutlineCache.homeDirectory,
         now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         sleep: (TimeInterval) async throws -> Void = { try await HostWait.poll(for: .seconds($0)) },
-        fetch: (DeepReadMode) async throws -> ScrollScreen,
+        fetch: (ScrollRead) async throws -> ScrollScreen,
         swipe: (CGPoint, CGPoint) async throws -> Void
     ) async throws -> ScrollResult {
         let start = now()
@@ -144,7 +162,7 @@ package enum ScrollEngine {
             guard now() < deadline else { throw timeout() }
             let readStart = now()
             defer { lastRead = now() - readStart }
-            let next = try await fetch(complete ? mode : .off)
+            let next = try await fetch(ScrollRead(mode: complete ? mode : .off, wanted: mode))
             if let previous = latest {
                 guard previous.payload.appPackage == next.payload.appPackage,
                       previous.payload.processID == next.payload.processID,

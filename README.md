@@ -386,7 +386,7 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 
 ### What an action prints
 
-`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, iOS Simulator `paste`, `multi-touch`, `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
+`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, iOS Simulator `paste`, `multi-touch`, `scroll` and `ios batch` wait after the action was sent until the screen stops changing and compare it with your last `ui`. The usual limit is 3 s. On slow screens, `scroll` can wait longer per swipe to allow two reads within its overall timeout. A small change is printed as the lines that differ:
 
 ```
 ✓ Tap at (319.0, 539.0) completed successfully

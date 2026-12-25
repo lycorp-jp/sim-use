@@ -15,6 +15,7 @@ private final class ScrollFixture {
     var changeApp = false
     var transient: String?
     var hasCover = false
+    var coverX = 130
     var lastDistance = 0.0
     var readTime = 0.0
     var pages = [["First"], ["Second"], ["Goal"]]
@@ -22,15 +23,15 @@ private final class ScrollFixture {
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
-    func screen(_ names: [String]) -> ScrollScreen {
+    func screen(_ names: [String], deep: String? = nil) -> ScrollScreen {
         var entries = names.enumerated().map { index, name in
             Outline.Entry(aliases: .init(at: index + 1, list: hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
                           frame: .init(x: 10, y: index * 50 + 100, width: 100, height: 40),
-                          region: .init(kind: "Content"), states: [], uniqueId: name)
+                          region: .init(kind: "Content"), states: [], uniqueId: name, deep: name == deep ? true : nil)
         }
         if hasCover {
             entries.append(.init(aliases: .init(at: entries.count + 1), role: "Button", label: "Toolbar",
-                                 frame: .init(x: 130, y: 265, width: 50, height: 20),
+                                 frame: .init(x: coverX, y: 265, width: 50, height: 20),
                                  region: .init(kind: "Bottom"), states: []))
         }
         let outline = Outline(text: "screen", entries: entries, screen: .init(x: 0, y: 0, width: 400, height: 800), appLabel: "Test")
@@ -98,6 +99,50 @@ struct ScrollEngineTests {
         fixture.transient = "Goal"
         let result = try await fixture.run(["down", "--until", "Goal"])
         #expect(result.scrolls == 2)
+        #expect(result.matches.first?.label == "Goal")
+    }
+
+    @Test func aPartialPollCannotFinishTheScroll() async throws {
+        let fixture = ScrollFixture()
+        let initial = fixture.screen(["First"])
+        let payload = OutlineCache.makePayload(outline: initial.outline, udid: fixture.udid, deepRead: .on)
+        try OutlineCache.writePayload(payload, udid: fixture.udid, home: fixture.home)
+        let options = try ScrollOptions.parse(["down", "--until", "Goal", "--max-scrolls", "1"])
+        var modes: [DeepReadMode] = []
+        let result = try await ScrollEngine.run(
+            options, udid: fixture.udid, quiet: 0.5, home: fixture.home,
+            now: { fixture.time }, sleep: { fixture.time += $0 },
+            fetch: { read in
+                fixture.time += 0.3
+                var names = ["First"]
+                if fixture.sent > 0 {
+                    modes.append(read.mode)
+                    names = modes.count == 1 ? ["A"] : ["B"]
+                    if modes.count > 1 && read.mode == .on { names.append("Goal") }
+                }
+                let page = fixture.screen(names, deep: "Goal")
+                let report = DeepReadReport(mode: read.mode, signals: [], outcome: read.mode == .off ? .notRead : .read)
+                return read.screen(outline: page.outline, udid: fixture.udid, region: page.region,
+                                   orientation: nil, appPackage: "test", processID: nil, report: report)
+            },
+            swipe: { _, _ in fixture.sent += 1 })
+        #expect(modes == [.off, .on, .off, .on])
+        #expect(fixture.sent == 1)
+        let number = try #require(result.matches.first?.aliases.at)
+        let table = try OutlineCache.read(udid: fixture.udid, home: fixture.home)
+        #expect(table.deepRead == .on)
+        #expect(table.entries.first(where: { $0.aliases.at == number })?.label == "Goal")
+    }
+
+    @Test(arguments: ["up", "down"])
+    func aNeighbouringColumnDoesNotCoverTheTarget(_ direction: String) async throws {
+        let fixture = ScrollFixture()
+        fixture.pages = [["A", "B", "C", "Goal"]]
+        fixture.hasCover = true
+        fixture.coverX = 200
+        fixture.region.checkEdgeBands = true
+        let result = try await fixture.run([direction, "--until", "Goal", "--in", "0,0,200,290"])
+        #expect(fixture.sent == 0)
         #expect(result.matches.first?.label == "Goal")
     }
 

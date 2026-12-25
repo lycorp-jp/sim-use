@@ -36,19 +36,17 @@ package struct IOSSimScrollCommand: SimUseExecutableCommand {
         var calibration: OrientationCalibration?
         return try await ScrollEngine.run(
             options, udid: udid, quiet: IOSSimWaitCommand.defaultQuiet,
-            fetch: { mode in
+            fetch: { read in
                 let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
-                    for: udid, logger: logger, includeRaw: false, deepRead: mode)
+                    for: udid, logger: logger, includeRaw: false, deepRead: read.mode)
                 calibration = fetched.calibration
                 var region = ScrollRegion()
                 let (outline, app, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid) {
                     region = scrollRegion(in: $0)
                 }
-                let payload = OutlineCache.makePayload(
-                    outline: outline, udid: udid, orientation: calibration?.orientation.rawValue,
-                    appPackage: app, processID: pid, deepRead: mode)
-                return ScrollScreen(outline: outline, payload: payload, region: region,
-                                    partial: fetched.deepRead?.isPartial(for: mode) == true)
+                return read.screen(
+                    outline: outline, udid: udid, region: region, orientation: calibration?.orientation.rawValue,
+                    appPackage: app, processID: pid, report: fetched.deepRead)
             },
             swipe: { start, end in
                 guard let calibration else { throw ValidationError("No display calibration for scrolling.") }

@@ -69,6 +69,7 @@ package struct ScrollRegion {
         for other in outline.entries where other.aliases.at != entry.aliases.at {
             let frame = other.frame.scrollRect
             guard !frame.isEmpty, !frame.contains(target), !target.contains(frame),
+                  frame.maxX > area.minX, frame.minX < area.maxX,
                   frame.maxY > target.minY, frame.minY < target.maxY else { continue }
             if let scope = entry.aliases.list?.scope {
                 guard other.aliases.list?.scope != scope else { continue }
