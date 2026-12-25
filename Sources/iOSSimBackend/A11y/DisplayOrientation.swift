@@ -21,7 +21,7 @@ public struct NativePortraitSize: Equatable, Sendable {
     /// (`FBSimulatorIndigoHID.screenRatioFromPoint:` multiplies points by
     /// scale before dividing by pixel size). `nil` when the target has no
     /// screen info or reports degenerate values.
-    public init?(screenInfo: FBiOSTargetScreenInfo?) {
+    public init?(screenInfo: TargetScreenInfo?) {
         guard let screenInfo, screenInfo.scale > 0,
               screenInfo.widthPixels > 0, screenInfo.heightPixels > 0
         else { return nil }

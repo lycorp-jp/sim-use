@@ -161,7 +161,9 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
             return BridgeError.applicationError(
                 status: "error",
                 code: "no_focused_input",
-                message: "No text field has input focus. Tap the field first (`sim-use tap`), then run `sim-use type` again."
+                message: "No text field has input focus. Find the field's @N with `sim-use ui --device <serial>`, "
+                    + "then run `sim-use tap @N --device <serial>`. Confirm focus and repeat the original type command "
+                    + "with the same input and options (for example, `sim-use type --stdin --device <serial>`)."
             )
         case "input_rejected":
             return BridgeError.applicationError(

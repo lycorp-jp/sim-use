@@ -147,6 +147,11 @@ struct AndroidTypeFocusWaitTests {
             #expect(message?.contains("sim-use paste") == false)
             #expect(mapped == code)
             #expect(message?.contains(needle) == true)
+            if code == "no_focused_input" {
+                #expect(message?.contains("sim-use ui --device <serial>") == true)
+                #expect(message?.contains("sim-use tap @N --device <serial>") == true)
+                #expect(message?.contains("sim-use type --stdin --device <serial>") == true)
+            }
         }
     }
 }

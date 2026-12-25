@@ -101,7 +101,7 @@ struct OperationStatsTests {
     func events() {
         let stats = OperationStats()
         OperationStats.$current.withValue(stats) {
-            FBSimulatorHIDEvent.composite([.shortKeyPress(4), .delay(0.05), .shortKeyPress(5)]).countOperations()
+            SimulatorHIDEvent.composite([.shortKeyPress(4), .delay(0.05), .shortKeyPress(5)]).countOperations()
         }
         #expect(stats.report.action.inputEvents == 4)
         #expect(stats.report.action.inputSends == 1)

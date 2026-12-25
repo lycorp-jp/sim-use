@@ -165,6 +165,10 @@ its launch ID, screen size and WebView origin from `getLocationOnScreen` to
 
 `page.html` has the usual kinds of elements. `icons.html` has 35 small icons with space around them, at places that fit no regular grid. Safari and `WKWebView` do not put their content in the tree that sim-use reads, so sim-use finds it by testing points. WebKit answers with an element near the point, even when the point is on the background. That makes single small elements easy to find and hides how many a search misses, so the page has many.
 
+`long.html` has 1,000 rows with a small icon and a link. Only the rows on the screen are in the answers. It shows whether the cost of a read grows with the length of the page.
+
+`banner.html` has a banner over some of its links. WebKit answers a hit-test on an empty part of the banner with the link under it, so sim-use lists a link that a tap cannot reach. These links are known problems.
+
 #### Known Android WebView behavior
 
 The runner still takes the first result of each `ui` command. On Android,

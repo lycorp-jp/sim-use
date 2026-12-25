@@ -12,7 +12,11 @@ enum PasteDelivery {
         } catch {
             // A partial HID send can already insert text. Do not retain the
             // underlying message: daemon retry classification uses substrings.
-            throw CLIError(errorDescription: "Paste may have been sent, but completion could not be confirmed. Verify the field before retrying; do not paste again without checking.")
+            throw CLIError(errorDescription:
+                "Paste may have been sent, but completion could not be confirmed. "
+                + "Verify the field before retrying: run `sim-use ui --device <UDID>`. "
+                + "Do not paste again if the text is present or the result is unclear."
+            )
         }
     }
 }

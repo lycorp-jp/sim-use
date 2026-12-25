@@ -28,7 +28,7 @@ Detailed solutions for common sim-use issues. SKILL.md has only the most common 
 
 **Why:** The selector resolved to an element that fills most of the screen, common in Flutter and canvas UIs. The tap hit its center and likely missed the control.
 
-**Recipe:** Re-run `ui` and tap the control by `@N` or `#<id>`, or pass its position with `--point`.
+**Recipe:** Check the result with `sim-use ui --device <UDID>` first. If you confirm that the tap missed, use the intended control's current `@N`, `#N` or `#<id>`, or its verified position with `--point`.
 
 ## iOS: rotated simulator
 
@@ -105,7 +105,7 @@ This setting applies to iOS simulators. Preflight only prints guidance; it does 
 
 **Why:** The app gives it only to a test client. `ui` reads that deeper tree by itself when it sees a sign of it, and then prints `Deep read: …`.
 
-**Recipe:** Run `sim-use ui --deep-read on`. Later commands keep the value until the next `ui`. If the control is still missing, take a `screenshot` and tap with `--point`.
+**Recipe:** Run `sim-use ui --deep-read on`. Later commands keep the value until the next `ui`. If the screen changed during the read, wait for the transition and run `ui` again. If the control is still missing, take a screenshot. Use its coordinates with `tap --point` only if they match `ui`.
 
 ## iOS: elements of another process have no place
 
@@ -113,7 +113,7 @@ This setting applies to iOS simulators. Preflight only prints guidance; it does 
 
 **Why:** Another process draws a part of the screen, and sim-use could not find where.
 
-**Recipe:** Take a `screenshot` and tap with `--point`.
+**Recipe:** Run `sim-use screenshot --device <UDID> --json`. Use image coordinates with `tap --point` only if `data.matchesUI` is true.
 
 ## iOS: `No translation object returned`
 
@@ -138,7 +138,7 @@ This setting applies to iOS simulators. Preflight only prints guidance; it does 
 
 6. In a web page, default paste works only in an empty field. If the field has text, use `--replace` or `--via-menu`, unless its edit menu is already open.
 7. `--replace` fails before Paste if Select All is unavailable and the field is not confirmed empty through accessibility. An unknown or ambiguous menu is refused too. Neither refusal is a successful paste; do not bypass it by tapping an app button with the same label.
-8. If the command reports that Paste may have been sent, check the field before you retry. Paste is not resent automatically.
+8. If the command reports that Paste may have been sent, check the field with `sim-use ui --device <UDID>`. Do not paste again if the text is present or the result is unclear. Paste is not resent automatically.
 9. For multiline or shell-sensitive text, use `printf '%s' "$TEXT" | sim-use paste --stdin` or `paste --file <path>`. The control's own rules still apply, such as single-line normalization and smart-paste spaces.
 10. In `ios batch`, paste supports the default, `--replace`, `--file` and explicit menu targets, but not `--stdin`, which belongs to the batch. A failed batch is not replayed. Check the UI and the completed steps before you retry, also with `--continue-on-error`.
 

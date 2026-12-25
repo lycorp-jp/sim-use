@@ -23,8 +23,8 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 - *`sent, no change`, `not settled`, `result unknown`,* or text was entered: wait for the result if needed, then run `ui`. Do not send the action again before that.
 
 **Late results:** use `wait`, not `sleep`:
-- An element on the same page: `sim-use wait --label 'X'`, or `--absent` until it goes away.
-- **Another page:** `sim-use wait --label 'X' --absent` with an element that only the old page has and that really goes away, then `ui`. Elements of the new page can appear while the old one is still listed, also when the action said `settled` (long animations). The new page can still be loading.
+- **Same page:** `sim-use wait --label 'X' --device <id> && sim-use ui --device <id>`. Add `--absent` to wait for X to go away.
+- **Another page:** `sim-use wait --label 'X' --absent --device <id> && sim-use ui --device <id>` with a label unique to the old page that really goes away. Elements of the new page can appear while the old one is still listed, also when the action said `settled` (long animations). The new page can still be loading.
 - `wait` does not renumber your `@N`: if the screen changed during the wait, run `ui` before you use one.
 - Android: `wait` before you read right after a tap.
 
@@ -50,7 +50,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 
 `sim-use --help` lists all verbs. `sim-use <verb> --help` has the options of the installed version and wins over any file here. `references/cheatsheet.md` has examples (pinch, long press, keys). If you do not have the `references/` files, `sim-use init` installs them next to this one.
 
-Text: verify the field after `paste`. If paste reports that it may have been sent, check before you retry. If it refuses, do not work around it. Keep secrets out of commands; pipe them with `--stdin`. Details: `references/pitfalls.md`.
+Text: verify the field after `paste`. If paste may have been sent, do not repeat it unless you can confirm the text is missing. If it refuses, do not work around it. Keep secrets out of commands; pipe them with `--stdin`. Details: `references/pitfalls.md`.
 
 ## When something is wrong
 
@@ -59,7 +59,7 @@ Text: verify the field after `paste`. If paste reports that it may have been sen
 Follow the `hint` of an error and any `[i]` line. Then look up the symptom in `references/pitfalls.md`.
 
 - **Wrong element or `multipleMatches`:** narrow with `--element-type` or `--frame`.
-- **A visible control is not listed:** iOS simulator: `sim-use ui --deep-read on`; else screenshot and `--point`.
+- **A visible control is not listed:** On iOS simulators try `sim-use ui --deep-read on`. If still missing, check a screenshot. Use `--point` only if the coordinates match `ui`.
 - **`App:` names another app:** an alert or a share sheet is on top. Handle it first.
 
 Ask the user before a destructive action (delete data, uninstall), and after 3 tries without progress. Before you report success, confirm the final screen.

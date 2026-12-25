@@ -22,11 +22,21 @@ struct ReleaseScriptTests {
         #expect(result.output.contains("\"--sign\", \"-\""))
     }
 
-    @Test("the release driver forwards the notarized mode", arguments: [true, false])
-    func releaseDriver(notarized: Bool) async throws {
+    @Test("the release driver selects signing and skill maintenance independently", arguments: [
+        (notarized: true, options: "--skip-build --gh-release", enabled: false),
+        (notarized: true, options: "--gh-release", enabled: true),
+        (notarized: false, options: "--gh-release", enabled: true),
+        (notarized: false, options: "--gh-release --gh-release-prerelease", enabled: false),
+        (notarized: false, options: "--gh-release --release-owner fork", enabled: false),
+        (notarized: false, options: "", enabled: false),
+    ])
+    func releaseDriver(testCase: (notarized: Bool, options: String, enabled: Bool)) async throws {
+        let notarized = testCase.notarized
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         try copyScript("local-release.sh", to: root)
+        try copyScript("stamp-skill.py", to: root)
+        try write("skill", to: "skills/sim-use/SKILL.md", in: root)
         for directory in ["build_products/XCFrameworks", "build_products/PrivateHeaders"] {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(directory), withIntermediateDirectories: true)
         }
@@ -34,9 +44,20 @@ struct ReleaseScriptTests {
         try write("apk", to: "Sources/AndroidBackend/Resources/sim-use-device-bridge.apk", in: root)
         try write("viewer", to: "Sources/SimUse/Resources/viewer/index.html", in: root)
         try write("#!/bin/bash\nexit 0\n", to: "build_products/sim-use", in: root, executable: true)
-        for script in ["check-protocol-parity.sh", "build.sh"] {
-            try write("#!/bin/bash\nexit 0\n", to: "scripts/\(script)", in: root, executable: true)
-        }
+        try write("#!/bin/bash\nexit 0\n", to: "scripts/check-protocol-parity.sh", in: root, executable: true)
+        try write("#!/bin/bash\nexit 99\n", to: "bin/gh", in: root, executable: true)
+        try write(#"""
+        #!/bin/bash
+        [[ "$1" == sync-skills ]] || exit 88
+        touch "$FIXTURE_ROOT/synced"
+        """#, to: "bin/make", in: root, executable: true)
+        try write(#"""
+        #!/bin/bash
+        if [[ "$1" == executable ]]; then
+            [[ -f "$FIXTURE_ROOT/synced" ]] || exit 88
+            printf '%s' "$SIM_USE_SKILL_RELEASE" > "$FIXTURE_ROOT/marker"
+        fi
+        """#, to: "scripts/build.sh", in: root, executable: true)
         try write("#!/bin/bash\nprintf 'status: Accepted\\n'\n", to: "bin/xcrun", in: root, executable: true)
         try write(#"""
         #!/bin/bash
@@ -51,7 +72,12 @@ struct ReleaseScriptTests {
             esac
         done
         case "$operation" in
-            stage-build-output) mkdir -p "$stage"; printf binary > "$stage/sim-use" ;;
+            stage-build-output)
+                skills="$stage/SimUse_SimUse.bundle/Contents/Resources/skills"
+                mkdir -p "$skills/sim-use"
+                printf skill > "$skills/sim-use/SKILL.md"
+                printf stale > "$skills/release.json"
+                printf binary > "$stage/sim-use" ;;
             create-*) printf archive > "$archive" ;;
         esac
         """#, to: "scripts/release-artifacts.sh", in: root, executable: true)
@@ -63,12 +89,38 @@ struct ReleaseScriptTests {
 
         let mode = notarized ? " --notarize --codesign-identity fixture" : ""
         let result = try await CommandRunner.run(
-            "bash \(quote(root.appendingPathComponent("scripts/local-release.sh").path)) --version 0.16.0 --skip-build --skip-bridge --skip-viewer\(mode)",
+            "bash \(quote(root.appendingPathComponent("scripts/local-release.sh").path)) --version 0.16.0 \(testCase.options) --skip-bridge --skip-viewer\(mode)",
             environment: fixtureEnvironment(root), allowFailure: true
         )
         #expect(result.exitCode == 73, "driver did not reach the generator: \(result.output)")
+        let stamp = root.appendingPathComponent("dist/stage/SimUse_SimUse.bundle/Contents/Resources/skills/release.json")
+        #expect(FileManager.default.fileExists(atPath: stamp.path) == testCase.enabled)
+        if testCase.enabled {
+            let receipt = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: stamp))
+            #expect(receipt["version"] == "0.16.0")
+            #expect(receipt["digest"] == "48d3bd6cf8e8fc36cda73e493c571ace5c6a633f2a91a6dc0cb6b92bd7b356e6")
+        }
+        let marker = try? String(contentsOf: root.appendingPathComponent("marker"), encoding: .utf8)
+        let expected = testCase.options.contains("--skip-build") ? nil : (testCase.enabled ? "1" : "0")
+        #expect(marker == expected)
         let arguments = try String(contentsOf: root.appendingPathComponent("generator-args"), encoding: .utf8)
         #expect(arguments.split(separator: "\n").contains("--notarized") == notarized)
+    }
+
+    @Test("a partial staged skill cannot receive a release stamp")
+    func missingReferenceStopsRelease() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("skill", to: "source/SKILL.md", in: root)
+        try write("guide", to: "source/references/guide.md", in: root)
+        try write("skill", to: "stage/sim-use/SKILL.md", in: root)
+        let result = try await CommandRunner.run(
+            "python3 scripts/stamp-skill.py 0.16.0 \(quote(root.path))/source \(quote(root.path))/stage",
+            allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("differs from the release source"))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("stage/release.json").path))
     }
 
     @Test("install verification preserves the selected signing mode", arguments: [
@@ -181,6 +233,149 @@ struct ReleaseScriptTests {
         #expect(result.exitCode != 0)
         #expect(result.output.contains("Verification tap already exists"))
         #expect(try String(contentsOf: root.appendingPathComponent(sentinel), encoding: .utf8) == "existing work")
+    }
+
+    private let coreFramework = "XCFrameworks/FBControlCore.xcframework/macos-arm64_x86_64/FBControlCore.framework/Versions/A"
+
+    @Test("a path cannot supply a missing slice in the release executable")
+    func missingExecutableSlice() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stage = root.appendingPathComponent("arm64 x86_64")
+        try write("viewer", to: "SimUse_SimUse.bundle/viewer/index.html", in: stage)
+        try write("asset", to: "SimUse_SimUse.bundle/viewer/assets/main.js", in: stage)
+        try write("PK" + String(repeating: "0", count: 100_000),
+                  to: "SimUse_AndroidBackend.bundle/Resources/sim-use-device-bridge.apk", in: stage)
+        let binary = quote(stage.appendingPathComponent("sim-use").path)
+        _ = try await CommandRunner.run(
+            "lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(binary) && chmod +x \(binary)"
+        )
+        let result = try await CommandRunner.run(
+            "scripts/release-artifacts.sh verify-stage --stage-dir \(quote(stage.path))", allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("Missing architecture 'x86_64'"), "\(result.output)")
+    }
+
+    // Mirror idb_build_identity with a fixture revision. A cache from before
+    // build stamps were introduced is still a valid source of test binaries.
+    private func fixtureStamp() async throws -> String {
+        try await CommandRunner.run("""
+        set -eo pipefail
+        shopt -s nullglob
+        xcodebuild -version
+        echo fixture
+        cat patches/idb/inputs.txt patches/idb/*.patch | shasum -a 256
+        """).output
+    }
+
+    private func copyIDBInputs(to root: URL) async throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        for name in ["XCFrameworks", "PrivateHeaders"] {
+            // copyItem copies a symlink as a symlink. Never corrupt a shared cache.
+            let source = URL(fileURLWithPath: "build_products/\(name)").resolvingSymlinksInPath()
+            try fm.copyItem(at: source, to: root.appendingPathComponent(name))
+        }
+        let stamp = try await fixtureStamp()
+        try write(stamp, to: "XCFrameworks/idb-build.txt", in: root)
+    }
+
+    @Test("verify the inputs SwiftPM consumes, including both module slices", arguments: [
+        "archive", "x86_64-apple-macos.swiftmodule", "module.modulemap", "CoreSimulator.tbd", "stamp"
+    ])
+    func incompleteInputs(_ missing: String) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        try await copyIDBInputs(to: root)
+        let framework = root.appendingPathComponent(coreFramework)
+        let target: URL
+        var expected = missing
+        switch missing {
+        case "stamp":
+            target = root.appendingPathComponent("XCFrameworks/idb-build.txt")
+            expected = "do not match"
+        case "archive":
+            target = framework.appendingPathComponent("FBControlCore")
+            expected = "Missing architecture 'x86_64'"
+        case "module.modulemap":
+            target = framework.appendingPathComponent("Modules/\(missing)")
+        case "CoreSimulator.tbd":
+            target = root.appendingPathComponent("PrivateHeaders/CoreSimulator/\(missing)")
+        default:
+            target = framework.appendingPathComponent("Modules/FBControlCore.swiftmodule/\(missing)")
+        }
+        let parent = target.deletingLastPathComponent().resolvingSymlinksInPath().path
+        try #require(parent.hasPrefix(root.resolvingSymlinksInPath().path + "/"))
+        try fm.removeItem(at: target)
+        if missing == "stamp" {
+            try "Xcode 0.0".write(to: target, atomically: true, encoding: .utf8)
+        } else if missing == "archive" {
+            _ = try await CommandRunner.run("lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(quote(target.path))")
+        }
+        let result = try await CommandRunner.run(
+            "scripts/build.sh verify-xcframeworks", environment: ["BUILD_OUTPUT_DIR": root.path], allowFailure: true
+        )
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains(expected), "\(result.output)")
+    }
+
+    @Test("install checks both sources and invalidates the previous XCFramework cache", arguments: [true, false])
+    func splitInstall(staleProject: Bool) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stamp = try await fixtureStamp()
+        try write(stamp, to: "derived/idb-build.txt", in: root)
+        try write(staleProject ? "other checkout" : stamp,
+                  to: "checkout/FBSimulatorControl.xcodeproj/idb-build.txt", in: root)
+        let oldStamp = "out/XCFrameworks/idb-build.txt"
+        try write("previous build", to: oldStamp, in: root)
+        let header = "PrivateHeaders/CoreSimulator/module.modulemap"
+        try write("previous header", to: "out/\(header)", in: root)
+        for line in try String(contentsOfFile: "patches/idb/inputs.txt", encoding: .utf8).split(separator: "\n") {
+            let fields = line.split(separator: " ")
+            if fields[0] == "framework" || fields[0] == "force-load" {
+                try write("archive", to: "derived/Build/Products/Release/\(fields[1]).framework/\(fields[1])", in: root)
+            } else {
+                try write("new header", to: "checkout/PrivateHeaders/\(fields[1])/module.modulemap", in: root)
+            }
+        }
+        let result = try await CommandRunner.run("scripts/build.sh install", environment: [
+            "IDB_GIT_REF": "fixture",
+            "IDB_CHECKOUT_DIR": root.appendingPathComponent("checkout").path,
+            "DERIVED_DATA_PATH": root.appendingPathComponent("derived").path,
+            "BUILD_OUTPUT_DIR": root.appendingPathComponent("out").path,
+        ], allowFailure: true)
+        #expect(result.exitCode == (staleProject ? 1 : 0), "\(result.output)")
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(oldStamp).path) == staleProject)
+        let content = try String(contentsOf: root.appendingPathComponent("out/\(header)"), encoding: .utf8)
+        #expect(content == (staleProject ? "previous header" : "new header"))
+    }
+
+    @Test("executable verifies the package inputs, not the output directory", arguments: [true, false])
+    func executableInputs(validPackage: Bool) async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try copyScript("build.sh", to: root)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("patches"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "patches/idb"), to: root.appendingPathComponent("patches/idb"))
+        try write("#!/bin/bash\nexit 97\n", to: "bin/swift", in: root, executable: true)
+        var environment = fixtureEnvironment(root)
+        try write("fixture", to: "Package.swift", in: root)
+        let cache = root.appendingPathComponent("cache")
+        try await copyIDBInputs(to: cache)
+        environment["IDB_GIT_REF"] = "fixture"
+        if validPackage {
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("build_products"), withDestinationURL: cache)
+        }
+        environment["BUILD_OUTPUT_DIR"] = validPackage ? root.path : cache.path
+        let result = try await CommandRunner.run(
+            "cd \(quote(root.path)) && scripts/build.sh executable", environment: environment, allowFailure: true
+        )
+        // Only a valid package should reach the Swift stub.
+        #expect(result.exitCode == (validPackage ? 97 : 1), "\(result.output)")
+        if !validPackage { #expect(result.output.contains("Missing idb input:"), "\(result.output)") }
     }
 
     private func generateFormula(notarized: Bool) async throws -> (output: String, exitCode: Int32) {

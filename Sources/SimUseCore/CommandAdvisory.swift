@@ -13,6 +13,8 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         /// Another process draws a part of the screen, and the place of its
         /// elements could not be found.
         case remoteFramesUnknown = "remote_frames_unknown"
+        /// The web page shows more elements than one read checks.
+        case webElementLimit = "web_element_limit"
         /// An Xcode 27 resizable app session (Resize Mode) is active on
         /// the simulator: the frontmost app renders on a virtual
         /// "Resizable" display while every simulator primitive sim-use

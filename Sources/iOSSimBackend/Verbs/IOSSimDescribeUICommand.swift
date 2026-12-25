@@ -29,7 +29,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
     @Option(
         name: .customLong("max-probes"),
         help: ArgumentHelp(
-            "Probe budget for collapsed-children / blind-zone recovery (default 300). Higher values expand coverage in large WebView-like regions at the cost of latency.",
+            "Probe budget for collapsed-children / blind-zone recovery (default 300). Higher values expand coverage in large WebView-like regions at the cost of latency. 0 turns this recovery off, and also the check for missed web controls.",
             valueName: "n"
         )
     )

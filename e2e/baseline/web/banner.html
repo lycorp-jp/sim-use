@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     A banner covers some of the links of a page, as a request for consent or money
+     does. WebKit answers with a link under an empty part of the banner; see README.md. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseline banner</title>
+<style>
+  body { margin: 0; background: #fff; font: 16px/20px -apple-system, sans-serif; }
+  /* The runner finds this square in a screenshot, to know where the page is. */
+  #marker { position: absolute; left: 0; top: 0; width: 24px; height: 24px; background: #f0f; }
+  main { width: 300px; margin: 32px auto 0; }
+  p { margin: 0 0 20px; }
+  #banner { position: fixed; left: 0; right: 0; top: 190px; height: 200px; background: #bfe3ff; }
+  #banner button { position: absolute; left: 51px; top: 140px; width: 300px; height: 44px; border: 0; background: #0645ad; color: #fff; }
+</style>
+<div id="marker" aria-hidden="true"></div>
+<main></main>
+<div id="banner"><button data-id="accept" data-role="button">Accept</button></div>
+<script src="scene.js"></script>
+<script>
+  const main = document.querySelector("main");
+  // Links 4 to 8 are under the banner, 8 under its button.
+  for (let index = 0; index < 12; index++) {
+    const line = document.createElement("p");
+    const link = document.createElement("a");
+    link.dataset.id = `link-${index}`;
+    link.dataset.role = "link";
+    if (index >= 4 && index <= 8) link.dataset.expect = "absent";
+    link.href = "#";
+    link.textContent = `Link ${index}`;
+    line.append(link);
+    main.append(line);
+  }
+  function publish() {
+    send("truth", { ratio: devicePixelRatio, marker: 24, area: [0, 0, innerWidth, innerHeight], elements: collect(document) });
+  }
+  addEventListener("resize", publish);
+  listen(document);
+  publish();
+</script>
+</html>

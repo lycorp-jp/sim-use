@@ -13,7 +13,7 @@ import SimUseCore
 /// pipeline (serialization, collapsed-children recovery, orientation
 /// calibration) keeps consuming the same raw structures through these
 /// wrappers.
-extension FBSimulator {
+extension Simulator {
 
     /// The frontmost application's accessibility tree, in the same shape the
     /// pre-Swiftification `accessibilityElements(withNestedFormat:)` returned:

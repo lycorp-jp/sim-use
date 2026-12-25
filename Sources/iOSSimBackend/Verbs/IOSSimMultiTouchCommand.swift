@@ -319,7 +319,7 @@ enum MultiTouchDispatcher {
         steps: Int,
         stepMs: Int,
         interpolate: (Double) -> (Point, Point)
-    ) -> FBSimulatorHIDEvent {
+    ) -> SimulatorHIDEvent {
         // Empirical (Indigo transport): consecutive touch messages with
         // zero delay in between make SimulatorKit's underlying message
         // builder return nil for the subsequent message. Enforce a 5 ms
@@ -327,7 +327,7 @@ enum MultiTouchDispatcher {
         let effectiveStepMs = max(stepMs, minimumStepMs)
         let stepDelay = TimeInterval(effectiveStepMs) / 1000.0
 
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [SimulatorHIDEvent] = []
         events.append(.twoFingerTouch(
             direction: .down,
             finger1: CGPoint(x: startP1.x, y: startP1.y),

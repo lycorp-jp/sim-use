@@ -40,11 +40,15 @@ final class RemoteFrameCorrector {
     struct Result {
         let tree: AnyObject
         let advisory: CommandAdvisory?
+        /// Some frames in `tree` are not the ones that their elements report.
+        var hasMovedFrames = false
     }
 
     static let unknownPlaceAdvisory = CommandAdvisory(
         kind: .remoteFramesUnknown,
-        message: "Some elements belong to another process and their place on the screen is unknown. They have no frame, and a tap on them fails. Take a screenshot and tap with coordinates."
+        message: "Some elements belong to another process and their place on the screen is unknown. "
+            + "They have no frame, and a tap on them fails. Run `sim-use screenshot --device <UDID> --json`. "
+            + "Use image coordinates with `tap --point` only if `data.matchesUI` is true."
     )
 
     /// Edges are found to half a point, so sizes can differ by about one point.
@@ -81,12 +85,12 @@ final class RemoteFrameCorrector {
             recovered = try await recovery(corrector.treeWithSceneRoots(tree)) { try await corrector.probe($0) }
         }
         guard !corrector.unplaced.isEmpty, let roots = recovered as? [[String: Any]] else {
-            return Result(tree: recovered, advisory: nil)
+            return Result(tree: recovered, advisory: nil, hasMovedFrames: !corrector.scenes.isEmpty)
         }
         if verifyWebFocus {
             corrector.verifiedEditor = await corrector.verifyEditor(in: roots)
         }
-        return Result(tree: roots.map(corrector.withoutUnknownFrames) as NSArray, advisory: unknownPlaceAdvisory)
+        return Result(tree: roots.map(corrector.withoutUnknownFrames) as NSArray, advisory: unknownPlaceAdvisory, hasMovedFrames: true)
     }
 
     /// Corrects the result of one hit-test at `point`.

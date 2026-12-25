@@ -61,6 +61,67 @@ func withExclusiveCommandParser(
     await CommandParserGate.shared.release()
 }
 
+// MARK: - In-process client fixtures
+
+/// Wait for the shared parser before starting the idle clock. Another
+/// suite can hold the parser across an entire slow command and shutdown.
+@MainActor
+func withParsedDaemon(
+    udid: String,
+    baseDirectory: URL,
+    connectionIdentity: String? = nil,
+    parser: @escaping @MainActor ([String]) throws -> ParsableCommand,
+    body: @MainActor (DaemonPaths) async throws -> Void
+) async throws {
+    try await withExclusiveCommandParser(parser) {
+        try await withClientTestDaemon(
+            udid: udid, baseDirectory: baseDirectory, connectionIdentity: connectionIdentity, body: body
+        )
+    }
+}
+
+@MainActor
+func withClientTestDaemon(
+    udid: String,
+    baseDirectory: URL,
+    version: String? = nil,
+    connectionIdentity: String? = nil,
+    body: @MainActor (DaemonPaths) async throws -> Void
+) async throws {
+    let paths = DaemonPaths(udid: udid, baseDirectory: baseDirectory)
+    try paths.ensureBaseDirectory()
+    // A fallback only. The test owns shutdown, even when its assertions throw.
+    let server = DaemonServer(
+        udid: udid, idleTimeout: 120, paths: paths, simUseVersion: version, connectionIdentity: connectionIdentity
+    )
+    let task = Task {
+        try Task.checkCancellation()
+        try await server.run()
+    }
+
+    func finish() async {
+        // Cancellation alone cannot resume a running server's shutdown continuation.
+        task.cancel()
+        if paths.readPidfile() == getpid() {
+            await DaemonClient.stopDaemon(paths: paths, timeout: 2)
+        }
+        _ = await task.result
+    }
+
+    do {
+        for _ in 0..<50 {
+            if FileManager.default.fileExists(atPath: paths.socketURL.path), paths.readPidfile() != nil { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        try #require(paths.readPidfile() == getpid() && FileManager.default.fileExists(atPath: paths.socketURL.path))
+        try await body(paths)
+    } catch {
+        await finish()
+        throw error
+    }
+    await finish()
+}
+
 // MARK: - Command Execution
 
 let defaultSimulatorUDID = ProcessInfo.processInfo.environment["SIMULATOR_UDID"]

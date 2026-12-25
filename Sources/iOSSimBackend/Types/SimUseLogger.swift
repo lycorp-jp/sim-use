@@ -3,7 +3,7 @@ import Foundation
 import FBControlCore
 
 public final class SimUseLogger: FBCompositeLogger {
-    public override init(loggers: [FBControlCoreLogger]) {
+    public override init(loggers: [ControlCoreLogger]) {
         super.init(loggers: loggers)
     }
     
@@ -37,10 +37,10 @@ public final class SimUseLogger: FBCompositeLogger {
     }
     
     public func makeDefault() {
-        FBControlCoreGlobalConfiguration.defaultLogger = self
+        ControlCoreGlobalConfiguration.defaultLogger = self
     }
     
-    public func warning() -> FBControlCoreLogger {
+    public func warning() -> ControlCoreLogger {
         return self.debug()
     }
 }

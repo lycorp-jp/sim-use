@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     A page much longer than the screen: 1,000 rows, each with a small icon and a link.
+     Only the rows on the screen count; see README.md. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseline long page</title>
+<style>
+  body { margin: 0; background: #fff; font: 16px/20px -apple-system, sans-serif; }
+  /* The runner finds this square in a screenshot, to know where the page is. */
+  #marker { position: absolute; left: 0; top: 0; width: 24px; height: 24px; background: #f0f; }
+  main { width: 340px; margin: 32px auto 0; }
+  div.row { position: relative; height: 40px; }
+  button { position: absolute; border: 0; padding: 0; width: 14px; height: 14px; background: #0645ad; }
+  a { position: absolute; left: 230px; top: 10px; }
+</style>
+<div id="marker" aria-hidden="true"></div>
+<main></main>
+<script src="scene.js"></script>
+<script>
+  const main = document.querySelector("main");
+  for (let index = 0; index < 1000; index++) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const icon = document.createElement("button");
+    icon.dataset.id = `icon-${index}`;
+    icon.dataset.role = "button";
+    icon.setAttribute("aria-label", `Icon ${index}`);
+    icon.style.cssText = `left: ${(index * 47) % 200}px; top: ${(index * 11) % 26}px`;
+    const link = document.createElement("a");
+    link.dataset.id = `link-${index}`;
+    link.dataset.role = "link";
+    link.href = "#";
+    link.textContent = `Row ${index}`;
+    row.append(icon, link);
+    main.append(row);
+  }
+  function publish() {
+    const elements = collect(document).filter(({ frame }) => frame[1] < innerHeight);
+    // The bars of the browser can cover the last rows.
+    for (const element of elements) if (element.frame[1] > innerHeight - 130) element.expect = "optional";
+    send("truth", { ratio: devicePixelRatio, marker: 24, area: [0, 0, innerWidth, innerHeight], elements });
+  }
+  addEventListener("resize", publish);
+  listen(document);
+  publish();
+</script>
+</html>
