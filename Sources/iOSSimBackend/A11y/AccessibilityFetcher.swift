@@ -245,8 +245,9 @@ public struct AccessibilityFetcher {
         }
 
         let calibration: OrientationCalibration
-        let alert = fixedCalibration == nil
-            ? await PortraitAxesAlert.find(in: rawRoots(of: info), native: native, probe: probe, authoritative: authoritative) : nil
+        let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        )
         if let alert {
             logger.info().log("The alert has frames on the portrait axes; the screen is \(alert.calibration.orientation.rawValue)")
             calibration = alert.calibration
@@ -646,7 +647,14 @@ public struct AccessibilityFetcher {
             return raw as? [String: Any]
         }
         defer { perf.finish() }
-        if let fixed = routing.fixedCalibration(sceneSize: rootFrame?.size) {
+        let fixedCalibration = routing.fixedCalibration(sceneSize: rootFrame?.size)
+        let authoritative = CoreDeviceOrientation.provider(udid: simulatorUDID)
+        if let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        ) {
+            return alert.calibration
+        }
+        if let fixed = fixedCalibration {
             let roots = rawRoots(of: info)
             return await OrientationCalibrator.resolveSceneOffset(
                 fixed,
@@ -655,10 +663,6 @@ public struct AccessibilityFetcher {
                 probe: probe,
                 logger: logger
             )
-        }
-        let authoritative = CoreDeviceOrientation.provider(udid: simulatorUDID)
-        if let alert = await PortraitAxesAlert.find(in: rawRoots(of: info), native: native, probe: probe, authoritative: authoritative) {
-            return alert.calibration
         }
         return await calibrate(info: info, native: native, probe: probe, logger: logger, authoritative: authoritative)
     }

@@ -16,6 +16,11 @@ private func screen(_ type: String, _ orientation: String, id: Int = 1) -> Strin
     """
 }
 
+private actor Counter {
+    private(set) var count = 0
+    func add() { count += 1 }
+}
+
 @Suite("Orientation from simctl")
 struct SimctlOrientationTests {
     @Test("Each name", arguments: [
@@ -101,6 +106,15 @@ struct SimctlOrientationTests {
         #expect(wide.orientation.swapsDimensions)
         #expect(wide.advisory != nil)
         #expect(await calibrate((844, 402), .landscapeLeft).orientation == .landscapeLeft)
+        // Each query can wait for seconds.
+        let queries = Counter()
+        let unanswered = await OrientationCalibrator.calibrate(
+            native: NativePortraitSize(width: 402, height: 874), uiScreenSize: (width: 844, height: 402),
+            discriminators: [], probe: { _ in nil }, logger: SimUseLogger(writeToStdErr: false),
+            authoritative: { await queries.add(); return nil }
+        )
+        #expect(unanswered.advisory != nil)
+        #expect(await queries.count == 1)
         for reported in [DisplayOrientation.portrait, .landscapeLeft] {
             #expect(await calibrate((300, 300), reported).orientation == reported)
             #expect(await calibrate((844, 402), reported, hint: true).orientation == reported)
