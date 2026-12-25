@@ -72,6 +72,12 @@ contacts alert after the location alert, and the script did not tell them apart
 yet, so it is not certain that the tap missed. The later 18.5 taps used the
 title of the alert.
 
+CI then showed that the wait for simctl held one of the few threads of the Swift
+pool (3 on the runner). The wait is now on a Dispatch thread. With a pool of one
+thread and a child that does not answer for 2 s, other work waited 1.7 to 1.8 s
+before and 0 s after (3 runs each). The limit counts from the start of the child
+process; a wait for a thread before that is not part of it.
+
 The table has the runs before and after these changes. After them: 18.5 both
 sides, and the iPad in `landscape-right`.
 

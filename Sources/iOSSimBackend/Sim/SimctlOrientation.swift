@@ -10,10 +10,14 @@ enum SimctlOrientation {
 
     /// Nil when simctl fails, is too slow, or does not name one orientation.
     static func read(udid: String, executable: [String] = ["/usr/bin/xcrun", "simctl"], timeout: TimeInterval = timeout) async -> DisplayOrientation? {
-        await Task.detached(priority: .userInitiated) {
-            guard let data = try? Simctl.run(["io", udid, "enumerate"], timeout: timeout, executable: executable) else { return nil }
-            return parse(String(decoding: data, as: UTF8.self))
-        }.value
+        // The wait blocks its thread for up to `timeout`. Not on the cooperative
+        // pool: that has one thread for each core, and other work needs them.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let data = try? Simctl.run(["io", udid, "enumerate"], timeout: timeout, executable: executable)
+                continuation.resume(returning: data.flatMap { parse(String(decoding: $0, as: UTF8.self)) })
+            }
+        }
     }
 
     /// Only the integrated screens count: the TV and CarPlay screens are

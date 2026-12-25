@@ -44,8 +44,9 @@ struct SimctlOrientationTests {
     @Test("A slow or failing simctl is no answer")
     func noAnswer() async {
         let start = Date()
-        #expect(await SimctlOrientation.read(udid: "x", executable: ["/bin/sh", "-c", "sleep 20"], timeout: 0.2) == nil)
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(await SimctlOrientation.read(udid: "x", executable: ["/bin/sh", "-c", "exec sleep 120"], timeout: 0.2) == nil)
+        // Far from both 0.2 and 120: in the full parallel suite a task can wait many seconds for a thread.
+        #expect(Date().timeIntervalSince(start) < 60)
         #expect(await SimctlOrientation.read(udid: "x", executable: ["/bin/sh", "-c", "exit 1"]) == nil)
     }
 
