@@ -271,7 +271,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     let (_, entry, payload) = try OutlineAliasResolver.resolveWithPayload(alias, udid: device.resolved)
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
-                    let (match, observation) = try await verifiedTarget(entry, cached: payload, touch: touch) { point in
+                    let (match, observation, innerControl) = try await verifiedTarget(entry, cached: payload, touch: touch) { point in
                         try await AccessibilityFetcher.fetchAccessibilityInfo(
                             for: payload.udid, point: point, logger: logger, includeRaw: false, deepRead: deepReadMode)
                     }
@@ -281,6 +281,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     calibration = observation.calibration
                     resolvedAdvisory = CommandAdvisory.merged([
                         observation.advisory,
+                        innerControl,
                         calibration?.advisory,
                         calibration.flatMap { staleSnapshotAdvisory(calibration: $0, payload: payload) },
                     ].compactMap { $0 })
@@ -512,28 +513,33 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     static func verifiedTarget(
         _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload, touch: AccessibilityTargetResolver.TouchPolicy,
         read: (AccessibilityPoint?) async throws -> AccessibilityFetcher.FetchResult
-    ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult) {
+    ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult, CommandAdvisory?) {
         let verification = AliasVerification(target: entry, cached: cached, touchesActivationPoint: touch == .activation)
-        func observe(_ point: AccessibilityPoint?) async throws -> (OutlineCache.Payload, AccessibilityFetcher.FetchResult) {
+        func observe(
+            _ point: AccessibilityPoint?
+        ) async throws -> (OutlineCache.Payload, AccessibilityFetcher.FetchResult, tree: [AccessibilityElement]) {
             let result = try await read(point)
-            let (outline, app, pid) = IOSSimDescribeUICommand.render(result, udid: cached.udid)
+            var tree: [AccessibilityElement] = []
+            let (outline, app, pid) = IOSSimDescribeUICommand.render(result, udid: cached.udid) { tree = $0 }
             let snapshot = OutlineCache.makePayload(outline: outline, udid: cached.udid, appPackage: app, processID: pid)
-            return (snapshot, result)
+            return (snapshot, result, tree)
         }
 
         // A point query can miss entirely after a move. Only the full
         // observation may authorize following a target to another position.
         // With a deep read, because only that one can find a second element
         // with the same name.
+        var hit: AccessibilityElement?
         if verification.shouldProbe,
-           let (hit, result) = try? await observe(AccessibilityPoint(x: Double(entry.x), y: Double(entry.y))),
-           verification.matchesPoint(hit) {
-            return (entry, result)
+           let (snapshot, result, tree) = try? await observe(AccessibilityPoint(x: Double(entry.x), y: Double(entry.y))) {
+            if verification.matchesPoint(snapshot) { return (entry, result, nil) }
+            hit = tree.first
         }
         let live: OutlineCache.Payload
         let result: AccessibilityFetcher.FetchResult
+        let tree: [AccessibilityElement]
         do {
-            (live, result) = try await observe(nil)
+            (live, result, tree) = try await observe(nil)
         } catch {
             throw AliasVerification.Failure("live read failed: \(error.localizedDescription)")
         }
@@ -541,7 +547,12 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         guard result.deepRead?.outcome != .screenChanged else {
             throw AliasVerification.Failure("the screen changed during the live read")
         }
-        return (try verification.resolve(in: live), result)
+        let match = try verification.resolve(in: live)
+        // The probe said who is at the old centre. That is about this tap only
+        // when it goes to the same point.
+        let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
+        guard point == (entry.x, entry.y) else { return (match, result, nil) }
+        return (match, result, try CoveredTarget.check(match, hit: hit, in: tree))
     }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {

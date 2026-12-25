@@ -18,6 +18,8 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         /// Some elements are outside the visible part of a panel, or behind
         /// another element, and are not listed.
         case cutOffElements = "cut_off_elements"
+        /// The tap by `@N` went to a control inside the target.
+        case innerControlTapped = "inner_control_tapped"
         /// An Xcode 27 resizable app session (Resize Mode) is active on
         /// the simulator: the frontmost app renders on a virtual
         /// "Resizable" display while every simulator primitive sim-use
