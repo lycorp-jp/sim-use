@@ -83,7 +83,10 @@ public enum IOSSimActionSettle {
                     }
                 }
             )
-            result.observation.seconds += launched?.wait.waited ?? 0
+            if let launched {
+                result.observation.seconds += launched.wait.waited
+                result.observation.reads += launched.wait.skippedReads
+            }
             return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)
         }
     }

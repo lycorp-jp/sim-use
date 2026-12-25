@@ -577,6 +577,7 @@ struct ActionSettleTests {
         #expect(result.settled?.entries.map(\.label) == ["new"])
         #expect(launch.wait.otherApp == nil)
         // The wait for the app does not use up the time to come to rest.
+        #expect(launch.wait.skippedReads == launch.stage.reads - result.observation.reads)
         #expect(launch.wait.waited >= 4 && result.observation.outcome == .changed)
     }
 
@@ -595,6 +596,18 @@ struct ActionSettleTests {
         let launch = Launch { $0 < 0.3 ? "new" : "alert" }
         _ = await launch.observe()
         #expect(launch.wait.otherApp == nil)
+    }
+
+    @Test("an app that opens a screen of another app is not named as the app in front, until it is back")
+    func launchThenOtherApp() async {
+        let away = Launch { $0 < 0.3 ? "new" : "sign-in" }
+        _ = await away.observe()
+        #expect(away.wait.otherApp == "sign-in")
+
+        let back = Launch { $0 < 0.3 || $0 > 0.6 ? "new" : "sign-in" }
+        let result = await back.observe()
+        #expect(back.wait.otherApp == nil)
+        #expect(result.settled?.entries.map(\.label) == ["new"])
     }
 
     @Test("an alert before the app ends the wait, and it is named as the app in front")

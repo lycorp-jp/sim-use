@@ -26,8 +26,11 @@ public final class LaunchedAppWait: @unchecked Sendable {
     /// Only a launch that does not come to the front takes this long.
     public static let defaultLimit: TimeInterval = 10
 
-    /// The app in front at the last read, when the launched one was never there.
+    /// The app in front at the last read, when it was not the launched one.
+    /// An alert of the system in front of the launched app does not count.
     public private(set) var otherApp: String?
+    /// The reads before the app came.
+    public private(set) var skippedReads = 0
     /// The time before the app came. It is not part of the time to come to rest.
     public private(set) var waited: TimeInterval = 0
 
@@ -53,15 +56,15 @@ public final class LaunchedAppWait: @unchecked Sendable {
         while true {
             let started = now()
             let read = try await fetch()
-            // An alert of the system can come in front of the app later.
             if read.isLaunchedApp { arrived = true }
-            otherApp = arrived ? nil : read.front
+            otherApp = read.isLaunchedApp || (arrived && read.isSystemAlert) ? nil : read.front
             if isOver { return read.screen }
             if arrived || read.isSystemAlert || now() - start >= limit || !isRunning() {
                 isOver = true
                 waited = started - start
                 return read.screen
             }
+            skippedReads += 1
             try await sleep(pollInterval)
         }
     }

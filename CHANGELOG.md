@@ -17,7 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `launch` no longer prints the screen of the app before, or the home screen, as the first screen of the launched app. When the app does not come to the front, it says which app is there.
 - iPhone Duo: taps and other touch input on the cover display reach the app when the simulator was booted with Device Hub closed. Before, they reported success but were lost until a `fold` or `rotate` command ran. (#198)
 - With `SIM_USE_NO_DAEMON=1`, iOS Simulator commands such as tap and key report when they need the daemon, such as when Device Hub is open or a tap targets an app on a non-main display. Rotation still works without the daemon. (#175, #194 — thanks @mvanhorn!)
 

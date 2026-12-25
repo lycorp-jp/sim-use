@@ -24,7 +24,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     public let outcome: Outcome
     /// Seconds from the end of the action to the last read.
     public var seconds: Double
-    public let reads: Int
+    public var reads: Int
     public let added: Int
     public let removed: Int
     public let changed: Int

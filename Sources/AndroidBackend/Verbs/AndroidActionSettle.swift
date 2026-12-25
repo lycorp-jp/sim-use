@@ -54,11 +54,15 @@ public enum AndroidActionSettle {
                     guard let launched else { return try read().snapshot }
                     return try await launched.wait.read(now: { (clock.now - start).settleSeconds }, sleep: sleep) {
                         let (snapshot, package) = try read()
-                        return .init(screen: snapshot, front: package, isLaunchedApp: package == launched.package)
+                        return .init(screen: snapshot, front: package, isLaunchedApp: package == launched.package,
+                            isSystemAlert: package.hasSuffix(".permissioncontroller"))
                     }
                 }
             )
-            result.observation.seconds += launched?.wait.waited ?? 0
+            if let launched {
+                result.observation.seconds += launched.wait.waited
+                result.observation.reads += launched.wait.skippedReads
+            }
             return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)
         }
     }
