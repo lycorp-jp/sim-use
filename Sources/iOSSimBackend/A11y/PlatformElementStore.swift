@@ -43,7 +43,7 @@ enum PlatformElementStore {
     /// False when this macOS has no such translator. Reads then share elements,
     /// as they do without this type.
     static let isInstalled: Bool = {
-        try? FBSimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
+        try? SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(nil)
         let getter = NSSelectorFromString(getterName)
         guard let translator = NSClassFromString(translatorClassName),
               let method = class_getInstanceMethod(translator, getter) else { return false }

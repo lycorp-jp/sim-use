@@ -16,7 +16,7 @@ public struct HIDInteractor {
     /// through the boot gate in `getOrCreateHIDConnection`.
     public struct Session {
         public let simulatorUDID: String
-        public let simulator: FBSimulator
+        public let simulator: Simulator
         /// Shared by every copy of the session: when a routed touch moves
         /// the session to the DTUHID transport, or a dead transport is
         /// rebuilt, a caller holding the session across events (batch,
@@ -24,17 +24,17 @@ public struct HIDInteractor {
         /// not on the one that was disconnected (review S6-001).
         let connection: Connection
 
-        public var hid: FBSimulatorHID { connection.hid }
+        public var hid: SimulatorHID { connection.hid }
         /// The transport the connection uses, when known (forced, or the
         /// auto-selection's dtuhidd signal at creation).
-        public var transport: FBSimulatorHIDTransportType? { connection.transport }
+        public var transport: SimulatorHIDTransportType? { connection.transport }
     }
 
     final class Connection {
-        var hid: FBSimulatorHID
-        var transport: FBSimulatorHIDTransportType?
+        var hid: SimulatorHID
+        var transport: SimulatorHIDTransportType?
 
-        init(hid: FBSimulatorHID, transport: FBSimulatorHIDTransportType?) {
+        init(hid: SimulatorHID, transport: SimulatorHIDTransportType?) {
             self.hid = hid
             self.transport = transport
         }
@@ -55,10 +55,10 @@ public struct HIDInteractor {
     // serve the command that created it but must not be reused, so the
     // next command re-derives the selection.
     private struct CachedConnection {
-        let hid: FBSimulatorHID
+        let hid: SimulatorHID
         let bootToken: HIDBootToken
         let transportTrusted: Bool
-        let transport: FBSimulatorHIDTransportType?
+        let transport: SimulatorHIDTransportType?
     }
 
     private static var hidConnections: [String: CachedConnection] = [:]
@@ -80,7 +80,7 @@ public struct HIDInteractor {
     /// the legacy Indigo path otherwise. Note the daemon keeps the
     /// environment it was spawned with. Restart the daemon with the desired
     /// override when testing either transport.
-    private static var transportOverride: FBSimulatorHIDTransportType? {
+    private static var transportOverride: SimulatorHIDTransportType? {
         switch ProcessInfo.processInfo.environment["SIM_USE_HID_TRANSPORT"]?.lowercased() {
         case "indigo": return .indigo
         case "dtuhid": return .dtuhid
@@ -102,7 +102,7 @@ public struct HIDInteractor {
 
     public static func makeSession(for simulatorUDID: String, logger: SimUseLogger) async throws -> Session {
         logger.info().log("Loading private frameworks for HID operations...")
-        let frameworkLoader = FBSimulatorControlFrameworkLoader.xcodeFrameworks
+        let frameworkLoader = SimulatorControlFrameworkLoader.xcodeFrameworks
         // Xcode 27 removed SimulatorKit; surface an actionable message
         // (select Xcode 26.x) before the loader fails cryptically.
         try XcodeCompatibility.assertSimulatorKitAvailable(logger: logger)
@@ -133,7 +133,7 @@ public struct HIDInteractor {
         return Session(simulatorUDID: simulatorUDID, simulator: simulator, connection: Connection(hid: hid, transport: transport))
     }
 
-    public static func performHIDEvent(_ event: FBSimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
+    public static func performHIDEvent(_ event: SimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
         try await checkInputDelivery(event, in: session)
         if event.containsTouch {
             try await reachRoute(with: session, logger: logger)
@@ -166,13 +166,13 @@ public struct HIDInteractor {
     }
 
     nonisolated static func refusesShortLivedDTUHIDInput(
-        _ event: FBSimulatorHIDEvent,
-        inDaemon: Bool, transport: FBSimulatorHIDTransportType?, touchRequiresDTUHID: Bool
+        _ event: SimulatorHIDEvent,
+        inDaemon: Bool, transport: SimulatorHIDTransportType?, touchRequiresDTUHID: Bool
     ) -> Bool {
         event.usesHIDTransport && !inDaemon && (transport == .dtuhid || touchRequiresDTUHID)
     }
 
-    private static func checkInputDelivery(_ event: FBSimulatorHIDEvent, in session: Session) async throws {
+    private static func checkInputDelivery(_ event: SimulatorHIDEvent, in session: Session) async throws {
         guard event.usesHIDTransport else { return }
         let inDaemon = ProcessInfo.processInfo.environment["SIM_USE_IN_DAEMON"] == "1"
         let touchRequiresDTUHID = !inDaemon && event.containsTouch
@@ -185,7 +185,7 @@ public struct HIDInteractor {
         throw CLIError(errorDescription: display + "The per-device daemon holds the DTUHID connection. Run the command without SIM_USE_NO_DAEMON=1.")
     }
 
-    private static func performHIDEventOnce(_ event: FBSimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
+    private static func performHIDEventOnce(_ event: SimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
         try await checkInputDelivery(event, in: session)
         logger.info().log("Performing HID event...")
         event.countOperations()
@@ -280,7 +280,7 @@ public struct HIDInteractor {
     /// or back at the main display. Resolved per event from the daemon's
     /// cached routing state; keyboard and button events are device-wide
     /// and skip it. Work record: docs/ai/010-display-routing/000-plan.md.
-    static func routeTouches(of event: FBSimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
+    static func routeTouches(of event: SimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
         guard event.containsTouch else { return }
         let routing = await RoutingDisplayResolver.current(udid: session.simulatorUDID)
         let route = try routing.hidRoute()
@@ -342,7 +342,7 @@ public struct HIDInteractor {
     /// Whether to start dtuhidd before touch input: only an auto-selected
     /// Indigo connection is replaced. A forced transport stays as set.
     nonisolated static func touchNeedsDTUHIDStart(
-        requiresDTUHID: Bool, transport: FBSimulatorHIDTransportType?, forced: Bool
+        requiresDTUHID: Bool, transport: SimulatorHIDTransportType?, forced: Bool
     ) -> Bool {
         requiresDTUHID && !forced && transport == .indigo
     }
@@ -351,24 +351,24 @@ public struct HIDInteractor {
     /// after it was made. An active dtuhidd suppresses the legacy keyboard
     /// service, so an auto-selected Indigo connection would drop typed text
     /// silently; fold and rotate start dtuhidd when Device Hub is closed.
-    nonisolated static func transportOutdated(selected: FBSimulatorHIDTransportType?, forced: Bool, dtuhiddPresent: Bool?) -> Bool {
+    nonisolated static func transportOutdated(selected: SimulatorHIDTransportType?, forced: Bool, dtuhiddPresent: Bool?) -> Bool {
         !forced && selected == .indigo && dtuhiddPresent == true
     }
 
     /// The transport upstream's auto-selection picks for this dtuhidd
     /// presence (`FBSimulator.defaultHIDTransport`), or the override.
-    nonisolated static func selectedTransport(override: FBSimulatorHIDTransportType?, dtuhiddPresent: Bool?) -> FBSimulatorHIDTransportType? {
+    nonisolated static func selectedTransport(override: SimulatorHIDTransportType?, dtuhiddPresent: Bool?) -> SimulatorHIDTransportType? {
         if let override { return override }
         return dtuhiddPresent.map { $0 ? .dtuhid : .indigo }
     }
 
-    public static func performHIDEvent(_ event: FBSimulatorHIDEvent, for simulatorUDID: String, logger: SimUseLogger) async throws {
+    public static func performHIDEvent(_ event: SimulatorHIDEvent, for simulatorUDID: String, logger: SimUseLogger) async throws {
         let session = try await makeSession(for: simulatorUDID, logger: logger)
         try await performHIDEvent(event, in: session, logger: logger)
     }
 
     // Get or create a cached HID connection (matching CompanionLib's connectToHID behavior)
-    private static func getOrCreateHIDConnection(for simulator: FBSimulator, logger: SimUseLogger) async throws -> (FBSimulatorHID, FBSimulatorHIDTransportType?) {
+    private static func getOrCreateHIDConnection(for simulator: Simulator, logger: SimUseLogger) async throws -> (SimulatorHID, SimulatorHIDTransportType?) {
         let currentToken = HIDBootIdentity.token(dataDirectory: simulator.dataDirectory, udid: simulator.udid)
         if let cached = hidConnections[simulator.udid] {
             let sameBoot = HIDBootIdentity.isReusable(cachedToken: cached.bootToken, currentToken: currentToken)
@@ -420,7 +420,7 @@ public struct HIDInteractor {
         // handles this cache invalidates (issue #55). Transport selection
         // stays automatic (`FBSimulator.defaultHIDTransport`) unless the
         // debug override is set.
-        let hid = try FBSimulatorHID(for: simulator, transport: transportOverride)
+        let hid = try SimulatorHID(for: simulator, transport: transportOverride)
 
         // A forced transport cannot race dtuhidd's boot-time attach;
         // only the auto-selection is window-gated.
@@ -472,7 +472,7 @@ public struct HIDInteractor {
     }
 }
 
-extension FBSimulatorHIDEvent {
+extension SimulatorHIDEvent {
     /// True for an event that upstream sends over the HID transport, or a
     /// composite holding one. The switch is exhaustive on purpose: a new
     /// upstream case must be classified, because a wrong `false` lets

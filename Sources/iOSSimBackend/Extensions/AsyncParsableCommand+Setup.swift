@@ -30,7 +30,7 @@ public func performEssentialSetup(logger: SimUseLogger) async throws {
 
     // Load essential frameworks
     do {
-        try FBSimulatorControlFrameworkLoader.essentialFrameworks.loadPrivateFrameworks(logger)
+        try SimulatorControlFrameworkLoader.essentialFrameworks.loadPrivateFrameworks(logger)
     } catch {
         logger.info().log("Essential private frameworks failed to loaded.")
         throw CLIError(errorDescription: "Essential private frameworks failed to loaded.")

@@ -252,11 +252,11 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
         logger.info().log("Coordinates (HID space): (\(coords.startX), \(coords.startY)) to (\(coords.endX), \(coords.endY))")
         logger.info().log("Delta: \(gestureDelta)px")
 
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [SimulatorHIDEvent] = []
         if let preDelay, preDelay > 0 {
-            events.append(FBSimulatorHIDEvent.delay(preDelay))
+            events.append(SimulatorHIDEvent.delay(preDelay))
         }
-        events.append(FBSimulatorHIDEvent.swipe(
+        events.append(SimulatorHIDEvent.swipe(
             coords.startX,
             yStart: coords.startY,
             xEnd: coords.endX,
@@ -265,9 +265,9 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
             duration: duration
         ))
         if let postDelay, postDelay > 0 {
-            events.append(FBSimulatorHIDEvent.delay(postDelay))
+            events.append(SimulatorHIDEvent.delay(postDelay))
         }
-        let finalEvent = events.count == 1 ? events[0] : FBSimulatorHIDEvent.composite(events)
+        let finalEvent = events.count == 1 ? events[0] : SimulatorHIDEvent.composite(events)
         try await HIDInteractor.performHIDEvent(finalEvent, for: device.resolved, logger: logger)
     }
 
@@ -277,7 +277,7 @@ public struct IOSSimGestureCommand: SimUseExecutableCommand {
     /// sample crosses into HID space; without one it is device-native
     /// portrait on the legacy 390x844 canvas. Pre/post delays are the
     /// caller's.
-    func multiTouchEvent(calibration: OrientationCalibration?, logger: SimUseLogger? = nil) throws -> FBSimulatorHIDEvent {
+    func multiTouchEvent(calibration: OrientationCalibration?, logger: SimUseLogger? = nil) throws -> SimulatorHIDEvent {
         let canvas: (width: Double, height: Double)
         if let calibration {
             canvas = GestureOrientationMapping.visualSize(

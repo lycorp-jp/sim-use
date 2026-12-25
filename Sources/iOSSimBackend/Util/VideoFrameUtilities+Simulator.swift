@@ -9,7 +9,7 @@ import SimUseVideo
 // in SimUseVideo; this extension is the one piece that must stay inside
 // iOSSimBackend's FB* dep cone.
 extension VideoFrameUtilities {
-    public static func captureScreenshotData(from simulator: FBSimulator) async throws -> Data {
+    public static func captureScreenshotData(from simulator: Simulator) async throws -> Data {
         let data = try await simulator.takeScreenshot(format: .png)
         guard !data.isEmpty else {
             throw VideoProcessingError.emptyScreenshot

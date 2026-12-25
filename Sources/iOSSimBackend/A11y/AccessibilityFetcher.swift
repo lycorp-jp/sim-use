@@ -360,7 +360,7 @@ public struct AccessibilityFetcher {
     /// The trees are read one after the other. The hit-tests start when the
     /// deeper tree is complete, because until then they can return covered elements.
     private static func readDeeperTree(
-        of target: FBSimulator,
+        of target: Simulator,
         base info: AnyObject,
         display: CGRect,
         includeRaw: Bool,

@@ -4,8 +4,8 @@ import FBSimulatorControl
 
 @MainActor
 public enum BatchPrimitive {
-    case hidMergeable(FBSimulatorHIDEvent)
-    case hidBarrier(FBSimulatorHIDEvent)
+    case hidMergeable(SimulatorHIDEvent)
+    case hidBarrier(SimulatorHIDEvent)
     case hostSleep(TimeInterval)
     /// Arbitrary host-side work (e.g. `simctl pbcopy` for `paste` steps).
     /// Forces a flush of pending mergeable HID events first so visible
