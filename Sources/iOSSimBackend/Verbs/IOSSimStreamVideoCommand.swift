@@ -293,22 +293,16 @@ public struct IOSSimStreamVideoCommand: SimUseExecutableCommand {
         format: OutputFormat,
         cancellationFlag: CancellationFlag
     ) async throws {
-        let configuration: VideoStreamConfiguration
+        let output: NativeVideoCapture.Output
         switch format {
         case .h264:
-            configuration = .h264Capture(fps: effectiveFPS, quality: quality, scale: scale, transport: .mpegts)
+            output = .h264(fps: effectiveFPS)
             FileHandle.standardError.write(Data("Starting h264 video stream from simulator \(simulator.udid)\(source.map { " (display '\($0.displayName)')" } ?? "")...\n".utf8))
             FileHandle.standardError.write(Data("Format: h264, FPS: \(effectiveFPS), Quality: \(quality), Scale: \(scale)\n".utf8))
             FileHandle.standardError.write(Data("Note: H.264 in MPEG-TS (carries PTS, so players pace correctly). Preview it live:\n".utf8))
             FileHandle.standardError.write(Data("  sim-use ios stream-video --format h264 --udid <UDID> | ffplay -f mpegts -probesize 32768 -i -\n".utf8))
         default:
-            configuration = VideoStreamConfiguration(
-                format: .bgra,
-                framesPerSecond: nil,
-                rateControl: .quality(Double(quality) / 100.0),
-                scaleFactor: scale,
-                keyFrameRate: nil
-            )
+            output = .bgra
             FileHandle.standardError.write(Data("Starting BGRA video stream from simulator \(simulator.udid)\(source.map { " (display '\($0.displayName)')" } ?? "")...\n".utf8))
             FileHandle.standardError.write(Data("Format: bgra, Quality: \(quality), Scale: \(scale)\n".utf8))
             FileHandle.standardError.write(Data("Note: This is raw pixel data. Use ffmpeg to convert:\n".utf8))
@@ -324,49 +318,14 @@ public struct IOSSimStreamVideoCommand: SimUseExecutableCommand {
                 // producing rather than erroring out.
                 cancellationFlag.cancel()
             }
-            // The stream comes back already running — attach failures throw
-            // here instead of surfacing asynchronously.
-            let videoStream = try await simulator.createStream(configuration: configuration, source: source, to: stdoutConsumer)
+            let capture = try await NativeVideoCapture.start(
+                on: simulator, source: source, output: output,
+                quality: quality, scale: scale, to: stdoutConsumer
+            )
             FileHandle.standardError.write(Data("\(label) stream is now running...\n".utf8))
-
-            // Mid-stream termination surfaces through awaitCompletion();
-            // box the error and flip a flag so the cancellation-aware wait
-            // loop below picks both up, and failures surface as a non-zero
-            // exit instead of a stderr line.
-            let streamError = FirstErrorBox()
-            let streamEnded = CancellationFlag()
-            let completionTask = Task {
-                do {
-                    try await videoStream.awaitCompletion()
-                } catch {
-                    FileHandle.standardError.write(Data("Stream terminated with error: \(error)\n".utf8))
-                    streamError.set(error)
-                }
-                streamEnded.cancel()
+            try await capture.runStream(untilCancelled: cancellationFlag) {
+                FileHandle.standardError.write(Data("\nStopping \(label) stream...\n".utf8))
             }
-
-            while true {
-                if Task.isCancelled {
-                    break
-                }
-                if cancellationFlag.isCancelled() {
-                    break
-                }
-                if streamEnded.isCancelled() {
-                    break
-                }
-                try? await cancellableSleep(seconds: 0.1, flag: cancellationFlag)
-            }
-
-            // A dead stream cannot be stopped gracefully — stopStreaming on
-            // it fails with a secondary error that would mask the original.
-            if let error = streamError.first {
-                throw error
-            }
-
-            FileHandle.standardError.write(Data("\nStopping \(label) stream...\n".utf8))
-            try await videoStream.stopStreaming()
-            await completionTask.value
             FileHandle.standardError.write(Data("\(label) stream stopped\n".utf8))
         } catch {
             throw CLIError(errorDescription: "Failed to stream \(label) video: \(error.localizedDescription)")

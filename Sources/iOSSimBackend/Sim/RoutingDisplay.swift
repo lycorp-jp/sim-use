@@ -195,6 +195,8 @@ extension RoutingDisplay {
 
 /// The framebuffer a capture of a non-main display reads.
 public struct CaptureSource: Equatable, Sendable {
+    /// CoreDevice identity for this boot. Older runtimes supply the name instead.
+    let displayUniqueID: String
     public let pixelWidth: Int
     public let pixelHeight: Int
     /// Pixels, top-left origin; nil captures the whole display.
@@ -202,6 +204,7 @@ public struct CaptureSource: Equatable, Sendable {
     public let displayName: String
 
     init(display: SimulatorDisplay, crop: CGRect?) {
+        self.displayUniqueID = display.uniqueID
         self.pixelWidth = Int(display.pixelWidth.rounded())
         self.pixelHeight = Int(display.pixelHeight.rounded())
         self.crop = crop
@@ -347,7 +350,7 @@ public enum RoutingDisplayGuard {
         let routing = await RoutingDisplayResolver.current(udid: udid, sessionMonitor: sessionMonitor, topologyMonitor: topologyMonitor)
         let now = try? await source(of: routing, sceneSize: sceneSize)
         guard now != started else { return nil }
-        if let started, let now, now.displayName == started.displayName, let crop = started.crop {
+        if let started, let now, now.displayUniqueID == started.displayUniqueID, let crop = started.crop, now.crop != crop {
             return "[i] The app's scene on display '\(now.displayName)' was resized while `\(verb)` ran; the video keeps the \(Int(crop.width))x\(Int(crop.height)) it started with.\n"
         }
         let before = started?.displayName ?? "the main display"
