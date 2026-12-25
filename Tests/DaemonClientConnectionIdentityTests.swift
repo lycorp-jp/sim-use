@@ -178,7 +178,9 @@ struct DaemonClientConnectionIdentityTests {
                     #expect(hint?.contains("daemon stop --udid \(udid)") == true)
                 }
             }
-            #expect(try await running.value != nil)
+            struct Reply: Decodable { let ok: Bool }
+            let reply = try JSONDecoder().decode(Reply.self, from: #require(try await running.value))
+            #expect(reply.ok)
             #expect(SlowCommandState.executeCount == 1)
             // The probe was inconclusive, so the daemon was not restarted.
             #expect(paths.readPidfile() == pidBefore)
