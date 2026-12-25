@@ -379,6 +379,13 @@ public struct AccessibilityFetcher {
             perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
         }
+        if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
+            let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
+            if remaining.count > 0 {
+                tree = remaining.roots as NSArray
+                cutOffAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+            }
+        }
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {

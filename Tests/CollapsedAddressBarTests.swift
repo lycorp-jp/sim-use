@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+import CoreGraphics
+@testable import iOSSimBackend
+import Testing
+
+@MainActor @Suite("The collapsed address bar of Safari")
+struct CollapsedAddressBarTests {
+    private let phone = CGRect(x: 0, y: 0, width: 402, height: 874)
+
+    private func node(_ role: String, _ label: String, _ frame: CGRect, id: String? = nil, traits: [String] = []) -> [String: Any] {
+        var node: [String: Any] = [
+            "role": role, "AXLabel": label, "traits": traits,
+            "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
+        ]
+        node["AXUniqueId"] = id
+        return node
+    }
+
+    /// A row of a page with its centre at `y`.
+    private func row(_ y: CGFloat) -> [String: Any] {
+        node("AXLink", "Row \(Int(y))", CGRect(x: 0, y: y - 10, width: 139, height: 20), traits: ["Link", "WebContent"])
+    }
+
+    private func labels(_ bar: [String: Any], _ rows: [CGFloat], display: CGRect) -> (labels: [String], count: Int) {
+        let app: [String: Any] = ["role": "AXApplication", "AXLabel": "Safari", "children": [bar] + rows.map(row)]
+        let result = CollapsedAddressBar.leaveOut(of: [app], display: display)
+        let children = result.roots[0]["children"] as? [[String: Any]] ?? []
+        return (children.compactMap { $0["AXLabel"] as? String }, result.count)
+    }
+
+    @Test("the elements of the page in the strip are left out, and those above it stay")
+    func collapsed() {
+        let bar = node("AXGenericElement", "Address", CGRect(x: 175, y: 837, width: 53, height: 14), id: "TabBarItemTitle")
+        let result = labels(bar, [781, 810, 811, 864], display: phone)
+        #expect(result.labels == ["Address", "Row 781", "Row 810"])
+        #expect(result.count == 2)
+    }
+
+    @Test("the open bar, and a bar at the top, change nothing")
+    func otherBars() {
+        let open = node("AXTextField", "Address", CGRect(x: 166, y: 806, width: 71, height: 20), id: "TabBarItemTitle")
+        #expect(labels(open, [781, 864], display: phone).count == 0)
+        let top = node("AXGenericElement", "Address", CGRect(x: 340, y: 40, width: 53, height: 14), id: "TabBarItemTitle")
+        #expect(labels(top, [100, 1100], display: CGRect(x: 0, y: 0, width: 744, height: 1133)).count == 0)
+    }
+
+    @Test("a page that uses the identifier itself is not a bar")
+    func identifierInPage() {
+        let own = node("AXGenericElement", "Mine", CGRect(x: 0, y: 700, width: 50, height: 14), id: "TabBarItemTitle", traits: ["WebContent"])
+        #expect(labels(own, [781, 864], display: phone).count == 0)
+    }
+}
