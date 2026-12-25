@@ -244,6 +244,7 @@ struct DaemonClientInvokeErrorRoutingTests {
                 }
                 #expect(kind == .other)
                 #expect(message.contains("Verify the field before retrying"))
+                #expect(message.contains("sim-use ui --device <UDID>"))
                 #expect(!message.contains("No translation object"))
             }
         }

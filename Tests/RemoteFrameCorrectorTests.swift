@@ -157,6 +157,8 @@ struct RemoteFrameCorrectorTests {
         #expect(try await screen.recover().isEmpty)
         #expect(screen.unplaced.contains("Copy"))
         #expect(screen.advisory?.kind == .remoteFramesUnknown)
+        #expect(screen.advisory?.message.contains("sim-use screenshot --device <UDID> --json") == true)
+        #expect(screen.advisory?.message.contains("only if `data.matchesUI` is true") == true)
     }
 
     /// The probes that the recovery needs when no frame is corrected.

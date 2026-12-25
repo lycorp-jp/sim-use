@@ -69,7 +69,9 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
             if hasUniqueIDs {
                 return "Multiple (\(count)) accessibility elements matched \(kind) '\(value)'. Use --id when labels are not unique, or \(narrow). \(tip)"
             }
-            return "Multiple (\(count)) accessibility elements matched \(kind) '\(value)', and none of the matches expose AXUniqueId on this screen. Use coordinates for this step (tap -x/-y), or \(narrow). \(tip)"
+            return "Multiple (\(count)) accessibility elements matched \(kind) '\(value)'. None of the matches has an AXUniqueId. "
+                + "Run `sim-use ui --device <UDID>` to check the screen, then \(narrow). "
+                + "Use coordinates (tap -x/-y) only if you can verify the target's position."
         case .invalidFrame(let reason):
             return "\(reason) \(tip)"
         case .invalidPattern(let kind, let pattern, let reason):

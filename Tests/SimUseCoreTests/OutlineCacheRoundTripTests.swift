@@ -71,7 +71,11 @@ final class OutlineCacheRoundTripTests: XCTestCase {
         XCTAssertNil(line(.off, ["map"], .notRead))
         XCTAssertEqual(line(.auto, ["map", "fallback"], .read, 18), "Deep read: map, fallback; 18 elements confirmed")
         XCTAssertEqual(line(.on, ["tab"], .read, 1), "Deep read: on; 1 element confirmed")
-        XCTAssertEqual(line(.auto, ["tab"], .screenChanged), "Deep read: tab; nothing added, the screen changed during the read")
+        XCTAssertEqual(
+            line(.auto, ["tab"], .screenChanged),
+            "Deep read: tab; nothing added, the screen changed during the read. "
+                + "After the transition, run `sim-use ui --device <UDID>` and use the new numbers."
+        )
         XCTAssertEqual(line(.on, [], .failed), "Deep read: on; failed, this is the normal read")
     }
 

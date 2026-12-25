@@ -93,7 +93,8 @@ public struct ActionObservation: Codable, Equatable, Sendable {
 
     /// An element of the new page can be listed while the old page is still
     /// there, so waiting for it can end in a read of both pages.
-    private static let newPageAdvice = "For a new page, wait until an element that only the old page has goes away (`--absent`), then run `sim-use ui`."
+    private static let newPageAdvice = "For a page change, wait for a label that appears only on the old page to disappear: "
+        + "`sim-use wait --label '<old label>' --absent --device <id> && sim-use ui --device <id>`."
 
     /// The text an action prints after its own first line.
     public var text: String {
