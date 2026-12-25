@@ -29,6 +29,7 @@ struct CoveredNumberedTargetTests {
         }
     }
 
+    /// `point` is where the tap goes.
     private typealias Outcome = (point: (x: Int, y: Int), advisory: CommandAdvisory?, reads: Int)
 
     private func result(_ nodes: [Node]) throws -> AccessibilityFetcher.FetchResult {
@@ -50,7 +51,8 @@ struct CoveredNumberedTargetTests {
             reads += 1
             return try point == nil ? screen(live ?? cached) : result([hit])
         }
-        return ((match.x, match.y), advisory, reads)
+        let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
+        return (point, advisory, reads)
     }
 
     // Glyphon on an iPhone 17 Pro: the list goes on behind the floating tab bar.
@@ -135,7 +137,7 @@ struct CoveredNumberedTargetTests {
         var live = row
         live.activation = (201, 770)
         let outcome = try await tap("star.rectangle", in: [row, tabBar], live: [live, tabBar], hit: hoard)
-        #expect(outcome.point == (201, 796))
+        #expect(outcome.point == (201, 770))
         #expect(outcome.advisory == nil)
         // A long press goes to the centre.
         await #expect(throws: CoveredTargetError.self) {
