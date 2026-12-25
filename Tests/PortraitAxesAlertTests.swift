@@ -19,8 +19,23 @@ private let location: [Element] = [
     ("AXButton", "Don’t Allow", CGRect(x: 310, y: 293, width: 48, height: 288)),
 ]
 
-/// The same alert on the open iPhone Duo.
-private let duoLocation: [Element] = location.map { ($0.role, $0.label, $0.frame.offsetBy(dx: 106, dy: 38)) }
+/// Raw frames of the same alert on the open iPhone Duo / iOS 27.2, landscape-left. The labels are translated.
+private let duoLeft: [Element] = [
+    ("AXStaticText", "Allow “Maps” to use your location?", CGRect(x: 177.33, y: 345.33, width: 20.33, height: 260)),
+    ("AXStaticText", "Your location is used to show your position.", CGRect(x: 205.33, y: 345.33, width: 78, height: 260)),
+    ("AXButton", "Allow Once", CGRect(x: 303.67, y: 331.33, width: 48, height: 288)),
+    ("AXButton", "Allow While Using App", CGRect(x: 359.67, y: 331.33, width: 48, height: 288)),
+    ("AXButton", "Don’t Allow", CGRect(x: 415.67, y: 331.33, width: 48, height: 288)),
+]
+
+/// landscape-right.
+private let duoRight: [Element] = [
+    ("AXStaticText", "Allow “Maps” to use your location?", CGRect(x: 471.33, y: 345.67, width: 20.33, height: 260)),
+    ("AXStaticText", "Your location is used to show your position.", CGRect(x: 385.67, y: 345.67, width: 78, height: 260)),
+    ("AXButton", "Allow Once", CGRect(x: 317.33, y: 331.67, width: 48, height: 288)),
+    ("AXButton", "Allow While Using App", CGRect(x: 261.33, y: 331.67, width: 48, height: 288)),
+    ("AXButton", "Don’t Allow", CGRect(x: 205.33, y: 331.67, width: 48, height: 288)),
+]
 
 /// Raw frames of the contacts alert of Calendar, iPad mini / iPadOS 27.2. The buttons are side by side.
 private let contacts: [Element] = [
@@ -234,10 +249,9 @@ struct PortraitAxesAlertTests {
         #expect(await queries.count == 1)
     }
 
-    @Test("The open Duo: the reported side is used, whatever size the root has", arguments: [false, true])
-    func knownLandscape(isTurned: Bool) async throws {
-        let elements = isTurned ? turned(duoLocation, duo) : duoLocation
-        let side: DisplayOrientation = isTurned ? .landscapeRight : .landscapeLeft
+    @Test("The open Duo: the reported side is used, whatever size the root has", arguments: [DisplayOrientation.landscapeLeft, .landscapeRight])
+    func knownLandscape(side: DisplayOrientation) async throws {
+        let elements = side == .landscapeLeft ? duoLeft : duoRight
         for root in [CGSize(width: 466, height: 678), CGSize(width: 951, height: 669)] {
             let roots = tree(elements, width: root.width, height: root.height)
             let (found, probes, queries) = await findKnown(roots, elements, side)
@@ -250,7 +264,9 @@ struct PortraitAxesAlertTests {
             #expect(OrientationCalibrator.frameRect(of: placed) == CGRect(x: 0, y: 0, width: 951, height: 669))
             let button = try #require((placed["children"] as? [[String: Any]])?.first { $0["AXLabel"] as? String == "Don’t Allow" })
             let place = try #require(OrientationCalibrator.frameRect(of: button))
-            #expect(place == CGRect(x: 332, y: 416, width: 288, height: 48))
+            // The alert looks the same on both sides.
+            #expect(abs(place.minX - 331.67) < 0.1 && abs(place.minY - 415.67) < 0.1)
+            #expect(place.size == CGSize(width: 288, height: 48))
             let touch = alert.calibration.probeCGPoint(CGPoint(x: place.midX, y: place.midY))
             #expect(elements.last?.frame.contains(touch) == true)
         }
@@ -262,7 +278,7 @@ struct PortraitAxesAlertTests {
             ("AXStaticText", "Title", CGRect(x: 60, y: 20, width: 200, height: 30)),
             ("AXButton", "Done", CGRect(x: 300, y: 200, width: 80, height: 44)),
         ]
-        for (elements, side) in [(duoLocation, DisplayOrientation.portrait), (duoLocation, .portraitUpsideDown), (page, .landscapeLeft)] {
+        for (elements, side) in [(duoLeft, DisplayOrientation.portrait), (duoLeft, .portraitUpsideDown), (page, .landscapeLeft)] {
             let (alert, probes, queries) = await findKnown(tree(elements, width: 466, height: 678), elements, side)
             #expect(alert == nil)
             #expect(probes == 0)
@@ -272,7 +288,7 @@ struct PortraitAxesAlertTests {
 
     @Test("The open Duo: a hit-test that does not find the button at the raw place leaves the tree as it is")
     func knownWithoutProof() async {
-        let roots = tree(duoLocation, width: 466, height: 678)
+        let roots = tree(duoLeft, width: 466, height: 678)
         let (alert, probes, _) = await findKnown(roots, [], .landscapeLeft)
         #expect(alert == nil)
         #expect(probes == 1)
