@@ -40,7 +40,7 @@ public enum AndroidApps {
                 : AppControlError.launchFailed(package, reason: startError(in: stderr) ?? stderr)
         }
         let launched = (try? pids())?.min()
-        let observation = await watch?.observe()
+        let observation = await watch?.observe(controller: AndroidDeviceController(adb: adb))
 
         accept(package, serial: serial, adb: adb)
         if watch != nil, let now = try? pids(),

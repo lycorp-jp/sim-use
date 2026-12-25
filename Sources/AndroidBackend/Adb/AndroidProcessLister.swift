@@ -146,27 +146,28 @@ public enum AndroidProcessLister {
 
     /// After an installation, the cached list does not have the new app.
     static func forgetPackages(serial: String) {
-        packageCache[serial] = nil
+        packageCacheLock.withLock { packageCache[serial] = nil }
     }
 
-    /// Per-serial cache of the third-party allowlist. The daemon serves a
-    /// single device one command at a time (`DaemonServer` FIFO chain), so
-    /// this unsynchronised access is genuinely single-threaded; the TTL
-    /// bounds staleness so a mid-session install is eventually picked up.
+    /// Per-serial cache of the third-party allowlist. The TTL bounds
+    /// staleness so a mid-session install is eventually picked up. The
+    /// daemon runs one command at a time, but tests run in parallel.
     nonisolated(unsafe) private static var packageCache: [String: (packages: Set<String>, at: Date)] = [:]
+    private static let packageCacheLock = NSLock()
     static let packageCacheTTL: TimeInterval = 60
 
     private static func cachedInstalledThirdPartyPackages(serial: String, adb: Adb) -> Set<String>? {
         let now = Date()
-        if let hit = packageCache[serial], now.timeIntervalSince(hit.at) < packageCacheTTL {
+        let hit = packageCacheLock.withLock { packageCache[serial] }
+        if let hit, now.timeIntervalSince(hit.at) < packageCacheTTL {
             return hit.packages
         }
         guard let fresh = installedThirdPartyPackages(serial: serial, adb: adb) else {
             // Transient pm failure: reuse the last good set rather than
             // dropping to the coarser prefix heuristic mid-session.
-            return packageCache[serial]?.packages
+            return hit?.packages
         }
-        packageCache[serial] = (packages: fresh, at: now)
+        packageCacheLock.withLock { packageCache[serial] = (packages: fresh, at: now) }
         return fresh
     }
 }
