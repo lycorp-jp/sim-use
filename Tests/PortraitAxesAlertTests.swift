@@ -133,7 +133,7 @@ struct PortraitAxesAlertTests {
         let landscape = await find(page, iPhone)
         #expect(landscape.alert == nil)
         #expect(landscape.probes == 0)
-        let portrait = await find(location, iPhone, portrait: true)
+        let portrait = await find(location, iPhone, portrait: true, reported: .portrait)
         #expect(portrait.alert == nil)
         #expect(portrait.probes == 0)
     }
@@ -153,11 +153,25 @@ struct PortraitAxesAlertTests {
         #expect(OrientationCalibrator.frameRect(of: root) == CGRect(x: 0, y: 0, width: 874, height: 402))
     }
 
-    @Test("Upright texts on a real portrait screen stay as they are", arguments: [DisplayOrientation.portrait, .portraitUpsideDown, nil])
-    func realPortrait(reported: DisplayOrientation?) async {
+    @Test("Upright texts on a real portrait screen stay as they are", arguments: [DisplayOrientation.portrait, .portraitUpsideDown])
+    func realPortrait(reported: DisplayOrientation) async {
         let (alert, probes) = await find(location, iPhone, portrait: true, reported: reported)
         #expect(alert == nil)
         #expect(probes == 0)
+    }
+
+    @Test("A root marked as portrait stays as it is, with a warning, when there is no answer")
+    func portraitRootWithoutAnswer() async throws {
+        let alert = try #require(await find(location, iPhone, portrait: true).alert)
+        #expect(alert.calibration.orientation == .portrait)
+        #expect(alert.calibration.advisory?.kind == .orientationCalibrationFallback)
+        let roots = tree(location, width: 402, height: 874)
+        let root = alert.placed(roots)[0]
+        #expect(OrientationCalibrator.frameRect(of: root) == CGRect(x: 0, y: 0, width: 402, height: 874))
+        #expect(root["children"] as? NSArray == roots[0]["children"] as? NSArray)
+        let button = try #require(location.first { $0.label == "Don’t Allow" })
+        let hit = alert.placedHit(node(button), at: CGPoint(x: button.frame.midX, y: button.frame.midY))
+        #expect(OrientationCalibrator.frameRect(of: hit) == button.frame)
     }
 
     @Test("Ordinary pages do not ask for the orientation")

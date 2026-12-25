@@ -28,17 +28,20 @@ Ask it when CoreDevice does not report the rotation.
   when there is no answer, or when the answer does not fit the screen size.
 - **B.** Extend the check of 058 to a root with the portrait size. When there
   are buttons and all texts are taller than wide, ask for the orientation.
-  Only a landscape answer changes the tree. A hit-test cannot prove this case,
+  Only a landscape answer changes the tree. Without an answer the tree stays as
+  it is, with the same warning as a guess. A hit-test cannot prove this case,
   because the frames of a real portrait screen are correct too.
 
 One text must be at least 100 pt tall. A short text such as "0" is taller than
 wide on an ordinary page.
 
 **Which line counts.** Only a screen with `Screen Type: Integrated`. Other
-screens are `Ambiguous`. If two integrated screens name an orientation, there
-is no answer, because the text does not tell which one hosts the app.
+screens are `Ambiguous`. The text does not tell which of two integrated screens
+hosts the app, so two different orientations are no answer. On the iPhone Duo
+both screens always gave the same one.
 
-**Cost.** About 0.15 s, only in the two cases. The limit is 2 seconds; after
+**Cost.** About 0.15 s, only in the two cases. The limit is 5 seconds, the
+same as for CoreDevice, because a call can be slow on a very busy Mac. After
 that there is no answer.
 
 **Not chosen:** compare the size of the tree with simctl on each read. It adds

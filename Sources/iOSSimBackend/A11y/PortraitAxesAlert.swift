@@ -59,9 +59,15 @@ struct PortraitAxesAlert {
             // A hit-test proves nothing here: on a real portrait screen the frames
             // are correct too. A short text such as "0" is also taller than wide.
             guard !buttons.isEmpty, texts.contains(where: { $0.height >= minTextLength }),
-                  let reported = await authoritative?(), reported.swapsDimensions else { return nil }
+                  let authoritative else { return nil }
+            let reported = await authoritative()
+            if let reported, !reported.swapsDimensions { return nil }
+            // Without an answer the frames stay, and the warning says that they can be wrong.
             return PortraitAxesAlert(
-                calibration: OrientationCalibration(orientation: reported, native: native, uiScale: scale, probesUsed: 0, advisory: nil),
+                calibration: OrientationCalibration(
+                    orientation: reported ?? .portrait, native: native, uiScale: scale, probesUsed: 0,
+                    advisory: reported == nil ? OrientationCalibrator.unconfirmed(.portrait, probesUsed: 0) : nil
+                ),
                 canvas: canvas, elements: elements
             )
         }
@@ -125,6 +131,7 @@ struct PortraitAxesAlert {
     }
 
     private func placed(_ node: Node) -> Node {
+        guard calibration.orientation.swapsDimensions else { return node }
         var result = node
         if let frame = OrientationCalibrator.frameRect(of: node) {
             let center = ui(Self.center(frame))

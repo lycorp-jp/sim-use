@@ -26,11 +26,12 @@ struct SimctlOrientationTests {
         #expect(SimctlOrientation.parse(screen("Integrated", name) + screen("TVOut", "Ambiguous", id: 2)) == expected)
     }
 
-    @Test("Only one integrated screen with a named orientation is an answer")
+    @Test("Only integrated screens count, and they must agree")
     func screens() {
         let left = screen("Integrated", "Landscape Left")
         #expect(SimctlOrientation.parse(left + screen("Integrated", "Ambiguous", id: 2) + screen("CarPlay", "Ambiguous", id: 3)) == .landscapeLeft)
         #expect(SimctlOrientation.parse(screen("TVOut", "Landscape Right", id: 2) + left) == .landscapeLeft)
+        #expect(SimctlOrientation.parse(left + screen("Integrated", "Landscape Left", id: 2)) == .landscapeLeft)
         #expect(SimctlOrientation.parse(left + screen("Integrated", "Portrait", id: 2)) == nil)
         #expect(SimctlOrientation.parse(screen("Integrated", "Ambiguous")) == nil)
         #expect(SimctlOrientation.parse(screen("TVOut", "Portrait")) == nil)
