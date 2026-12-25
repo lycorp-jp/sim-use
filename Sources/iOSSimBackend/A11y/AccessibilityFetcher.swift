@@ -599,10 +599,10 @@ public struct AccessibilityFetcher {
         logger: SimUseLogger,
         verifyWebFocus: Bool = false,
         deepRead: DeepReadMode = .off
-    ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?, leftOut: [AccessibilityElement]) {
+    ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
         let result = try await fetchAccessibilityInfo(
             for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false, deepRead: deepRead)
-        return (try roots(of: result), result.calibration, result.leftOut)
+        return (try roots(of: result), result.calibration)
     }
 
     static func roots(of result: FetchResult) throws -> [AccessibilityElement] {

@@ -83,6 +83,11 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
         }
     }
 
+    public var isNotFound: Bool {
+        if case .notFound = self { return true }
+        return false
+    }
+
     /// Why a wait continues, for the log.
     var waitReason: String {
         switch self {
@@ -321,6 +326,15 @@ public struct AccessibilityTargetResolver {
         case activation
     }
 
+    /// `filter` with its relative bounds measured against the screen of `roots`.
+    static func absolute(_ filter: FrameFilter?, in roots: [AccessibilityElement]) throws -> FrameFilter? {
+        guard let filter, filter.hasRelativeBounds else { return filter }
+        guard let screen = AXDisplayFrame.frame(in: roots) else {
+            throw ElementResolutionError.invalidFrame(reason: "--frame uses relative bounds but no AX root has a usable frame to resolve against.")
+        }
+        return filter.resolved(screen: screen)
+    }
+
     public static func resolveTarget(
         roots: [AccessibilityElement],
         query: AccessibilityQuery,
@@ -334,17 +348,8 @@ public struct AccessibilityTargetResolver {
             allElements = allElements.filter { $0.type == elementType }
         }
 
-        if let frameFilter, !frameFilter.isEmpty {
-            let effective: FrameFilter
-            if frameFilter.hasRelativeBounds {
-                guard let screen = AXDisplayFrame.frame(in: roots) else {
-                    throw ElementResolutionError.invalidFrame(reason: "--frame uses relative bounds but no AX root has a usable frame to resolve against.")
-                }
-                effective = frameFilter.resolved(screen: screen)
-            } else {
-                effective = frameFilter
-            }
-            allElements = allElements.filter { effective.contains($0.frame) }
+        if let filter = try absolute(frameFilter, in: roots), !filter.isEmpty {
+            allElements = allElements.filter { filter.contains($0.frame) }
         }
 
         let matchedElement = try matchElement(query: query, in: allElements, screen: shownScreen(of: roots))

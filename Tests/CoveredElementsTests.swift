@@ -165,15 +165,20 @@ struct CoveredElementsTests {
     }
 
     private func resolve(
-        _ query: AccessibilityQuery, waitTimeout: TimeInterval = 0, reads: [(listed: Bool, leftOut: Bool)]
+        _ query: AccessibilityQuery, waitTimeout: TimeInterval = 0, frame: [String] = [], copies: Int = 1,
+        reads: [(listed: Bool, leftOut: Bool)]
     ) async throws -> (x: Double, y: Double) {
         let target = try element("star.rectangle", id: "star")
+        let screen = try JSONDecoder().decode(
+            AccessibilityElement.self, from: JSONSerialization.data(withJSONObject: node("Application", "App", 0, 0, 402, 874)))
         var reads = reads
         return try await AccessibilityPoller.resolveWithPollingHIDTarget(
             query: query, simulatorUDID: "U", waitTimeout: waitTimeout, pollInterval: 0.01,
-            rootsProvider: { _ in
+            frameFilter: try .init(specs: frame),
+            screenProvider: { _ in
                 let read = reads.count > 1 ? reads.removeFirst() : reads[0]
-                return (read.listed ? [target] : [], nil, read.leftOut ? [target] : [])
+                return .init(roots: [screen] + (read.listed ? [target] : []), calibration: nil,
+                             leftOut: read.leftOut ? Array(repeating: target, count: copies) : [])
             },
             logger: SimUseLogger()).ui
     }
@@ -187,6 +192,25 @@ struct CoveredElementsTests {
         }
         let missing = await #expect(throws: ElementResolutionError.self) { try await resolve(.label("moon"), reads: [(false, true)]) }
         #expect(missing?.errorDescription?.contains("No accessibility element matched") == true)
+    }
+
+    @Test("a relative --frame is measured against the screen, also for a covered element")
+    func relativeFrame() async throws {
+        // The element is at y 753 of 874, and is 87 high.
+        for (frame, isCovered) in [("minY=0.8r", true), ("maxY=0.5r", false)] {
+            let error = await #expect(throws: ElementResolutionError.self) {
+                try await resolve(.label("star.rectangle"), frame: [frame], reads: [(false, true)])
+            }
+            #expect(error?.errorDescription?.contains("is behind another control") == isCovered, "\(frame)")
+        }
+    }
+
+    @Test("several covered elements with the same name are covered, not missing")
+    func coveredNamesakes() async throws {
+        let error = await #expect(throws: ElementResolutionError.self) {
+            try await resolve(.label("star.rectangle"), copies: 2, reads: [(false, true)])
+        }
+        #expect(error?.errorDescription?.contains("is behind another control") == true)
     }
 
     @Test("a wait goes on until the element comes out")
