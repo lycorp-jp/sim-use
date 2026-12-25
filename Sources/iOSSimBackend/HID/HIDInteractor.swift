@@ -16,7 +16,7 @@ public struct HIDInteractor {
     /// through the boot gate in `getOrCreateHIDConnection`.
     public struct Session {
         public let simulatorUDID: String
-        public let simulator: Simulator
+        public var simulator: Simulator { connection.current.owner }
         /// Shared by every copy of the session: when a routed touch moves
         /// the session to the DTUHID transport, or a dead transport is
         /// rebuilt, a caller holding the session across events (batch,
@@ -24,24 +24,17 @@ public struct HIDInteractor {
         /// not on the one that was disconnected (review S6-001).
         let connection: Connection
 
-        public var hid: SimulatorHID { connection.hid }
+        public var hid: SimulatorHID { connection.current.hid }
         /// The transport the connection uses, when known (forced, or the
         /// auto-selection's dtuhidd signal at creation).
-        public var transport: SimulatorHIDTransportType? { connection.transport }
+        public var transport: SimulatorHIDTransportType? { connection.current.transport }
     }
 
     final class Connection {
-        var hid: SimulatorHID
-        var transport: SimulatorHIDTransportType?
+        var current: CachedConnection
 
-        init(hid: SimulatorHID, transport: SimulatorHIDTransportType?) {
-            self.hid = hid
-            self.transport = transport
-        }
-
-        func adopt(_ other: Connection) {
-            hid = other.hid
-            transport = other.transport
+        init(_ current: CachedConnection) {
+            self.current = current
         }
     }
 
@@ -54,7 +47,10 @@ public struct HIDInteractor {
     // inside the boot-attach trust window (issue #67): the entry may
     // serve the command that created it but must not be reused, so the
     // next command re-derives the selection.
-    private struct CachedConnection {
+    struct CachedConnection {
+        // The transport can hold a weak simulator reference. A later lookup
+        // of the same UDID can return a different instance.
+        let owner: Simulator
         let hid: SimulatorHID
         let bootToken: HIDBootToken
         let transportTrusted: Bool
@@ -129,8 +125,8 @@ public struct HIDInteractor {
         }
         logger.info().log("Simulator state verified: booted")
 
-        let (hid, transport) = try await getOrCreateHIDConnection(for: simulator, logger: logger)
-        return Session(simulatorUDID: simulatorUDID, simulator: simulator, connection: Connection(hid: hid, transport: transport))
+        let cached = try await getOrCreateHIDConnection(for: simulator, logger: logger)
+        return Session(simulatorUDID: simulatorUDID, connection: Connection(cached))
     }
 
     public static func performHIDEvent(_ event: SimulatorHIDEvent, in session: Session, logger: SimUseLogger) async throws {
@@ -152,7 +148,7 @@ public struct HIDInteractor {
                 let freshSession = try await makeSession(for: session.simulatorUDID, logger: logger)
                 // Later events of the caller's session use the rebuilt
                 // connection too.
-                session.connection.adopt(freshSession.connection)
+                session.connection.current = freshSession.connection.current
                 do {
                     try await performHIDEventOnce(event, in: freshSession, logger: logger)
                 } catch {
@@ -316,7 +312,7 @@ public struct HIDInteractor {
         }
         clearHIDConnection(for: session.simulatorUDID)
         let fresh = try await makeSession(for: session.simulatorUDID, logger: logger)
-        session.connection.adopt(fresh.connection)
+        session.connection.current = fresh.connection.current
     }
 
     /// The display that receives touch input, its route, and whether only
@@ -368,7 +364,7 @@ public struct HIDInteractor {
     }
 
     // Get or create a cached HID connection (matching CompanionLib's connectToHID behavior)
-    private static func getOrCreateHIDConnection(for simulator: Simulator, logger: SimUseLogger) async throws -> (SimulatorHID, SimulatorHIDTransportType?) {
+    private static func getOrCreateHIDConnection(for simulator: Simulator, logger: SimUseLogger) async throws -> CachedConnection {
         let currentToken = HIDBootIdentity.token(dataDirectory: simulator.dataDirectory, udid: simulator.udid)
         if let cached = hidConnections[simulator.udid] {
             let sameBoot = HIDBootIdentity.isReusable(cachedToken: cached.bootToken, currentToken: currentToken)
@@ -378,7 +374,7 @@ public struct HIDInteractor {
                 && transportOutdated(selected: cached.transport, forced: transportOverride != nil, dtuhiddPresent: dtuhiddPresenceHint(forUDID: simulator.udid))
             if sameBoot && cached.transportTrusted && !outdated {
                 logger.info().log("Using existing HID connection for simulator \(simulator.udid)")
-                return (cached.hid, cached.transport)
+                return cached
             }
             if sameBoot && outdated {
                 // dtuhidd started since the connection was made (fold or
@@ -427,15 +423,16 @@ public struct HIDInteractor {
         let transportTrusted = transportOverride != nil
             || HIDBootIdentity.isTransportSelectionTrustworthy(token: currentToken, now: Date())
         let transport = selectedTransport(override: transportOverride, dtuhiddPresent: dtuhiddPresent)
-        hidConnections[simulator.udid] = CachedConnection(
-            hid: hid, bootToken: currentToken, transportTrusted: transportTrusted, transport: transport)
+        let connection = CachedConnection(
+            owner: simulator, hid: hid, bootToken: currentToken, transportTrusted: transportTrusted, transport: transport)
+        hidConnections[simulator.udid] = connection
         if transportTrusted {
             logger.info().log("HID connection created and cached for simulator \(simulator.udid)")
         } else {
             logger.info().log("HID connection created for simulator \(simulator.udid) inside the transport trust window (launchd_sim uptime < \(Int(HIDBootIdentity.transportTrustWindow)) s); the next command re-derives the transport selection")
         }
 
-        return (hid, transport)
+        return connection
     }
 
     /// Whether a `dtuhidd` currently lives in the simulator's
