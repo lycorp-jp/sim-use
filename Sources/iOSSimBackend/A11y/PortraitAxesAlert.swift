@@ -24,7 +24,7 @@ struct PortraitAxesAlert {
         guard let native, roots.count == 1, roots[0]["role"] as? String == "AXApplication",
               let display = OrientationCalibrator.frameRect(of: roots[0]), display.width > display.height
         else { return nil }
-        let scale = OrientationCalibrator.uiPointScale(native: native, uiScreenSize: (display.width, display.height))
+        let scale = OrientationCalibrator.uiPointScale(native: native, uiScreenSize: (width: Double(display.width), height: Double(display.height)))
         let canvas = native.uiMetric(scale)
         guard abs(display.width - canvas.height) <= 1, abs(display.height - canvas.width) <= 1 else { return nil }
 
