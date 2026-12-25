@@ -21,16 +21,27 @@ public enum AppControl {
         public let start: Start
         /// What the screen did after the launch. Nil with `--no-wait`.
         public var settle: ActionObservation?
+        /// The app that is in front instead of the launched one.
+        public var otherAppInFront: String?
 
-        public init(appId: String, pid: Int?, start: Start, settle: ActionObservation? = nil) {
+        public init(appId: String, pid: Int?, start: Start, settle: ActionObservation? = nil, otherAppInFront: String? = nil) {
             self.appId = appId
             self.pid = pid
             self.start = start
             self.settle = settle
+            self.otherAppInFront = otherAppInFront
         }
 
         public var output: CommandOutput {
             let process = pid.map { " (pid \($0))" } ?? ""
+            if let otherAppInFront {
+                return .line("""
+                    The launch of \(appId)\(process) was sent once, but \(otherAppInFront) is in front. \
+                    The app can still be starting, or an alert or another app can cover it. \
+                    Do not launch it again: answer what covers it, or run `sim-use ui` for the next screen.
+                    \(settle?.screenText ?? "")
+                    """)
+            }
             let line = switch start {
             case .launched: "✓ Launched \(appId)\(process)"
             case .restarted: "✓ Restarted \(appId)\(process)"

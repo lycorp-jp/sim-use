@@ -74,6 +74,11 @@ the new outline. Do not retry at the old coordinates. Indistinguishable
 controls that trade places without changing the accessibility tree can
 still be mistaken for one another.
 
+On the iOS Simulator, they also refuse an `@N` or `#N` when this check shows
+that another control is in front of its centre, such as a floating tab bar. The
+error names that control. If the control is inside the target, the tap is sent
+and a note names it. The check does not find each covered control.
+
 Android `ui` can show a list row's title and summary on one line, for
 example `@15 #4  LinearLayout  "Apps" "Assistant, recent apps, default apps"`.
 Use `tap @15` for the row or `tap --label "Apps"` for the title. The next
@@ -321,6 +326,8 @@ sim-use scroll right --until "Next" --in 20,180,350,160 --device "$UDID"
 conditions apply to the same element. When several lists compete, give
 `--in x,y,width,height` in the visual coordinates of `ui` (iOS Simulator
 points or Android pixels). Both the swipe and the matched centres stay inside.
+When several lists compete, a target that is already visible is found without
+`--in`, in any of them. With one list, only that list is searched.
 
 The first line gives the matching `@N`. In JSON, read `data.scrolls` (zero
 if already visible) and `data.matches`. To tap a unique match, use its
