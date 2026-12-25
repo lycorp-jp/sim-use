@@ -655,3 +655,92 @@ struct CollapsedChildrenRecoveryTests {
         #expect(labels == ["Back", "Menu"])
     }
 }
+
+@MainActor
+struct SheetToolbarRecoveryTests {
+    private typealias Node = [String: Any]
+    private let pid: NSNumber = 21
+
+    private func toolbar() -> Node {
+        var bar = makeGroup(x: 149, y: 24, w: 653, h: 58, label: "")
+        bar["pid"] = pid
+        bar["AXUniqueId"] = "編集"
+        bar["traits"] = ["Scrollable"]
+        return bar
+    }
+
+    private func sheet(_ bars: [Node], dismiss: Bool = true, children: [Node] = []) -> NSArray {
+        var mask = makeGroup(x: -951, y: -669, w: 2853, h: 2007, label: "", children: children)
+        mask["pid"] = pid
+        mask["AXUniqueId"] = "PopoverDismissRegion"
+        var app = makeElement(role: "AXApplication", x: 0, y: 0, w: 669, h: 951, label: "App")
+        app["pid"] = pid
+        app["children"] = (dismiss ? [mask] : []) + bars
+        return [app] as NSArray
+    }
+
+    private func controls() -> [Node] {
+        [makeElement(role: "AXButton", x: 169, y: 30, w: 78, h: 36, label: "取消"),
+         makeElement(role: "AXHeading", x: 452, y: 38, w: 46, h: 21, label: "編集"),
+         makeElement(role: "AXButton", x: 720, y: 30, w: 62, h: 36, label: "保存")].map { item in
+            var node = item
+            node["pid"] = pid
+            return node
+        }
+    }
+
+    @Test("the oversized dismiss region must not exhaust the budget before the toolbar", arguments: [0, 1, 3, 300])
+    func toolbarBudget(limit: Int) async throws {
+        let items = controls()
+        var calls = 0
+        let result = try await recoverPhaseOne(in: sheet([toolbar()]), probe: { point in
+            calls += 1
+            return items.first { CollapsedChildrenRecovery.rect(of: $0)?.contains(point) == true }
+        }, maxProbes: limit)
+        let groups = try appChildren(of: result)
+        let hits = groups.flatMap { $0["children"] as? [Node] ?? [] }
+        #expect(calls <= limit)
+        #expect(hits.count == min(limit, 3))
+        #expect(hits.allSatisfy { $0["synthesized"] as? Bool == true })
+        if limit >= 3 {
+            #expect(Set(hits.compactMap { $0["AXLabel"] as? String }) == ["取消", "編集", "保存"])
+        }
+    }
+
+    @Test("do not duplicate the heading and trailing button under the dismiss region")
+    func partialToolbar() async throws {
+        let items = controls()
+        let tree = sheet([toolbar()], children: Array(items.dropFirst()))
+        let result = try await recoverPhaseOne(in: tree, probe: { point in
+            items.first { CollapsedChildrenRecovery.rect(of: $0)?.contains(point) == true }
+        }, maxProbes: 3)
+        let groups = try appChildren(of: result)
+        let hits = groups.flatMap { $0["children"] as? [Node] ?? [] }
+        #expect(hits.count == 3)
+        #expect(hits.filter { $0["synthesized"] as? Bool == true }.compactMap { $0["AXLabel"] as? String } == ["取消"])
+    }
+
+    @Test("do not accept a background action, a foreign button or a hit away from the probe")
+    func invalidHits() async throws {
+        var other = controls()[0]
+        other["pid"] = 42
+        let outside = makeElement(role: "AXButton", x: 130, y: 20, w: 100, h: 45, label: "Root Action")
+            .merging(["pid": pid]) { _, new in new }
+        for hit in [other, outside, makeElement(role: "AXButton", x: 151, y: 40, w: 20, h: 10, label: "Other")
+            .merging(["pid": pid]) { _, new in new }] {
+            let result = try await recoverPhaseOne(in: sheet([toolbar()]), probe: { _ in hit }, maxProbes: 3)
+            let groups = try appChildren(of: result)
+            #expect(groups.flatMap { $0["children"] as? [Node] ?? [] }.isEmpty)
+        }
+    }
+
+    @Test("ordinary and ambiguous groups keep the first grid sample")
+    func unchangedGrid() async throws {
+        for tree in [sheet([toolbar()], dismiss: false), sheet([toolbar(), toolbar()])] {
+            var samples: [CGPoint] = []
+            _ = try await recoverPhaseOne(in: tree, probe: { point in samples.append(point); return nil }, maxProbes: 1)
+            let first = try #require(samples.first)
+            #expect(first.x == 229 || first.x == -871)
+        }
+    }
+}
