@@ -449,6 +449,46 @@ struct ActionSettleTests {
         return OutlineCache.makePayload(outline: outline, udid: "u", appPackage: app)
     }
 
+    @Test("Home reminders use the last stable read even when the command publishes no aliases")
+    func homeWithoutAliases() async throws {
+        let home = try temporaryHome()
+        let front = payload(Launch.home, app: "com.apple.springboard")
+        let context = ProcessReminder()
+        let exit = ProcessEvent(kind: .disappeared, bundleId: "app.one", pid: 11, confidence: .high)
+        let pending = ProcessAdvisory(events: [], pending: [exit])
+        func showsReminder(_ result: ActionSettle.Result) -> Bool {
+            let observation = ProcessReminder.$current.withValue(context) {
+                ActionSettle.conclude(result, baseline: .read(udid: "u", home: home), payload: front,
+                                      screen: "SCREEN", udid: "u", home: home)
+            }
+            #expect(!observation.aliasesUsable && observation.screen == nil)
+            return !context.visible(pending, result: observation, homePackage: { nil }).isEmpty
+        }
+
+        let stage = Stage { _ in Launch.home }
+        let first = await stage.observe(baseline: nil, settings: quick)
+        #expect(first.observation.outcome == .noBaseline)
+        #expect(showsReminder(first))
+
+        let before = [entry("Type", at: 1)]
+        try OutlineCache.writePayload(payload(before, app: "app.two"), udid: "u", home: home)
+        var settings = quick
+        settings.withholdText = true
+        let withheld = await stage.observe(baseline: before, settings: settings)
+        #expect(withheld.observation.textWithheld)
+        #expect(showsReminder(withheld))
+
+        // The last successful payload can outlive a failed or incomplete read.
+        stage.failReads = true
+        let failed = await stage.observe(baseline: before, settings: quick)
+        #expect(failed.observation.outcome == .unknown)
+        #expect(!showsReminder(failed))
+        let moving = Stage { time in [entry("Frame \(time)", at: 1)] }
+        let timeout = await moving.observe(baseline: before, settings: quick)
+        #expect(timeout.observation.outcome == .notSettled)
+        #expect(!showsReminder(timeout))
+    }
+
     @Test("without a cache there is no baseline")
     func noCache() throws {
         let baseline = ActionSettle.Baseline.read(udid: "u", home: try temporaryHome())
