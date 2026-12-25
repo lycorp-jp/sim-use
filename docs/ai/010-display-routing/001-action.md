@@ -1,5 +1,7 @@
 # 010 — Display routing (iPhone Duo, Resize Mode, rotate, UI coordinates): Action log
 
+> Updated 2026-12-25: `display-routing.patch` has only the touch part now. sim-use sends the hit-tests of a display itself — see [030](../030-accessibility-tree-reader/000-plan.md).
+
 ## Timeline
 
 | Date | Change | Ref |

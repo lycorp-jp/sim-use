@@ -66,20 +66,36 @@ public enum UISpaceCalibrationLoader {
         fallbackMessage: String,
         logger: SimUseLogger
     ) async -> OrientationCalibration {
-        if let snapshot = try? OutlineCache.read(udid: udid), !snapshot.entries.isEmpty {
-            if let calibration = await OrientationCalibrator.confirmedCalibration(udid: udid, snapshot: snapshot, logger: logger) {
+        await load(
+            fallbackMessage: fallbackMessage,
+            logger: logger,
+            confirmSnapshot: {
+                guard let snapshot = try? OutlineCache.read(udid: udid), !snapshot.entries.isEmpty else { return nil }
+                let calibration = await OrientationCalibrator.confirmedCalibration(udid: udid, snapshot: snapshot, logger: logger)
+                if calibration == nil { logger.info().log("The describe-ui snapshot could not be confirmed; fetching the tree") }
                 return calibration
+            },
+            readTree: { try await AccessibilityFetcher.fetchOrientationCalibration(for: udid, logger: logger) }
+        )
+    }
+
+    static func load(
+        fallbackMessage: String,
+        logger: SimUseLogger,
+        confirmSnapshot: () async -> OrientationCalibration?,
+        readTree: () async throws -> OrientationCalibration
+    ) async -> OrientationCalibration {
+        await AccessibilityRead.waitingOnce {
+            if let calibration = await confirmSnapshot() { return calibration }
+            do {
+                return try await readTree()
+            } catch {
+                logger.info().log("Orientation calibration unavailable (\(error.localizedDescription)); dispatching in native portrait axes")
+                return .identity(advisory: CommandAdvisory(
+                    kind: .orientationCalibrationFallback,
+                    message: fallbackMessage
+                ))
             }
-            logger.info().log("The describe-ui snapshot could not be confirmed; fetching the tree")
-        }
-        do {
-            return try await AccessibilityFetcher.fetchOrientationCalibration(for: udid, logger: logger)
-        } catch {
-            logger.info().log("Orientation calibration unavailable (\(error.localizedDescription)); dispatching in native portrait axes")
-            return .identity(advisory: CommandAdvisory(
-                kind: .orientationCalibrationFallback,
-                message: fallbackMessage
-            ))
         }
     }
 }

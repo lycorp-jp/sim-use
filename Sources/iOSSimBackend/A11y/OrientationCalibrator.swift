@@ -428,31 +428,33 @@ public enum OrientationCalibrator {
         logger: SimUseLogger,
         maxProbes: Int = defaultMaxProbes
     ) async -> OrientationCalibration {
-        let display = AXDisplayFrame.frame(in: roots)
-        guard let session = try? await AXProbeSession.make(
-            udid: udid, logger: logger, rootSize: display.map { CGSize(width: $0.width, height: $0.height) }
-        ) else {
-            return .identity(advisory: CommandAdvisory(
-                kind: .orientationCalibrationFallback,
-                message: "Simulator unreachable for orientation calibration; assuming portrait orientation."
-            ))
-        }
-        let scene = display.map { CGSize(width: $0.width, height: $0.height) }
-        if let fixed = session.fixedCalibration(sceneSize: scene) {
-            return await resolveSceneOffset(
-                fixed, sceneSize: scene, discriminators: discriminatorRects(from: roots, display: display),
-                probe: session.probe, logger: logger
+        await AccessibilityRead.waitingOnce {
+            let display = AXDisplayFrame.frame(in: roots)
+            guard let session = try? await AXProbeSession.make(
+                udid: udid, logger: logger, rootSize: display.map { CGSize(width: $0.width, height: $0.height) }
+            ) else {
+                return .identity(advisory: CommandAdvisory(
+                    kind: .orientationCalibrationFallback,
+                    message: "Simulator unreachable for orientation calibration; assuming portrait orientation."
+                ))
+            }
+            let scene = display.map { CGSize(width: $0.width, height: $0.height) }
+            if let fixed = session.fixedCalibration(sceneSize: scene) {
+                return await resolveSceneOffset(
+                    fixed, sceneSize: scene, discriminators: discriminatorRects(from: roots, display: display),
+                    probe: session.probe, logger: logger
+                )
+            }
+            return await calibrate(
+                native: session.native,
+                uiScreenSize: display.map { (width: $0.width, height: $0.height) },
+                discriminators: discriminatorRects(from: roots, display: display),
+                probe: session.probe,
+                maxProbes: maxProbes,
+                logger: logger,
+                authoritative: session.authoritative
             )
         }
-        return await calibrate(
-            native: session.native,
-            uiScreenSize: display.map { (width: $0.width, height: $0.height) },
-            discriminators: discriminatorRects(from: roots, display: display),
-            probe: session.probe,
-            maxProbes: maxProbes,
-            logger: logger,
-            authoritative: session.authoritative
-        )
     }
 
     /// Convenience for the tap-alias path, which resolves against the
@@ -587,29 +589,31 @@ public enum OrientationCalibrator {
         logger: SimUseLogger,
         maxProbes: Int
     ) async -> OrientationCalibration {
-        guard let session = try? await AXProbeSession.make(udid: udid, logger: logger) else {
-            return .identity(advisory: CommandAdvisory(
-                kind: .orientationCalibrationFallback,
-                message: "Simulator unreachable for orientation calibration; assuming portrait orientation."
-            ))
-        }
-        let scene = CGSize(width: payload.screen.width, height: payload.screen.height)
-        if let fixed = session.fixedCalibration(sceneSize: scene) {
-            return await resolveSceneOffset(
-                fixed, sceneSize: scene, discriminators: discriminators,
-                probe: session.probe, logger: logger
+        await AccessibilityRead.waitingOnce {
+            guard let session = try? await AXProbeSession.make(udid: udid, logger: logger) else {
+                return .identity(advisory: CommandAdvisory(
+                    kind: .orientationCalibrationFallback,
+                    message: "Simulator unreachable for orientation calibration; assuming portrait orientation."
+                ))
+            }
+            let scene = CGSize(width: payload.screen.width, height: payload.screen.height)
+            if let fixed = session.fixedCalibration(sceneSize: scene) {
+                return await resolveSceneOffset(
+                    fixed, sceneSize: scene, discriminators: discriminators,
+                    probe: session.probe, logger: logger
+                )
+            }
+            return await calibrate(
+                native: session.native,
+                uiScreenSize: nil,
+                hint: (width: Double(payload.screen.width), height: Double(payload.screen.height)),
+                discriminators: discriminators,
+                probe: session.probe,
+                maxProbes: maxProbes,
+                logger: logger,
+                authoritative: session.authoritative
             )
         }
-        return await calibrate(
-            native: session.native,
-            uiScreenSize: nil,
-            hint: (width: Double(payload.screen.width), height: Double(payload.screen.height)),
-            discriminators: discriminators,
-            probe: session.probe,
-            maxProbes: maxProbes,
-            logger: logger,
-            authoritative: session.authoritative
-        )
     }
 
     private nonisolated static func snapshotRect(_ e: OutlineCache.Payload.Entry) -> CGRect {
