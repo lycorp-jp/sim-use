@@ -77,7 +77,7 @@ docs/ai/NNN-<slug>/
 | 046 | [launch-front-app](046-launch-front-app/000-investigation.md) | 2026-12-25 | Wait for the launched app to come to the front before its first screen is read. |
 | 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
 | 050 | [keyboard-wait](050-keyboard-wait/000-plan.md) | 2026-12-25 | Include keyboard reads in the wait after connecting a hardware keyboard. |
-| 053 | [landscape-input-view](053-landscape-input-view/000-plan.md) | 2026-12-26 | Verify landscape coordinates for custom input views on iPad (#192). |
+| 053 | [landscape-input-view](053-landscape-input-view/000-plan.md) | 2026-12-26 | Verify landscape coordinates for custom input views on iPad (#192). [Verification](053-landscape-input-view/001-action.md) |
 
 ## History
 

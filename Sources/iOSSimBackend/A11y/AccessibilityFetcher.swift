@@ -279,7 +279,12 @@ public struct AccessibilityFetcher {
                     display: rawDisplayFrame(in: rawRoots(of: info)),
                     probe: calibration.wrappedProbe(probe)
                 )
-                result = corrected.hit as NSDictionary
+                if calibration.orientation.swapsDimensions,
+                   let input = LandscapeInputView(roots: rawRoots(of: info), display: rootFrame) {
+                    result = input.placeHit(corrected.hit, at: point.cgPoint, using: calibration) as NSDictionary
+                } else {
+                    result = corrected.hit as NSDictionary
+                }
                 placeAdvisory = corrected.advisory
             }
             let data = try serializeAccessibilityInfo(result)
@@ -368,6 +373,12 @@ public struct AccessibilityFetcher {
             cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
             perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
+        }
+        // Recovery probes still return portrait key frames. Normalize the
+        // final tree once, before the outline filters out off-screen keys.
+        if calibration.orientation.swapsDimensions, let roots = tree as? [[String: Any]],
+           let input = LandscapeInputView(roots: roots, display: rootFrame) {
+            tree = [try await input.place(roots[0], using: calibration, probe: recoveryProbe)] as NSArray
         }
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")

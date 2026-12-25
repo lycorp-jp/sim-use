@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Planned |
+| **Status** | Implemented |
 | **Anchor date** | 2026-12-26 |
 | **Related** | #192, [Orientation calibration](../002-ios-orientation-self-calibration/000-design.md) |
 
