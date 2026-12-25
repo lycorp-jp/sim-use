@@ -62,7 +62,7 @@
     "screen": "baseline-web",
     "web": "page.html",
     "known": {
-      "unicode-input": {"problems": ["misnamed", "input-failed"], "input_error": "(clipboard_write_failed)", "why": "The field has no label. On API 36 the bridge wrote the Unicode text to the clipboard. Android blocked the bridge from reading it back, so the bridge stopped before pasting."},
+      "unicode-input": {"problems": ["misnamed", "input-failed"], "input_error": "(paste_unsupported)", "why": "The field has no label. The adapter uses paste for Unicode. The host rejects Android paste before accessing the clipboard."},
       "ascii-input": {"problems": ["misnamed"], "why": "The field has no label."}
     }
   },

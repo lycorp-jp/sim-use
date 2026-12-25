@@ -42,7 +42,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 | Scroll down the page | `sim-use gesture scroll-up` (the content moves up) |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500` |
 | Type ASCII | `sim-use type 'hello'` |
-| Unicode text | focus the field, then `sim-use paste 'こんにちは'`; `--replace` overwrites. On Android `type` also takes Unicode |
+| Unicode text | Focus first. Android uses `sim-use type 'こんにちは'`. iOS Simulator uses `sim-use paste 'こんにちは'` (`--replace` overwrites) |
 | Buttons | `sim-use button home`, Android `button back` |
 | Known steps in one call (iOS) | `sim-use ios batch`, see `references/batch-reference.md` |
 | Rotate, fold (iOS) | `sim-use ios rotate landscape-left`; iPhone Duo: `sim-use ios fold open`; then `ui` |
@@ -50,7 +50,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 
 `sim-use --help` lists all verbs. `sim-use <verb> --help` has the options of the installed version and wins over any file here. `references/cheatsheet.md` has examples (pinch, long press, keys). If you do not have the `references/` files, `sim-use init` installs them next to this one.
 
-Text: verify the field after `paste`. If paste reports that it may have been sent, check before you retry. If it refuses, do not work around it. Keep secrets out of commands; pipe them with `--stdin`. Details: `references/pitfalls.md`.
+Text: verify the field after input. If paste reports that it may have been sent, check before you retry. If it refuses, do not work around it. Keep secrets out of commands; pipe them with `--stdin`. Details: `references/pitfalls.md`.
 
 ## When something is wrong
 

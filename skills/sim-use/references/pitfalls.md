@@ -154,13 +154,13 @@ Simulator.app and Device Hub use different clipboard stacks. sim-use permits ver
 
 **Recipe:** Use `--label-regex` with a pattern that skips the prefix: `--label-regex '.*Settings$'` or `--label-contains 'Settings'`.
 
-## Android: paste denied
+## Android: paste unsupported
 
-**Symptom:** `sim-use paste` succeeds but the field is empty, or the command errors.
+**Symptom:** `paste` and `android paste` report `paste_unsupported`.
 
-**Why:** Android 10+ blocks background processes from setting the clipboard on some devices/configurations.
+**Why:** The bridge cannot reliably verify clipboard contents while another app has focus. The host refuses paste before accessing the clipboard. Older versions could overwrite it even on failure.
 
-**Recipe:** Use `sim-use type 'text'` instead. On Android, `type` handles full unicode including CJK and emoji.
+**Recipe:** Focus the field and use `sim-use type --stdin --device <serial>` for Unicode, including CJK and emoji. Use `sim-use android type --clear` to replace the whole field. Neither sends a paste event.
 
 ## Android: button back unpredictability
 

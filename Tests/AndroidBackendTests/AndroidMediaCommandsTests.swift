@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import XCTest
+import SimUseCore
 @testable import AndroidBackend
 
 /// Focused tests for `AndroidScreenshotCommand.friendlier(_:)`.
@@ -43,39 +44,47 @@ final class AndroidMediaCommandsTests: XCTestCase {
     }
 }
 
-/// Mirror of the screenshot translator tests: pin
-/// `AndroidPasteCommand.friendlier(_:)` so regressions on the
-/// agent-recovery copy are caught in unit time. The actual paste
-/// path needs an emulator + focused field; this file only exercises
-/// the error rewrite.
-final class AndroidPasteFriendlierTests: XCTestCase {
-
-    func testClipboardWriteFailedRewrites() {
-        let raw = BridgeError.applicationError(
-            status: "error",
-            code: "clipboard_write_failed",
-            message: "ClipboardManager.setPrimaryClip was denied"
-        )
-        let upgraded = AndroidPasteCommand.friendlier(raw)
-        let desc = upgraded.localizedDescription
-        // Names the underlying Android limitation so the agent
-        // can map the failure to a known platform constraint.
-        XCTAssertTrue(desc.contains("Android 10+"), "got: \(desc)")
-        // Surfaces the recovery path concretely, including the verb
-        // and its calling form — agents copy this near-verbatim.
-        XCTAssertTrue(desc.contains("`sim-use type"), "got: \(desc)")
+final class AndroidPasteCommandTests: XCTestCase {
+    func testRejectsBeforeDispatch() throws {
+        var command = try AndroidPasteCommand.parse([
+            "private-input", "--replace", "--device", "emulator-5554", "--json",
+        ])
+        XCTAssertThrowsError(try command.resolveDeferredArguments()) { error in
+            self.checkUnsupported(error)
+        }
+        XCTAssertThrowsError(try AndroidPasteCommand.performPaste(
+            udid: "emulator-5554", text: "private-input", replace: false
+        )) { error in
+            self.checkUnsupported(error)
+        }
     }
 
-    func testPasteUnsupportedRewrites() {
-        let raw = BridgeError.applicationError(
-            status: "error",
-            code: "paste_unsupported",
-            message: "Focused field does not support ACTION_PASTE"
-        )
-        let upgraded = AndroidPasteCommand.friendlier(raw)
-        let desc = upgraded.localizedDescription
-        XCTAssertTrue(desc.contains("ACTION_PASTE"), "got: \(desc)")
-        XCTAssertTrue(desc.contains("`sim-use type"), "got: \(desc)")
+    func testDirectExecutionRejectsWithoutABridge() async throws {
+        let command = try AndroidPasteCommand.parse(["private-input", "--device", "emulator-5554"])
+        do {
+            _ = try await command.execute()
+            XCTFail("Expected a capability error")
+        } catch {
+            checkUnsupported(error)
+        }
+    }
+
+    private func checkUnsupported(_ error: Error) {
+        XCTAssertTrue(error is TargetCapabilityError)
+        XCTAssertTrue(error.localizedDescription.contains("not supported on Android"))
+        XCTAssertTrue(error.localizedDescription.contains("clipboard untouched"))
+        XCTAssertTrue(error.localizedDescription.contains("(paste_unsupported)"))
+        XCTAssertFalse(error.localizedDescription.contains("private-input"))
+        XCTAssertTrue((error as? TargetCapabilityError)?.hint?.contains("sim-use type") == true)
+    }
+
+    func testLegacyBridgeErrorsDoNotClaimTheClipboardIsUntouched() {
+        for code in ["clipboard_write_failed", "paste_unsupported"] {
+            let raw = BridgeError.applicationError(status: "error", code: code, message: nil)
+            let desc = AndroidPasteCommand.friendlier(raw).localizedDescription
+            XCTAssertTrue(desc.contains("may remain on the clipboard"))
+            XCTAssertTrue(desc.contains("sim-use type"))
+        }
     }
 
     /// Untranslated codes must pass through with their original

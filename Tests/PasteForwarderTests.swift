@@ -87,6 +87,21 @@ struct PasteForwarderTests {
         ) throws -> Void = AndroidPasteCommand.performPaste
     }
 
+    @Test("Android paste is rejected before daemon input or bridge dispatch")
+    func androidRejectedBeforeDispatch() throws {
+        for args in [["private-input", "--replace"], ["--stdin"], ["--file", "/nonexistent/input"]] {
+            var command = try Paste.parse(args + ["--device", "emulator-5554", "--json"])
+            do {
+                try command.resolveDeferredArguments()
+                Issue.record("Android paste must not reach dispatch")
+            } catch let error as TargetCapabilityError {
+                #expect(error.target == "Android")
+                #expect(error.hint?.contains("sim-use type") == true)
+                #expect(!error.localizedDescription.contains("private-input"))
+            }
+        }
+    }
+
     // MARK: - Caller-side input is inlined for the daemon
 
     @Test("--stdin does not bypass the daemon on either surface")

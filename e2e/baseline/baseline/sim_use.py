@@ -80,7 +80,7 @@ class SimUse(Adapter):
     def fill(self, element: ReadElement, text: str) -> TapResult:
         if not (tap := self.tap(element)).ok:
             return tap
-        # `type` presses the keys of a US keyboard; the skill says to paste the rest.
+        # Keep the same action across builds, including the Android paste refusal.
         done = self._act("type" if text.isascii() else "paste", text)
         return TapResult(ok=done.returncode == 0, message=(done.stderr or done.stdout).strip())
 

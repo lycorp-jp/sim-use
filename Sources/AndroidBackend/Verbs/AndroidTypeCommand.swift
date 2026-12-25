@@ -6,14 +6,11 @@ import SimUseCore
 /// `sim-use android type` — set text on the focused EditText via
 /// `/keyboard/input` (`ACTION_SET_TEXT`).
 ///
-/// Defaults align with the cross-platform `sim-use type` verb,
-/// which appends at caret (matching iOS HID's natural append
-/// behaviour). Pass `--clear` to replace the field's existing
-/// content before the new text lands.
+/// Like `sim-use type`, append to the field's text unless `--clear` is set.
 public struct AndroidTypeCommand: SimUseExecutableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "type",
-        abstract: "Set text on the currently focused EditText (appends at caret by default)."
+        abstract: "Append Unicode text to the focused field without using the clipboard."
     )
 
     @OptionGroup public var device: AndroidDeviceOptions
@@ -26,7 +23,7 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
     @Flag(name: .customLong("stdin"), help: "Read exact UTF-8 text from standard input.")
     public var useStdin: Bool = false
 
-    @Flag(name: .customLong("clear"), help: "Clear the existing text before typing (replace mode). Default appends at the caret — same shape as iOS HID's `sim-use type`.")
+    @Flag(name: .customLong("clear"), help: "Replace the entire field instead of appending.")
     public var clear: Bool = false
 
     @Flag(name: .customLong("json"), help: "Emit the unified `{ok, data: {}}` envelope on success.")
@@ -170,7 +167,7 @@ public struct AndroidTypeCommand: SimUseExecutableCommand {
             return BridgeError.applicationError(
                 status: "error",
                 code: "input_rejected",
-                message: "The focused field kept refusing the text (ACTION_SET_TEXT). Check with `sim-use ui` that the field is editable and enabled; for a custom editor try `sim-use paste`."
+                message: "The focused field kept refusing the text (ACTION_SET_TEXT). Check with `sim-use ui` that the field is editable and enabled."
             )
         default:
             return error

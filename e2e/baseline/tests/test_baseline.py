@@ -663,12 +663,13 @@ class InputTests(unittest.TestCase):
                 item[action].pop("field_found", None)
             self.assertEqual(problems(item), ["tap-failed", "input-failed"])
 
-    def test_only_the_unicode_clipboard_failure_is_known(self):
+    def test_only_the_unsupported_unicode_paste_is_known(self):
         scene = next(s for s in load_scenes() if s["id"] == "android-web-view")
         for field, message, new in (
-            ("unicode-input", "Bridge error (clipboard_write_failed): denied", []),
+            ("unicode-input", "clipboard untouched (paste_unsupported).", []),
+            ("unicode-input", "Bridge error (clipboard_write_failed): denied", ["input-failed"]),
             ("unicode-input", "timed out", ["input-failed"]),
-            ("ascii-input", "Bridge error (clipboard_write_failed): denied", ["input-failed"]),
+            ("ascii-input", "clipboard untouched (paste_unsupported).", ["input-failed"]),
         ):
             item = {"tap": None, "input": {"reported": False, "message": message}}
             entry = applicable(scene["known"][field], item)

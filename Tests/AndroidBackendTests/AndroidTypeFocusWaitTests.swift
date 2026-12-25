@@ -146,6 +146,7 @@ struct AndroidTypeFocusWaitTests {
             }
             #expect(mapped == code)
             #expect(message?.contains(needle) == true)
+            #expect(message?.contains("sim-use paste") == false)
         }
     }
 }

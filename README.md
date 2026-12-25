@@ -239,7 +239,7 @@ When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `paste`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `app-state`. Same flags on iOS and Android; physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, `scroll`.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -299,11 +299,15 @@ On iOS Simulators, `type` sends key presses and cannot tell whether a field rece
 
 The key presses are those of a hardware keyboard. If the simulator shows its software keyboard, `type`, `ios key-combo` and the `type` and `key-combo` steps of `ios batch` connect the hardware keyboard first (Simulator's I/O > Keyboard > Connect Hardware Keyboard) and leave it connected, so the software keyboard hides. Without that, iOS takes Shift as the on-screen Shift key and capitals and symbols come out wrong.
 
-`type` sends one key press per character through whatever keyboard the simulator has active. With an input method that composes text (pinyin, kana), the keys go into the composition and the result is not the text you passed; use `paste` there.
+On iOS Simulators, `type` sends one key press per character through whatever keyboard the simulator has active. With an input method that composes text (pinyin, kana), the keys go into the composition and the result is not the text you passed; use `paste` there.
 
-On Android, `sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
+On Android, `sim-use type` accepts Unicode, including CJK and emoji. It appends to the focused field without using the clipboard. `sim-use android type --stdin --clear --device "$UDID"` replaces the focused field. An empty stream clears it.
 
 ### Paste (IME-safe Unicode)
+
+On Android, `sim-use paste` and `sim-use android paste` return `paste_unsupported` before contacting the bridge. The device clipboard stays untouched. Use `sim-use type --stdin --device <serial>` for text entry. This does not trigger a paste event.
+
+#### iOS Simulator
 
 `sim-use paste` stages UTF-8 text, verifies exact clipboard readback and taps the native Paste action. On iOS, the standard HID Application key opens the focused field's edit menu without moving its caret or selection. This works with Simulator.app and Device Hub, with or without a connected hardware keyboard. It bypasses IME composition and supports CJK, emoji and diacritics without keyboard-layout substitution. Clipboard staging uses verified simctl when CoreDevice ownership is inactive, otherwise verified CoreDevice.
 
@@ -330,7 +334,7 @@ Clipboard sharing can also change the Mac and other devices' clipboards. sim-use
 
 ### What an action prints
 
-`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
+`tap`, `long-press`, `swipe`, `gesture`, `button`, `type`, iOS Simulator `paste`, `multi-touch`, Android `scroll` and `ios batch` wait after the action was sent until the screen stops changing (up to 3 s) and compare it with your last `ui`. A small change is printed as the lines that differ:
 
 ```
 ✓ Tap at (319.0, 539.0) completed successfully
@@ -414,7 +418,7 @@ sim-use button siri --device $UDID
 ### Low-level keyboard (iOS-only)
 
 These verbs speak USB HID keycodes, which have no Android counterpart —
-for Android text entry use `sim-use type` or `sim-use paste`.
+for Android text entry use `sim-use type`.
 
 ```bash
 # Individual key presses by HID keycode
@@ -714,7 +718,8 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 | `screenshot` | ✅ | ✅ | ✅ any screen (CoreDevice) |
 | `swipe`, `gesture`, `touch`, `multi-touch`, `long-press` | ✅ | ✅ | ❌ no coordinate input or geometry |
 | `tap -x/-y/--point`, `@N` / `#N` aliases, `--value`, `--label-regex`, `--frame`, `--duration`, `--wait-timeout` | ✅ | ✅ | ❌ rejected per form |
-| `type`, `paste` | ✅ | ✅ | ❌ no text-input channel yet |
+| `type` | ✅ | ✅ | ❌ no text-input channel yet |
+| `paste` | ✅ | ❌ use `type` for Unicode | ❌ no text-input channel yet |
 | `button`, `keyboard-state`, `wait` | ✅ | ✅ | ❌ |
 | `record-video`, `stream-video` | ✅ | ✅ | ❌ use `screenshot` |
 | `ios key` / `key-combo` / `key-sequence` / `batch` | ✅ | ❌ | ❌ |
