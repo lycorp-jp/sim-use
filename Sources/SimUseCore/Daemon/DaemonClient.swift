@@ -152,9 +152,17 @@ public enum DaemonClient {
         if requestReachedDaemon(error) {
             return .surface(DaemonClientError.ambiguousExecution(underlying: error))
         }
-        // Everything else is a pre-delivery transport failure (connect or
-        // write) — the command never ran, so respawning is safe.
-        return .respawn
+        // Respawn only when the error proves that the command never ran.
+        // Any other error, such as an `ActionFailure`, can be the answer
+        // of the daemon.
+        return failedBeforeDelivery(error) ? .respawn : .surface(error)
+    }
+
+    /// True for a pre-delivery transport failure (connect or write).
+    private static func failedBeforeDelivery(_ error: Error) -> Bool {
+        if error is DaemonSocketError { return true }
+        if case .transportFailure("write", _, _)? = error as? DaemonClientError { return true }
+        return false
     }
 
     /// Map a spawn-path failure for surfacing: same rules as the fast
