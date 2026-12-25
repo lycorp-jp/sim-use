@@ -60,6 +60,15 @@ make build      # build the sim-use executable
 make viewer     # build the bundled Viewer SPA (Tools/Viewer)
 ```
 
+On macOS, `./scripts/build.sh verify-xcframeworks` checks the cached idb
+inputs before a release build. Keep `build_products/XCFrameworks` (including
+`idb-build.txt`) and `build_products/PrivateHeaders` together. After an Xcode,
+idb revision, patch or [input list](patches/idb/inputs.txt) change, run
+`./scripts/build.sh dev` in a checkout with its own build directory. Do not
+run it over a symlink to a shared cache. If the resolved header paths change,
+use a fresh SwiftPM build directory to avoid stale Clang modules. See the
+[idb upgrade checklist](docs/ai/006-xcode27-support/001-static-inputs.md).
+
 The Android bridge APK and the Viewer SPA are build outputs, not source
 artifacts — regenerate them locally with `scripts/build-bridge.sh` and
 `scripts/build-viewer.sh` (or `make viewer`) when working on those surfaces.

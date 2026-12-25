@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import PackageDescription
 
+#if os(macOS)
+import Foundation
+
 // The FB* XCFrameworks built by `scripts/build.sh` are STATIC archives
 // (upstream idb switched its frameworks to MACH_O_TYPE staticlib), so the
 // FB* code links into the consuming binary and nothing is loaded at
@@ -35,31 +38,37 @@ import PackageDescription
 // directory that differs between the classic and SwiftBuild backends.
 // unsafeFlags make this package unusable as a SwiftPM dependency of
 // another package; sim-use is a root package (CLI tool), so that is fine.
+
+// Keep the inventory in the same cache key as the idb patches. Each row
+// specifies a linkage policy and a module name, in scheme build order.
+let inputs = try String(contentsOfFile: "\(Context.packageDirectory)/patches/idb/inputs.txt", encoding: .utf8)
+    .split(whereSeparator: \.isNewline).map { line -> (policy: String, name: String) in
+        let fields = line.split(whereSeparator: \.isWhitespace)
+        precondition(fields.count == 2, "Invalid idb input: \(line)")
+        return (String(fields[0]), String(fields[1]))
+    }
+let frameworks = inputs.filter { $0.policy == "framework" || $0.policy == "force-load" }
+let privateModules = inputs.filter { $0.policy == "headers" || $0.policy == "weak-link" }
+precondition(frameworks.count + privateModules.count == inputs.count, "Unknown idb linkage policy")
 let privateHeadersDir = "\(Context.packageDirectory)/build_products/PrivateHeaders"
 
 // The bare -I is needed too: the private headers include their siblings
 // framework-style (e.g. <CoreSimulator/NSObject-Protocol.h>), which
 // resolves as a subdirectory of the PrivateHeaders root.
-let privateModuleMapFlags: [String] = ["-Xcc", "-I\(privateHeadersDir)"] + [
-    "CoreSimulator", "SimulatorApp", "SimulatorKit", "AXRuntime",
-    "AccessibilityPlatformTranslation",
-].flatMap {
-    ["-Xcc", "-fmodule-map-file=\(privateHeadersDir)/\($0)/module.modulemap"]
+let privateModuleMapFlags: [String] = ["-Xcc", "-I\(privateHeadersDir)"] + privateModules.flatMap {
+    ["-Xcc", "-fmodule-map-file=\(privateHeadersDir)/\($0.name)/module.modulemap"]
 }
 
-let fbLinkerFlags: [String] = [
-    "FBControlCore", "FBSimulatorControl", "XCTestBootstrap", "FBDeviceControl",
-].flatMap {
+let fbLinkerFlags: [String] = frameworks.filter { $0.policy == "force-load" }.flatMap { input in
     [
         "-Xlinker", "-force_load",
         "-Xlinker",
-        "\(Context.packageDirectory)/build_products/XCFrameworks/\($0).xcframework/macos-arm64_x86_64/\($0).framework/Versions/A/\($0)",
+        "\(Context.packageDirectory)/build_products/XCFrameworks/\(input.name).xcframework/macos-arm64_x86_64/\(input.name).framework/Versions/A/\(input.name)",
     ]
-} + [
-    "CoreSimulator", "AccessibilityPlatformTranslation",
-].flatMap {
-    ["-Xlinker", "-weak_library", "-Xlinker", "\(privateHeadersDir)/\($0)/\($0).tbd"]
+} + privateModules.filter { $0.policy == "weak-link" }.flatMap {
+    ["-Xlinker", "-weak_library", "-Xlinker", "\(privateHeadersDir)/\($0.name)/\($0.name).tbd"]
 }
+#endif
 
 #if os(Linux)
 // Linux builds the Android half only. The Android backend drives the
@@ -335,26 +344,8 @@ let package = Package(
             capability: .buildTool(),
             path: "Plugins/VersionPlugin"
         ),
-        .binaryTarget(
-            name: "FBControlCore",
-            path: "build_products/XCFrameworks/FBControlCore.xcframework"
-        ),
-        .binaryTarget(
-            name: "FBSimulatorControl",
-            path: "build_products/XCFrameworks/FBSimulatorControl.xcframework"
-        ),
-        .binaryTarget(
-            name: "XCTestBootstrap",
-            path: "build_products/XCFrameworks/XCTestBootstrap.xcframework"
-        ),
-        .binaryTarget(
-            name: "CompanionUtilities",
-            path: "build_products/XCFrameworks/CompanionUtilities.xcframework"
-        ),
-        .binaryTarget(
-            name: "FBDeviceControl",
-            path: "build_products/XCFrameworks/FBDeviceControl.xcframework"
-        ),
-    ]
+    ] + frameworks.map {
+        .binaryTarget(name: $0.name, path: "build_products/XCFrameworks/\($0.name).xcframework")
+    }
 )
 #endif
