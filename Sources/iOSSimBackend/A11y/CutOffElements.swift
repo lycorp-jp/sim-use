@@ -149,10 +149,10 @@ enum CutOffElements {
     /// Takes the elements that `find` returns out of `roots`. When it fails, `roots` stay as they are.
     /// When the service does not answer, `AccessibilityRead` keeps that, and the read of the screen fails.
     static func leaveOut(
-        of roots: [[String: Any]], logger: SimUseLogger, find: () async throws -> [Element]
+        of roots: [[String: Any]], udid: String, logger: SimUseLogger, find: () async throws -> [Element]
     ) async throws -> (roots: [[String: Any]], found: Int, count: Int) {
         do {
-            let elements = try await find()
+            let elements = try await AccessibilityRead.requests(udid: udid, find)
             let remaining = remove(elements, from: roots)
             return (remaining.roots, elements.count, remaining.count)
         } catch is CancellationError {
