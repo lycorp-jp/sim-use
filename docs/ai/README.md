@@ -63,6 +63,7 @@ docs/ai/NNN-<slug>/
 | 025 | [skill-updates](025-skill-updates/000-plan.md) | 2026-12-25 | Refresh unmodified user copies of the bundled skill on a release upgrade. [Verification](025-skill-updates/001-action.md), [release integrity](025-skill-updates/002-release-integrity.md) |
 | 026 | [screenshot-points](026-screenshot-points/000-plan.md) | 2026-12-25 | An iOS Simulator screenshot has the size and the orientation of the `ui` coordinates; `--full-resolution` gives the raw image. |
 | 028 | [web-visible-elements](028-web-visible-elements/000-plan.md) | 2026-12-25 | `ui` completes a web page with the small controls that the hit-test search missed, from the list of visible elements that iOS keeps. |
+| 031 | [cut-off-elements](031-cut-off-elements/000-plan.md) | 2026-12-25 | `ui` leaves out the rows that a panel cuts off and that a touch does not reach, and says how many. |
 
 ## History
 
