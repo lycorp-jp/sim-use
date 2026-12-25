@@ -51,4 +51,5 @@ platforms, including a scrolled sheet and a long page.
 
 ## Amendments
 
-[Implementation and device results](001-action.md)
+- [Implementation and device results](001-action.md)
+- [A visible target needs no clear list](002-visible-target.md)
