@@ -23,12 +23,15 @@ private final class ScrollFixture {
     var changing = false
     var pages = [["First"], ["Second"], ["Goal"]]
     var region = ScrollRegion()
+    /// The list of each row. More than one list makes the area to scroll ambiguous.
+    var lists: [Int] = []
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
     func screen(_ names: [String], deep: String? = nil) -> ScrollScreen {
         var entries = names.enumerated().map { index, name in
-            Outline.Entry(aliases: .init(at: index + 1, list: hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
+            Outline.Entry(aliases: .init(at: index + 1, list: lists.indices.contains(index) ? .init(scope: lists[index], index: 1)
+                                             : hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
                           frame: .init(x: 10, y: index * 50 + 100, width: 100, height: 40),
                           region: .init(kind: "Content"), states: [], uniqueId: name, deep: name == deep ? true : nil)
         }
@@ -86,6 +89,53 @@ struct ScrollEngineTests {
         #expect(result.matches.map(\.aliases.at) == [1, 2])
         let table = try OutlineCache.read(udid: fixture.udid, home: fixture.home)
         #expect(table.entries.map(\.aliases.at) == [1, 2])
+    }
+
+    @Test func aVisibleTargetNeedsNoClearArea() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 2, 3]
+        fixture.pages = [["Sound", "Theme", "Goal"]]
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 0)
+        #expect(fixture.sent == 0)
+        #expect(result.matches.map(\.aliases.at) == [3])
+        #expect(try OutlineCache.read(udid: fixture.udid, home: fixture.home).entries.count == 3)
+    }
+
+    @Test(arguments: ["absent", "off the screen", "obscured", "behind the keyboard", "different panels", "no target"])
+    func anUnclearAreaStillFails(_ reason: String) async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 2, 3]
+        fixture.pages = [["Sound", "Theme", "Goal"]]
+        var arguments = ["down", "--until", "Goal"]
+        switch reason {
+        case "absent": arguments[2] = "Other"
+        case "off the screen":
+            fixture.lists = (1...16).map { $0 }
+            fixture.pages = [(1...15).map { "Row \($0)" } + ["Goal"]]
+        case "obscured":
+            // The target is at y 250 to 290, near the keyboard, and a fixed control is next to it.
+            fixture.hasCover = true
+            fixture.lists = [1, 2, 3, 4]
+            fixture.pages = [["Sound", "Theme", "Size", "Goal"]]
+            fixture.region.checkEdgeBands = true
+            fixture.region.keyboard = CGRect(x: 0, y: 300, width: 400, height: 500)
+        case "behind the keyboard": fixture.region.keyboard = CGRect(x: 0, y: 210, width: 400, height: 590)
+        case "different panels":
+            fixture.region.panels = [CGRect(x: 0, y: 0, width: 200, height: 800), CGRect(x: 200, y: 0, width: 200, height: 800)]
+        default: arguments = ["down"]
+        }
+        let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(arguments) }
+        #expect(error?.errorDescription?.hasPrefix("scroll_region") == true)
+        #expect(fixture.sent == 0)
+    }
+
+    @Test func aTargetOutsideAClearListDoesNotCount() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1]
+        fixture.pages = [["First", "Second", "Goal"], ["Third", "Goal"]]
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 1)
     }
 
     @Test func publishesOnlyFinalNumbers() async throws {
