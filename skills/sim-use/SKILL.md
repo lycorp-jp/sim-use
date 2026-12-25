@@ -42,7 +42,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 | Scroll down the page | `sim-use gesture scroll-up` (the content moves up) |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500` |
 | Type ASCII | `sim-use type 'hello'` |
-| Unicode text | focus the field, then `sim-use paste 'こんにちは'`; `--replace` overwrites. On Android `type` also takes Unicode |
+| Unicode text | Focus first. Android uses `sim-use type 'こんにちは'`. iOS Simulator uses `sim-use paste 'こんにちは'` (`--replace` overwrites) |
 | Buttons | `sim-use button home`, Android `button back` |
 | Known steps in one call (iOS) | `sim-use ios batch`, see `references/batch-reference.md` |
 | Rotate, fold (iOS) | `sim-use ios rotate landscape-left`; iPhone Duo: `sim-use ios fold open`; then `ui` |

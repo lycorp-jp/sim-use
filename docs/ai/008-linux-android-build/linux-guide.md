@@ -11,12 +11,15 @@ declares a separate `#if os(Linux)` target graph: `SimUseCore`,
 ## What is available
 
 The Android verbs are registered at the top level under the same names as on
-macOS — `ui` / `describe-ui`, `devices`, `tap`, `type`, `paste`,
+macOS — `ui` / `describe-ui`, `devices`, `tap`, `type`,
 `keyboard-state`, `swipe`, `button`, `touch`, `gesture`, `multi-touch`,
 `screenshot`, `long-press`, `app-state` — plus the full
 `sim-use android <verb>` namespace and `sim-use daemon`. They take the same
 flags as on macOS, except that `--device <serial>` is always required. The
 per-device daemon works as on macOS, so warm commands keep their low latency.
+
+Android `paste` returns an error before touching the clipboard.
+For Unicode input, use `sim-use type --stdin --device <serial>`.
 
 Not available on Linux (running one prints an error that names the verb and
 exits with status 64):

@@ -183,9 +183,10 @@ On each fresh page for a field, the first `ui` returned only the WebView.
 The report says `not in this reading`: no tap or text entry was attempted.
 `tap.field_found` and `input.field_found` record each fresh read separately.
 Only a missing field gives `missing-before-tap` or `missing-before-input`.
-Both now count as regressions. On API 36 the bridge wrote the Unicode
-text to the clipboard. Android blocked the bridge from reading it back for
-verification, so the bridge stopped before pasting.
+Both now count as regressions. The adapter uses `paste` for non-ASCII
+input. The host now rejects [Android paste](../../docs/ai/029-android-paste/000-investigation.md)
+with `clipboard untouched (paste_unsupported)`. Match the complete phrase
+to distinguish an old bridge that could return the same code after a write.
 The optional `input_error` string in `scenes.json`
 limits the known `input-failed` to messages containing that string. The field
 still fails the input check. Other command failures count as new problems.
@@ -197,8 +198,9 @@ also gave one node. A second `ui` immediately after the first returned 25
 nodes in 0 of 3 trials, after 200 ms in 2 of 3, and after 500 ms in 3 of 3.
 These are observations, not a wait time to use in the test. The runner does
 not retry. Once the fields were available, `type` delivered both test values.
-The adapter uses `paste` for non-ASCII text, which separately failed with
-`clipboard_write_failed` on this emulator.
+In that earlier run, `paste` changed the clipboard but Android denied the
+bridge's verification read. Its old `clipboard_write_failed` error is no
+longer a known failure when replayed against the current scene.
 
 ### A scene that changes after the reading
 
