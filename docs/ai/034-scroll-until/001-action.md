@@ -1,5 +1,8 @@
 # 034 — Scroll to a visible element — Action log
 
+> 2026-12-25 — [041](../041-scroll-timeout/000-plan.md) replaces the per-swipe
+> estimate for searches. The measurements below describe the original loop.
+
 ## Timeline
 
 | Date | Change | Ref |

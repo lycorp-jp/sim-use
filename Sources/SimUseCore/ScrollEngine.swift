@@ -132,7 +132,8 @@ package enum ScrollEngine {
         swipe: (CGPoint, CGPoint) async throws -> Void
     ) async throws -> ScrollResult {
         let start = now()
-        let deadline = start + (options.timeout ?? 15)
+        let budget = options.timeout ?? 15
+        let deadline = start + budget
         let published = ActionSettle.Baseline.read(udid: udid, home: home)
         let mode = published.deepRead ?? .auto
         let selector = options.selector
@@ -142,6 +143,9 @@ package enum ScrollEngine {
         var count = 0
         var reads = 0
         var lastRead = 0.0
+        var observingSince = start
+        var lastSignature: [WaitSnapshot.Signature]?
+        var consecutiveChanges = 0
         let advice = "Run sim-use ui before scrolling again. Limit the content area with --in x,y,width,height."
         var distance: String { "\(count) \(count == 1 ? "scroll" : "scrolls") \(direction)" }
         func unknown(_ reason: String) -> ScrollFailure {
@@ -150,9 +154,24 @@ package enum ScrollEngine {
         func timeout(unsettled: Bool = false) -> ScrollFailure {
             let duration = String(format: "%.2fs", lastRead)
             let state = unsettled ? " The last swipe's result is unknown." : ""
-            return ScrollFailure(
-                "scroll_timeout: Time limit after \(distance). Last screen read took \(duration).\(state)",
-                "Check sim-use ui before retrying. Limit the area with --in x,y,width,height or increase --timeout.")
+            if selector.isEmpty {
+                return ScrollFailure(
+                    "scroll_timeout: Time limit after \(distance). Last screen read took \(duration).\(state)",
+                    "Check sim-use ui before retrying. Limit the area with --in x,y,width,height or increase --timeout.")
+            }
+            let limit = String(format: "%gs", budget)
+            var message = "scroll_timeout: Reached the \(limit) search limit after \(distance)."
+            message += count == 0 ? " No swipe sent." : state
+            if lastSignature != nil { message += " Last screen read took \(duration)." }
+            let check = "Check sim-use ui before retrying."
+            if consecutiveChanges >= 2 {
+                return ScrollFailure(message + " The screen kept changing.",
+                                     "\(check) Wait for the screen to settle. A longer timeout cannot stop continuous changes.")
+            }
+            if lastSignature != nil, lastRead > 0, lastRead * 2 >= now() - observingSince {
+                message += " A slow read used at least half the observation time."
+            }
+            return ScrollFailure(message, "\(check) Allow more time with --timeout.")
         }
 
         // Private reads must never replace the table an agent still uses.
@@ -171,6 +190,13 @@ package enum ScrollEngine {
                     throw ScrollFailure("The foreground app or display changed.", advice)
                 }
             }
+            if !selector.isEmpty {
+                let signature = next.snapshot.signature
+                if let lastSignature {
+                    consecutiveChanges = signature == lastSignature ? 0 : consecutiveChanges + 1
+                }
+                lastSignature = signature
+            }
             reads += 1
             latest = next
             return next.snapshot
@@ -180,7 +206,7 @@ package enum ScrollEngine {
             _ = try await read(true)
         } else {
             let initial = WaitRequest(selector: nil, absent: false, stable: true, quiet: quiet,
-                                      timeout: options.timeout ?? 15, pollInterval: 0.25)
+                                      timeout: budget, pollInterval: 0.25)
             guard case .met = try await WaitEngine.observe(initial, now: now, sleep: sleep, fetch: { try await read(true) }) else {
                 if now() >= deadline { throw timeout() }
                 throw ScrollFailure("scroll_unstable: The initial screen did not settle. No scroll sent.", advice)
@@ -194,7 +220,7 @@ package enum ScrollEngine {
         var correction: ScrollFailure?
         var previous: ScrollScreen?
         while let current = latest {
-            guard now() <= deadline else { throw timeout() }
+            guard now() < deadline else { throw timeout() }
             let matches = selector.isEmpty ? [] : try selector.matches(in: current.entries(in: area))
             if let correction, matches.isEmpty { throw correction }
             let blocked = matches.lazy.compactMap {
@@ -236,12 +262,15 @@ package enum ScrollEngine {
             } catch {
                 throw unknown(error.localizedDescription)
             }
-            let remaining = deadline - now()
+            observingSince = now()
+            lastSignature = nil
+            consecutiveChanges = 0
+            let remaining = deadline - observingSince
             guard remaining > 0 else { throw timeout(unsettled: true) }
-            // Large trees can take seconds per read. Give the normal
-            // stability check room for two reads within the total budget.
-            let watch = max(3, lastRead * 2 + quiet)
-            let settings = ActionSettle.Settings(quiet: quiet, timeout: min(watch, remaining), idle: min(1, remaining))
+            // A stationary screen cannot predict the cost or number of reads
+            // after a swipe. Only an untargeted swipe has its own time limit.
+            let watch = selector.isEmpty ? min(remaining, max(3, lastRead * 2 + quiet)) : remaining
+            let settings = ActionSettle.Settings(quiet: quiet, timeout: watch, idle: min(1, remaining))
             let step = await ActionSettle.observe(
                 baseline: current.outline.entries.map(OutlineDiff.Item.init),
                 settings: settings, now: now, sleep: sleep, fetch: read)
