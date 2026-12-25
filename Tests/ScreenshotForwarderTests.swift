@@ -31,6 +31,7 @@ struct ScreenshotForwarderTests {
             "--output", "/tmp/shot.png",
             "--udid", "9CD7C6E7-45B3-4E59-BBF2-4D12A9457CD0",
             "--json",
+            "--full-resolution",
         ]
         let topLevel = try Screenshot.parse(argv)
         let subCmd = try IOSSimScreenshotCommand.parse(argv)
@@ -39,6 +40,10 @@ struct ScreenshotForwarderTests {
         #expect(subCmd.output == "/tmp/shot.png")
         #expect(topLevel.jsonOutput)
         #expect(subCmd.jsonOutput)
+        #expect(topLevel.options.fullResolution)
+        #expect(subCmd.options.fullResolution)
+        #expect(topLevel.makeIOSSubcommand().options.fullResolution)
+        #expect(try AndroidScreenshotCommand.parse(["--udid", "emulator-5554", "--full-resolution"]).options.fullResolution)
     }
 
     @Test("Both surfaces opt out of the daemon (capture is fast enough that the spawn cost dwarfs the saving)")

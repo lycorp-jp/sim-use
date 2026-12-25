@@ -15,32 +15,62 @@ import SimUseVideo
 public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
     public struct ExecutionResult: Codable, CommandAdvisoryProviding {
         public let path: String
+        /// Encoded next to `path` as `width`, `height` and `matchesUI`.
+        public let image: ScreenshotImage?
         /// Set when the capture was redirected to the "Resizable" display
-        /// of an active resizable app session (issue #143). Excluded from
+        /// of an active resizable app session (issue #143), or when the image
+        /// and `ui` do not share their coordinates. Excluded from
         /// the encoded `data` payload via `CodingKeys` — the envelope
         /// hoists it to the top-level `advisory` key; see
         /// `CommandAdvisoryProviding` for the contract.
         public var commandAdvisory: CommandAdvisory? = nil
 
-        public init(path: String, commandAdvisory: CommandAdvisory? = nil) {
+        public init(path: String, image: ScreenshotImage? = nil, commandAdvisory: CommandAdvisory? = nil) {
             self.path = path
+            self.image = image
             self.commandAdvisory = commandAdvisory
         }
 
         private enum CodingKeys: String, CodingKey {
             case path
         }
+
+        public init(from decoder: Decoder) throws {
+            path = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .path)
+            image = try? ScreenshotImage(from: decoder)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(path, forKey: .path)
+            try image?.encode(to: encoder)
+        }
+
+        /// The path alone on stdout, for scripts.
+        public var output: CommandOutput {
+            CommandOutput(
+                stdout: path + "\n",
+                stderr: "Screenshot saved to \(path)\(image.map { " (\($0.summary))" } ?? "")\n"
+            )
+        }
     }
 
     public static let configuration = CommandConfiguration(
         commandName: "screenshot",
-        abstract: "Capture a screenshot from the simulator display and save it as a PNG file"
+        abstract: "Capture a screenshot from the simulator display and save it as a PNG file",
+        discussion: """
+        The image has the size and orientation of the `ui` coordinates, so a
+        point in it is a point for `tap --point`. When small text is not
+        readable, use --full-resolution.
+        """
     )
 
     @OptionGroup public var device: DeviceOptions
 
     @Option(help: "Output PNG file path. Defaults to 'Simulator Screenshot - <device name> - <timestamp>.png' in the current directory.")
     public var output: String?
+
+    @OptionGroup public var options: ScreenshotOptions
 
     @OptionGroup public var json: JSONOutputOptions
 
@@ -57,10 +87,7 @@ public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
     public var daemonBypass: Bool { true }
 
     public func format(_ result: ExecutionResult) -> CommandOutput {
-        CommandOutput(
-            stdout: result.path + "\n",
-            stderr: "Screenshot saved to \(result.path)\n"
-        )
+        result.output
     }
 
     public func execute() async throws -> ExecutionResult {
@@ -88,37 +115,71 @@ public struct IOSSimScreenshotCommand: SimUseExecutableCommand {
         // default framebuffer can select the inactive inner panel even when
         // CoreDevice identifies the cover as primary.
         // Work record: docs/ai/010-display-routing/005-cover-screenshot.md.
-        switch await RoutingDisplayResolver.current(udid: trimmedUDID) {
+        let layout: ScreenshotLayout?
+        var advisories: [CommandAdvisory] = []
+        let routing = await RoutingDisplayResolver.current(udid: trimmedUDID)
+        let topology = await SimulatorDisplayTopologyMonitor.shared.state(for: trimmedUDID).topology
+        switch routing {
         case .main:
-            let topology = await SimulatorDisplayTopologyMonitor.shared.state(for: trimmedUDID).topology
             if let topology, topology.isMultiDisplay,
                let display = topology.primary, display.kind == .integrated {
-                _ = try DisplayScreenshot.capture(
-                    udid: trimmedUDID, displayUniqueID: display.uniqueID, displayName: display.name, to: outputURL
-                )
-                return ExecutionResult(path: outputURL.path)
+                layout = try Self.capture(display, udid: trimmedUDID, to: outputURL)
+            } else {
+                let screenshotData = try await VideoFrameUtilities.captureScreenshotData(from: targetSimulator)
+                try screenshotData.write(to: outputURL)
+                let panel = NativePortraitSize(screenInfo: targetSimulator.screenInfo)?
+                    .canvas(deviceCapabilities: targetSimulator.device.deviceType?.capabilities)
+                let rotation = topology?.primary?.rotation
+                layout = panel.map { ScreenshotLayout(panel: $0, orientation: rotation?.interfaceOrientation ?? .portrait) }
+                if rotation == nil {
+                    advisories.append(ScreenshotAdvisory.orientationUnknown)
+                }
             }
-        case .resizable(let session, _):
+        case .resizable(let session, let display):
             logger.info().log("Resizable app session active; capturing display \(session.displayUniqueID) via simctl")
             let pixelSize = try DisplayScreenshot.capture(
                 udid: trimmedUDID, displayUniqueID: session.displayUniqueID, displayName: session.displayName, to: outputURL
             )
-            return ExecutionResult(
-                path: outputURL.path,
-                commandAdvisory: ResizableAppSessionAdvisory.screenshot(session: session, pixelSize: pixelSize)
-            )
+            layout = pixelSize.flatMap { ScreenshotLayout(uprightPixels: $0, pointScale: display?.pointScale ?? 0) }
+            // The default image has the size in points, not these pixels.
+            advisories.append(ResizableAppSessionAdvisory.screenshot(
+                session: session, pixelSize: options.fullResolution ? pixelSize : nil
+            ))
         case .secondary(let display):
             logger.info().log("App is on secondary display \(display.name); capturing display \(display.uniqueID) via simctl")
-            _ = try DisplayScreenshot.capture(
-                udid: trimmedUDID, displayUniqueID: display.uniqueID, displayName: display.name, to: outputURL
-            )
-            return ExecutionResult(path: outputURL.path)
+            layout = try Self.capture(display, udid: trimmedUDID, to: outputURL)
         }
 
-        let screenshotData = try await VideoFrameUtilities.captureScreenshotData(from: targetSimulator)
-        try screenshotData.write(to: outputURL)
+        let captured = try Data(contentsOf: outputURL)
+        guard !options.fullResolution, let layout else {
+            return ExecutionResult(
+                path: outputURL.path,
+                image: ScreenshotImage(png: captured, matchesUI: false),
+                commandAdvisory: .merged(advisories.filter { $0.kind == .resizableAppSession })
+            )
+        }
+        try ScreenshotRenderer.render(captured, layout: layout).write(to: outputURL, options: .atomic)
 
-        return ExecutionResult(path: outputURL.path)
+        // A Resize Mode capture is already cut to the app.
+        if !routing.isResizable,
+           let app = try? await targetSimulator.frontmostApplicationFrame().size,
+           let inset = ScreenshotAdvisory.appInset(app: app, layout: layout) {
+            advisories.append(inset)
+        }
+        return ExecutionResult(
+            path: outputURL.path,
+            image: ScreenshotImage(
+                width: layout.width, height: layout.height,
+                matchesUI: !advisories.contains { $0.kind != .resizableAppSession }
+            ),
+            commandAdvisory: .merged(advisories)
+        )
+    }
+
+    /// Captures one built-in display of an iPhone Duo.
+    private static func capture(_ display: SimulatorDisplay, udid: String, to url: URL) throws -> ScreenshotLayout? {
+        try DisplayScreenshot.capture(udid: udid, displayUniqueID: display.uniqueID, displayName: display.name, to: url)
+            .flatMap { ScreenshotLayout(uprightPixels: $0, pointScale: display.pointScale) }
     }
 
     /// Resolve the user-supplied `--output` argument into a concrete

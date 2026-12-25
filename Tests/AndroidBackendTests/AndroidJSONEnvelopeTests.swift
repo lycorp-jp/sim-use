@@ -79,10 +79,12 @@ final class AndroidJSONEnvelopeTests: XCTestCase {
     }
 
     func testScreenshotPayloadEnvelopeShape() throws {
-        let payload = AndroidScreenshotCommand.ExecutionResult(path: "/tmp/screenshot.png")
+        let payload = AndroidScreenshotCommand.ExecutionResult(
+            path: "/tmp/screenshot.png", image: ScreenshotImage(width: 1080, height: 2400, matchesUI: true)
+        )
         let bytes = try JSONEnvelopeWriter.encodeSuccess(payload)
         let json = try XCTUnwrap(String(data: bytes, encoding: .utf8))
-        XCTAssertEqual(json, #"{"data":{"path":"/tmp/screenshot.png"},"ok":true}"#)
+        XCTAssertEqual(json, #"{"data":{"height":2400,"matchesUI":true,"path":"/tmp/screenshot.png","width":1080},"ok":true}"#)
     }
 
     func testPingPayloadEnvelopeShape() throws {

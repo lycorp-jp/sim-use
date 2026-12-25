@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+import CoreGraphics
 import Foundation
+import ImageIO
+import SimUseCore
 import Testing
 
 @Suite("Screenshot Command Tests", .serialized, .enabled(if: isE2EEnabled))
@@ -62,5 +65,77 @@ struct ScreenshotTests {
             let data = try Data(contentsOf: png)
             #expect(data.prefix(4) == Self.pngMagic)
         }
+    }
+
+    /// The point comes from the pixels alone, and the app says which button it
+    /// got. A wrong size or a wrong turn hits another corner or none.
+    @Test("a point that is found in the image can be tapped", arguments: ["portrait", "landscape-left", "landscape-right"])
+    func tapPointFromImage(orientation: String) async throws {
+        let udid = try TestHelpers.requireSimulatorUDID()
+        try await TestHelpers.launchPlaygroundApp(to: "orientation-test")
+        let result: Result<Void, Error>
+        do {
+            try await Self.checkPointFromImage(orientation: orientation, udid: udid)
+            result = .success(())
+        } catch {
+            result = .failure(error)
+        }
+        // The portrait button of the app turns only the interface, and Resize
+        // Mode does not start while the device is in landscape.
+        _ = try? await TestHelpers.runSimUseCommandAllowFailure("ios rotate portrait", simulatorUDID: udid)
+        try result.get()
+    }
+
+    private static func checkPointFromImage(orientation: String, udid: String) async throws {
+        try await TestHelpers.runSimUseCommand("ios rotate \(orientation)", simulatorUDID: udid)
+        let shot = try await capture(udid: udid)
+        let screen = try #require(try await screenSize(udid: udid))
+        #expect(shot.image == ScreenshotImage(width: screen.width, height: screen.height, matchesUI: true))
+
+        let corner = try topTrailingButton(shot.data)
+        try await TestHelpers.runSimUseCommand("tap --point \(Int(corner.x)),\(Int(corner.y))", simulatorUDID: udid)
+        #expect(try await OrientationTests.lastTappedCorner(udid: udid) == "corner-top-trailing", "tapped \(corner)")
+
+        // The full image stays the raw panel: portrait, with each pixel.
+        let full = try await capture(udid: udid, options: "--full-resolution")
+        let panel = try #require(full.image)
+        #expect(panel.height > panel.width)
+        #expect(panel.height > max(screen.width, screen.height))
+    }
+
+    private static func capture(udid: String, options: String = "") async throws -> (data: Data, image: ScreenshotImage?) {
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("sim-use-screenshot-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try await TestHelpers.runSimUseCommand("screenshot --output \(output.path) \(options)", simulatorUDID: udid)
+        let data = try Data(contentsOf: output)
+        return (data, ScreenshotImage(png: data, matchesUI: !options.contains("--full-resolution")))
+    }
+
+    private static func screenSize(udid: String) async throws -> (width: Int, height: Int)? {
+        let root = try await TestHelpers.getUIState(simulatorUDID: udid)
+        return root.frame.map { (Int($0.width.rounded()), Int($0.height.rounded())) }
+    }
+
+    /// The center of the light orange button in the top right quarter.
+    private static func topTrailingButton(_ png: Data) throws -> CGPoint {
+        let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        var box = CGRect.null
+        for y in 0..<image.height / 2 {
+            for x in image.width / 2..<image.width {
+                let pixel = pixels + y * context.bytesPerRow + x * 4
+                guard pixel[0] > 240, (200...235).contains(pixel[1]), (150...205).contains(pixel[2]) else { continue }
+                box = box.union(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        try #require(!box.isNull, "no orange button in the image")
+        return CGPoint(x: box.midX, y: box.midY)
     }
 }

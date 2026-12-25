@@ -423,6 +423,7 @@ struct ResizeModeTests {
         let resizedData = try Data(contentsOf: resized)
         #expect(resizedData.prefix(4) == Self.pngMagic)
         let resizedSize = try #require(pngSize(resizedData))
+        #expect(resizedSize == (560, 874), "the scene in points")
 
         await session.end()
         // Past the 5 s cache window the main display is captured again.

@@ -485,9 +485,19 @@ active `dtuhidd` disables the legacy keyboard path).
 sim-use screenshot --device $UDID                                 # auto-named
 sim-use screenshot --output ~/Desktop/shot.png --device $UDID     # specific file
 sim-use screenshot --output ~/Desktop/ --device $UDID             # directory
+sim-use screenshot --full-resolution --device $UDID               # every pixel, for small text
 ```
 
 The output path goes to stdout; progress messages go to stderr.
+
+On an iOS Simulator the image has the size and orientation of the `ui`
+coordinates (402x874 for an iPhone 17, 874x402 in landscape), so a point in the
+image is a point for `tap --point`. `--full-resolution` keeps each pixel of the
+panel, and the image of the main display then stays in portrait also when the
+interface is in landscape. On Android the image and `ui` both use pixels. A
+physical iPhone or iPad always gives the full image. `--json` has `width`,
+`height` and `matchesUI`, which is false when a point in the image is not a
+point in `ui`, for example when an iPhone app does not fill an iPad.
 
 ### Video streaming & recording
 

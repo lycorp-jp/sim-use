@@ -137,12 +137,12 @@ struct FoldTests {
                 _ = try await Self.fold(posture, udid: udid)
                 _ = try await TestHelpers.runSimUseCommand("screenshot --output \(path)", simulatorUDID: udid)
                 let (size, _) = try await CommandRunner.run("sips -g pixelWidth -g pixelHeight \(path)")
-                // Orientation can change, but each panel has a distinct pixel size.
+                // Orientation can change, but each panel has a distinct size.
                 let dimensions = size.split(separator: "\n").compactMap { line -> Int? in
                     guard line.contains("pixelWidth:") || line.contains("pixelHeight:") else { return nil }
                     return Int(line.split(separator: ":").last?.trimmingCharacters(in: .whitespaces) ?? "")
                 }.sorted()
-                #expect(dimensions == (posture == "closed" ? [1398, 2034] : [2007, 2853]),
+                #expect(dimensions == (posture == "closed" ? [466, 678] : [669, 951]),
                         "\(posture) must capture its active panel: \(size)")
             }
         }
@@ -177,8 +177,8 @@ struct FoldTests {
             defer { try? FileManager.default.removeItem(atPath: path) }
             _ = try await TestHelpers.runSimUseCommand("screenshot --output \(path)", simulatorUDID: udid)
             let (size, _) = try await CommandRunner.run("sips -g pixelWidth -g pixelHeight \(path)")
-            #expect(size.contains("pixelWidth: 2853"), "inner display at rot90 is 2853x2007: \(size)")
-            #expect(size.contains("pixelHeight: 2007"))
+            #expect(size.contains("pixelWidth: 951"), "inner display at rot90 is 951x669: \(size)")
+            #expect(size.contains("pixelHeight: 669"))
         }
     }
 
