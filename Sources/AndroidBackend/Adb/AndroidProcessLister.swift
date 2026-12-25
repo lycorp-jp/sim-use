@@ -97,7 +97,12 @@ public enum AndroidProcessLister {
             installedPackages: cachedInstalledThirdPartyPackages(serial: serial, adb: adb),
             adb: adb
         ) else { return nil }
-        return AppSnapshot(appsByPid: all.appsByPid.filter { $0.value != BridgeClient.bridgePackageName })
+        return forLiveness(all)
+    }
+
+    /// A reset and the next probe must compare the same set of apps.
+    static func forLiveness(_ snapshot: AppSnapshot) -> AppSnapshot {
+        AppSnapshot(appsByPid: snapshot.appsByPid.filter { $0.value != BridgeClient.bridgePackageName })
     }
 
     /// Read `pm list packages -3` → third-party allowlist, or nil when the
