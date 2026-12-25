@@ -61,7 +61,12 @@ private let quick = ActionSettle.Settings(quiet: 0.3, timeout: 3)
 
 @Suite("ActionSettle")
 struct ActionSettleTests {
-    private let pageChangeCommand = "sim-use wait --label '<old label>' --absent --device <id> && sim-use ui --device <id>"
+    private func checkWaitAdvice(_ text: String) {
+        #expect(!text.contains("`sim-use wait`"))
+        #expect(text.contains("`sim-use wait --label '<expected label>' --device <id> && sim-use ui --device <id>`"))
+        #expect(text.contains("only on the old page"))
+        #expect(text.contains("`sim-use wait --label '<old label>' --absent --device <id> && sim-use ui --device <id>`"))
+    }
 
     @Test("a new screen is reported as changed, with lines and usable numbers")
     func changed() async {
@@ -84,8 +89,7 @@ struct ActionSettleTests {
         let result = await stage.observe(baseline: screen, settings: quick)
         #expect(result.observation.outcome == .noChange)
         #expect(result.observation.text.contains("does not prove that the action had no effect"))
-        #expect(result.observation.text.contains("only on the old page"))
-        #expect(result.observation.text.contains(pageChangeCommand))
+        checkWaitAdvice(result.observation.text)
     }
 
     @Test("a result that starts after the quiet time but within the idle time is seen")
@@ -150,7 +154,7 @@ struct ActionSettleTests {
         let stage = Stage { [entry("Tick \(Int($0 * 10))", at: 1)] }
         let result = await stage.observe(baseline: [entry("Tick", at: 1)], settings: quick)
         #expect(result.observation.outcome == .notSettled)
-        #expect(result.observation.text.contains(pageChangeCommand))
+        checkWaitAdvice(result.observation.text)
         #expect(!result.observation.aliasesUsable)
         #expect(result.settled == nil)
         #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
@@ -181,7 +185,7 @@ struct ActionSettleTests {
         #expect(result.settled == nil)
         #expect(result.observation.seconds >= 3.0)
         #expect(result.observation.text.contains("it may still be loading"))
-        #expect(result.observation.text.contains(pageChangeCommand))
+        checkWaitAdvice(result.observation.text)
         #expect(result.observation.text.contains("Your earlier @N may no longer be right"))
     }
 

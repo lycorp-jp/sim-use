@@ -93,7 +93,9 @@ public struct ActionObservation: Codable, Equatable, Sendable {
 
     /// An element of the new page can be listed while the old page is still
     /// there, so waiting for it can end in a read of both pages.
-    private static let newPageAdvice = "For a page change, wait for a label that appears only on the old page to disappear: "
+    private static let waitAdvice = "On the same page, wait for the expected label: "
+        + "`sim-use wait --label '<expected label>' --device <id> && sim-use ui --device <id>`. "
+        + "For a page change, wait instead for a label found only on the old page to disappear: "
         + "`sim-use wait --label '<old label>' --absent --device <id> && sim-use ui --device <id>`."
 
     /// The text an action prints after its own first line.
@@ -107,14 +109,14 @@ public struct ActionObservation: Codable, Equatable, Sendable {
             out.append("sent, changed: \(counts) compared with your last read, settled after \(after)s")
         case .noChange:
             out.append("sent, no change compared with your last read, settled after \(after)s. "
-                + "This does not prove that the action had no effect; if you expect a result, wait for it with `sim-use wait`. " + Self.newPageAdvice)
+                + "This does not prove that the action had no effect. " + Self.waitAdvice)
         case .noBaseline:
             out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements. "
                 + "There was no earlier read to compare with: run `sim-use ui` to see the screen.")
         case .notSettled:
             out.append("sent, not settled: the screen was still changing after \(after)s"
                 + (counts.isEmpty ? "" : " (\(counts) so far)")
-                + ". Wait for the element you expect with `sim-use wait`, then run `sim-use ui`. " + Self.newPageAdvice)
+                + ". " + Self.waitAdvice)
         case .unknown:
             out.append("sent, result unknown: the screen could not be read after the action"
                 + (readError.map { " (\($0))" } ?? "")
@@ -137,7 +139,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         out.append(contentsOf: lines)
         if emptied == true {
             out.append("Most of the screen is gone and nothing new is shown: it may still be loading. "
-                + "Wait for the element you expect with `sim-use wait`, then run `sim-use ui`. " + Self.newPageAdvice)
+                + Self.waitAdvice)
         }
         if aliasesUsable {
             if outcome == .changed { out.append("Your earlier @N still name the same elements; new elements have new numbers.") }

@@ -23,7 +23,7 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
 - *`sent, no change`, `not settled`, `result unknown`,* or text was entered: wait for the result if needed, then run `ui`. Do not send the action again before that.
 
 **Late results:** use `wait`, not `sleep`:
-- An element on the same page: `sim-use wait --label 'X'`, or `--absent` until it goes away.
+- **Same page:** `sim-use wait --label 'X' --device <id> && sim-use ui --device <id>`. Add `--absent` to wait for X to go away.
 - **Another page:** `sim-use wait --label 'X' --absent --device <id> && sim-use ui --device <id>` with a label unique to the old page that really goes away. Elements of the new page can appear while the old one is still listed, also when the action said `settled` (long animations). The new page can still be loading.
 - `wait` does not renumber your `@N`: if the screen changed during the wait, run `ui` before you use one.
 - Android: `wait` before you read right after a tap.

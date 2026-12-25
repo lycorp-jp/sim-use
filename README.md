@@ -381,7 +381,13 @@ sim-use wait --label "Done" --stable --device $UDID   # appears, then comes to r
 
 Selectors are `--id`, `--label`, `--label-contains`, `--label-regex` and `--value`, narrowed by `--element-type`; they match the names `ui` prints. `--timeout` defaults to 5 s. Stable is about the outline, not the pixels: two reads at least `--quiet` seconds apart (0.5 by default) list the same elements in the same places. An animation that changes no element does not delay it, a value that changes more slowly than `--quiet` does not prevent it, and it cannot know that a change is still to come, so after an action wait for its result first. On success `wait` prints what it found and how long it took; on a timeout it fails and says what the last read showed. It does not renumber the `@N` of your last `ui`; if the screen changed since then, read it again before you use them.
 
-When an action opens another page, wait for the old page to go away, not for the new one to appear: elements of the new page can be listed while the old page is still there.
+For a result on the same page, wait for the expected label and read the screen:
+
+```bash
+sim-use wait --label "Save" --device $UDID && sim-use ui --device $UDID
+```
+
+If the action opens another page, wait instead for the old page to go away, not for the new one to appear: elements of the new page can be listed while the old page is still there.
 
 ```bash
 sim-use wait --label "Only on the old page" --absent --device $UDID && sim-use ui --device $UDID
