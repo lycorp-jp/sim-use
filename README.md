@@ -74,6 +74,11 @@ the new outline. Do not retry at the old coordinates. Indistinguishable
 controls that trade places without changing the accessibility tree can
 still be mistaken for one another.
 
+On the iOS Simulator, they also refuse an `@N` or `#N` whose centre belongs to
+another control, such as a row behind a floating tab bar. The error names the
+control in front. If that control is inside the target, the tap is sent and a
+note names it.
+
 On Android, if `ui` shows only a WebView with no children, it reads again
 at 200 ms intervals, up to three more times. A blank page can still return
 only the WebView. An unnamed web text field can show `hint="Search"`.
