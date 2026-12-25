@@ -257,6 +257,30 @@ struct ReleaseScriptTests {
         #expect(result.output.contains("Missing architecture 'x86_64'"), "\(result.output)")
     }
 
+    // Mirror idb_build_identity with a fixture revision. A cache from before
+    // build stamps were introduced is still a valid source of test binaries.
+    private func fixtureStamp() async throws -> String {
+        try await CommandRunner.run("""
+        set -eo pipefail
+        shopt -s nullglob
+        xcodebuild -version
+        echo fixture
+        cat patches/idb/inputs.txt patches/idb/*.patch | shasum -a 256
+        """).output
+    }
+
+    private func copyIDBInputs(to root: URL) async throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        for name in ["XCFrameworks", "PrivateHeaders"] {
+            // copyItem copies a symlink as a symlink. Never corrupt a shared cache.
+            let source = URL(fileURLWithPath: "build_products/\(name)").resolvingSymlinksInPath()
+            try fm.copyItem(at: source, to: root.appendingPathComponent(name))
+        }
+        let stamp = try await fixtureStamp()
+        try write(stamp, to: "XCFrameworks/idb-build.txt", in: root)
+    }
+
     @Test("verify the inputs SwiftPM consumes, including both module slices", arguments: [
         "archive", "x86_64-apple-macos.swiftmodule", "module.modulemap", "CoreSimulator.tbd", "stamp"
     ])
@@ -264,11 +288,7 @@ struct ReleaseScriptTests {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let fm = FileManager.default
-        for name in ["XCFrameworks", "PrivateHeaders"] {
-            // copyItem copies a symlink as a symlink. Never corrupt a shared cache.
-            let source = URL(fileURLWithPath: "build_products/\(name)").resolvingSymlinksInPath()
-            try fm.copyItem(at: source, to: root.appendingPathComponent(name))
-        }
+        try await copyIDBInputs(to: root)
         let framework = root.appendingPathComponent(coreFramework)
         let target: URL
         var expected = missing
@@ -305,7 +325,7 @@ struct ReleaseScriptTests {
     func splitInstall(staleProject: Bool) async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let stamp = try String(contentsOfFile: "build_products/XCFrameworks/idb-build.txt", encoding: .utf8)
+        let stamp = try await fixtureStamp()
         try write(stamp, to: "derived/idb-build.txt", in: root)
         try write(staleProject ? "other checkout" : stamp,
                   to: "checkout/FBSimulatorControl.xcodeproj/idb-build.txt", in: root)
@@ -322,6 +342,7 @@ struct ReleaseScriptTests {
             }
         }
         let result = try await CommandRunner.run("scripts/build.sh install", environment: [
+            "IDB_GIT_REF": "fixture",
             "IDB_CHECKOUT_DIR": root.appendingPathComponent("checkout").path,
             "DERIVED_DATA_PATH": root.appendingPathComponent("derived").path,
             "BUILD_OUTPUT_DIR": root.appendingPathComponent("out").path,
@@ -342,7 +363,9 @@ struct ReleaseScriptTests {
         try write("#!/bin/bash\nexit 97\n", to: "bin/swift", in: root, executable: true)
         var environment = fixtureEnvironment(root)
         try write("fixture", to: "Package.swift", in: root)
-        let cache = URL(fileURLWithPath: "build_products")
+        let cache = root.appendingPathComponent("cache")
+        try await copyIDBInputs(to: cache)
+        environment["IDB_GIT_REF"] = "fixture"
         if validPackage {
             try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("build_products"), withDestinationURL: cache)
         }
