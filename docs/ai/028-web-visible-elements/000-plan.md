@@ -76,8 +76,8 @@ so with the advisory `web_element_limit`.
 
 - WebKit answers a hit-test on an empty part of a banner with the link under it.
   `ui` can list such a link, and a tap on it does not arrive. The search has the
-  same fault. The `banner.html` scenes of the baseline have these links as known
-  problems.
+  same fault, and this step can add more such links. The `banner.html` scenes of
+  the baseline have these links as known problems.
 - In a web view under a navigation bar, 3015 does not have the elements in the
   lowest part of the view, about 100 points. The search still covers that part.
 - When a panel of another process, such as a share sheet, reports its frames in
@@ -130,5 +130,7 @@ repeated.
   36,600 with this one, which is no difference. The outline of the page is 17%
   larger. The agents took 7 screenshots with the build before and 2 with this
   one.
-- **Banner:** `ui` lists the links under the empty parts of the banner with both
-  builds.
+- **Banner:** `ui` lists links under the empty parts of the banner with both
+  builds. On `banner.html` (iPhone 17 Pro, iOS 26.5) there are 3 such links in a
+  web view with the build before and 4 with this one. The step adds `link-7`. In
+  Safari there are 5 with both builds.
