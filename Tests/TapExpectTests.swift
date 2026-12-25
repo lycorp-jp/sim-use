@@ -43,7 +43,7 @@ struct TapExpectTests {
         let result = try await tap("-x 200 -y 400 --expect 'Order placed' --expect-timeout 2")
         #expect(result.exitCode == 1)
         #expect(result.output.contains("✓ Tap at (200.0, 400.0)"), "Output: \(result.output)")
-        #expect(result.output.contains("Error: The action was sent once, but after "), "Output: \(result.output)")
+        #expect(result.output.contains("Error: The action was sent once, but in 2s no element matched"), "Output: \(result.output)")
         #expect(result.output.contains("Hint: "), "Output: \(result.output)")
         #expect(try await tapCount() == "Tap Count: 1")
 
@@ -69,6 +69,18 @@ struct TapExpectTests {
         #expect(result.output.contains("Nothing was sent."), "Output: \(result.output)")
         #expect(try OutlineCache.read(udid: udid) == table)
         #expect(try await tapCount() == "Tap Count: 0")
+    }
+
+    // Only the deeper tree has "Week". The page stays the same after a tap.
+    @Test("an element of the deeper tree is not gone because the last ui did not read that tree")
+    func deepElementIsNotGone() async throws {
+        let udid = try #require(defaultSimulatorUDID)
+        try await TestHelpers.launchPlaygroundApp(to: "baseline-dense-controls")
+        let ui = try await TestHelpers.runSimUseCommand("ui --deep-read off", simulatorUDID: udid)
+        #expect(!ui.output.contains("\"Week\""))
+        let result = try await tap("--label Week --deep-read on --expect-gone Week --expect-timeout 2")
+        #expect(result.exitCode == 1, "Output: \(result.output)")
+        #expect(result.output.contains("did not go away for good"), "Output: \(result.output)")
     }
 
     @Test("the read before the tap does not give a number to the element that took the place")

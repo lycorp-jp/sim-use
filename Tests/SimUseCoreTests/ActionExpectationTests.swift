@@ -12,16 +12,18 @@ private struct ReadFailed: LocalizedError {
 private final class Stage: @unchecked Sendable {
     var time: TimeInterval = 0
     var failFrom: TimeInterval?
+    /// A deep read ends without the deeper tree from this time on.
+    var deepFailsFrom: TimeInterval?
     let screen: (TimeInterval) -> [Outline.Entry]
 
     init(screen: @escaping (TimeInterval) -> [Outline.Entry]) { self.screen = screen }
 
     /// Checks `before`, then watches the screen from the moment the action was sent.
     func run(
-        _ options: String..., before: [Outline.Entry], partial: Bool = false
+        _ options: String..., before: [Outline.Entry], deepFails: Bool = false
     ) async throws -> (settle: ActionObservation, expect: ExpectationResult) {
         let expectation = try #require(try ExpectOptions.parse(options).expectation)
-        let watch = try expectation.begin(before: snapshot(before, complete: !partial))
+        let watch = try expectation.begin(before: snapshot(before, complete: true, deepFails: deepFails))
         let result = await ActionSettle.observe(
             baseline: before.map(OutlineDiff.Item.init),
             settings: ActionSettle.Settings(quiet: 0.3, timeout: 3),
@@ -31,18 +33,19 @@ private final class Stage: @unchecked Sendable {
             fetch: { complete in
                 if let failFrom = self.failFrom, self.time >= failFrom { throw ReadFailed() }
                 let entries = self.screen(self.time)
+                let deepFails = self.deepFailsFrom.map { self.time >= $0 } ?? false
                 self.time += 0.1
-                return self.snapshot(entries, complete: complete)
+                return self.snapshot(entries, complete: complete, deepFails: deepFails)
             }
         )
         return (result.observation, watch.result(result.observation))
     }
 
-    private func snapshot(_ entries: [Outline.Entry], complete: Bool) -> WaitSnapshot {
+    private func snapshot(_ entries: [Outline.Entry], complete: Bool, deepFails: Bool) -> WaitSnapshot {
         let hasDeep = entries.contains { $0.deep == true }
         return WaitSnapshot(
-            appLabel: "Fixture", entries: complete ? entries : entries.filter { $0.deep != true },
-            comparesDeepElements: false, isPartial: hasDeep && !complete)
+            appLabel: "Fixture", entries: complete && !deepFails ? entries : entries.filter { $0.deep != true },
+            comparesDeepElements: false, isPartial: hasDeep && !complete, missesDeepElements: hasDeep && deepFails)
     }
 }
 
@@ -163,7 +166,7 @@ struct ActionExpectationTests {
         let old = entry("New order"), other = entry("Loading", at: 2, y: 200)
         let stage = Stage { (0.3..<0.7).contains($0) ? [other] : [old] }
         let (_, expect) = try await stage.run("--expect-gone", "New order", before: [old])
-        #expect(try #require(expect.failure).error.contains("an element still matches --expect-gone \"New order\""))
+        #expect(try #require(expect.failure).error.contains("the element of --expect-gone \"New order\" did not go away for good"))
         #expect(expect.gone == nil)
     }
 
@@ -177,7 +180,7 @@ struct ActionExpectationTests {
         let stuck = try await Stage { _ in [old, new] }
             .run("--expect", "Receipt", "--expect-gone", "New order", before: [old])
         #expect(stuck.expect.appeared != nil)
-        #expect(try #require(stuck.expect.failure).error.contains("an element still matches"))
+        #expect(try #require(stuck.expect.failure).error.contains("did not go away for good"))
         #expect(!(try #require(stuck.expect.failure).error.contains("no element matched")))
     }
 
@@ -190,7 +193,7 @@ struct ActionExpectationTests {
         let (settle, expect) = try await stage.run("--expect", "Order placed", before: [button])
         let failure = try #require(ActionFailure(expect: expect, settle: settle))
         #expect(failure.sent)
-        #expect(failure.message.hasPrefix("The action was sent once, but after 5."))
+        #expect(failure.message.hasPrefix("The action was sent once, but in 5s "))
         #expect(failure.message.hasSuffix("no element matched --expect \"Order placed\"."))
         #expect(try #require(failure.hint).contains("Do not send the action again"))
         #expect((5..<5.5).contains(stage.time))
@@ -207,6 +210,24 @@ struct ActionExpectationTests {
         let (_, expect) = try await stage.run("--expect", "Order placed", "--expect-timeout", "8", before: [button])
         #expect(expect.failure != nil)
         #expect((8..<8.5).contains(stage.time))
+    }
+
+    @Test("a read that starts after the timeout confirms nothing, but the screen still comes to rest", arguments: ["appears", "goes"])
+    func afterTimeout(_ part: String) async throws {
+        let stage = Stage { [button, placed] in ($0 < 0.7) == (part == "appears") ? [button] : [button, placed] }
+        let options = part == "appears" ? ["--expect", "Order placed"] : ["--expect-gone", "Order placed"]
+        let before = part == "appears" ? [button] : [button, placed]
+        let (settle, expect) = try await stage.run(options[0], options[1], "--expect-timeout", "0.2", before: before)
+        #expect(try #require(expect.failure).error.hasPrefix("The action was sent once, but in 0.2s "))
+        #expect(settle.outcome == .changed && settle.aliasesUsable)
+    }
+
+    @Test("an element that comes back after the timeout is not gone")
+    func comesBackLate() async throws {
+        let old = entry("New order"), other = entry("Loading", at: 2, y: 200)
+        let stage = Stage { $0 < 0.3 ? [other] : [old] }
+        let (_, expect) = try await stage.run("--expect-gone", "New order", "--expect-timeout", "0.2", before: [old])
+        #expect(expect.failure != nil)
     }
 
     @Test("a screen that cannot be read leaves the result unknown", arguments: [0, 2.0])
@@ -248,13 +269,41 @@ struct ActionExpectationTests {
 
     // MARK: - Elements of a deep read
 
-    @Test("an element of a deep read does not count when the read before the action was not complete")
-    func deepAfterPartial() async throws {
+    @Test("an element of a deep read proves nothing when the deep read before the action failed")
+    func deepAfterFailure() async throws {
         let deep = entry("Order placed", role: "StaticText", at: 2, y: 100, deep: true)
-        let after = Stage { [button] _ in [button, deep] }
-        #expect(try await after.run("--expect", "Order placed", before: [button, deep], partial: true).expect.failure != nil)
-        let complete = Stage { [button] _ in [button, deep] }
-        #expect(try await complete.run("--expect", "Order placed", before: [button]).expect.failure == nil)
+        let unclear = try await Stage { [button] _ in [button, deep] }
+            .run("--expect", "Order placed", before: [button, deep], deepFails: true)
+        #expect(try #require(unclear.expect.failure).error.contains("its result is unknown: the read before it did not get the deeper tree"))
+        let clear = try await Stage { [button] _ in [button, deep] }.run("--expect", "Order placed", before: [button])
+        #expect(clear.expect.failure == nil)
+    }
+
+    @Test("deep reads that fail after the action do not show that an element went away")
+    func deepFailureIsNotGone() async throws {
+        let deep = entry("New order", at: 2, deep: true)
+        let stage = Stage { [button] _ in [button, deep] }
+        stage.deepFailsFrom = 0
+        let (_, expect) = try await stage.run("--expect-gone", "New order", before: [button, deep])
+        #expect(expect.gone == nil)
+        #expect(try #require(expect.failure).error.contains("its result is unknown: the last read did not get the deeper tree"))
+    }
+
+    @Test("a quick read during a later movement does not take back that an element of a deep read is gone")
+    func deepGoneThenMovement() async throws {
+        let deep = entry("New order", at: 2, deep: true), late = entry("Total", at: 3, y: 200, deep: true)
+        // At rest without the element, then a movement right before the timeout.
+        let stage = Stage { [button, placed] in $0 < 0.05 ? [button, deep] : $0 < 0.95 ? [button, late] : [button, placed, late] }
+        let (settle, expect) = try await stage.run("--expect-gone", "New order", "--expect-timeout", "0.9", before: [button, deep])
+        #expect(expect.failure == nil)
+        #expect(settle.outcome == .changed)
+    }
+
+    @Test("an element of a deep read that really goes away is confirmed")
+    func deepGoes() async throws {
+        let deep = entry("New order", at: 2, deep: true)
+        let stage = Stage { [button] in $0 < 0.5 ? [button, deep] : [button] }
+        #expect(try await stage.run("--expect-gone", "New order", before: [button, deep]).expect.failure == nil)
     }
 
     @Test("a late element of a deep read is not older than the end of the watch")

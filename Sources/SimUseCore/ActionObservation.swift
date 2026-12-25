@@ -283,10 +283,11 @@ public enum ActionSettle {
         var isAtRest = false
         func read() async throws -> WaitSnapshot {
             reads += 1
+            let started = now() - start
             let snapshot = try await fetch(reads == 2 || isAtRest)
             isAtRest = snapshot.signature == previous
             previous = snapshot.signature
-            try expecting?.note(snapshot, at: now() - start)
+            try expecting?.note(snapshot, started: started, at: now() - start)
             return snapshot
         }
         var settled: Bool
@@ -350,6 +351,8 @@ public enum ActionSettle {
                 while !expecting.isMet, limit - (now() - start) > 0 {
                     if settled {
                         try await sleep(min(settings.pollInterval, limit - (now() - start)))
+                        // No read after the limit.
+                        guard limit - (now() - start) > 0 else { break }
                         let later = try await read()
                         guard later.signature != last.signature || later.isPartial else {
                             last = later

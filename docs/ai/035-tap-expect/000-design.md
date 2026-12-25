@@ -40,7 +40,7 @@ away. `--expect-id` and `--expect-label-contains` are other forms of
 | --- | --- | --- | --- |
 | Confirmed | 0 | once | `confirmed:` lines, then what changed |
 | Not seen in time | 1 | once | what changed, then the error |
-| Unknown: the screen could not be read after the tap | 1 | once | the error |
+| Unknown: the screen, or a necessary deeper tree, could not be read | 1 | once | the error |
 | The expectation cannot prove anything | 1 | **no** | the error |
 
 The tap is never sent again.
@@ -62,8 +62,13 @@ refuses such an expectation. That read must be of the screen that gets the tap:
 The read does not write the alias cache. The number of the caller names the
 same element as before, also when another element took its place.
 
-An element that only a deep read finds (023) does not count when the read
-before the tap was not a complete one, because it can have been there.
+### Elements of a deep read
+
+Some elements are only in the deeper tree (023). A read that did not get that
+tree cannot show that such an element was absent before the tap, or that it
+went away after the tap. This is so for a normal read and for a deep read that
+failed. The result is then "unknown" and not "confirmed". `--deep-read` is for
+the reads before and after the tap when a result is named.
 
 ### The reads after the tap
 
@@ -73,6 +78,8 @@ is at rest and the result is not there, it continues to read until the timeout.
 - `--expect` is met when **one** read has the element. A short message can be
   gone on the next read.
 - `--expect-gone` must hold on the **last** read. An element can come back.
+- A read that starts after the timeout confirms nothing, as in `wait`. It can
+  still show that an element came back.
 - After the result came, the screen gets up to 3 s to come to rest. A screen
   that does not rest is still a success, but gives no numbers.
 - The numbers and the changed lines come from the last read, as in 019.

@@ -11,15 +11,16 @@ public enum IOSSimActionSettle {
         let udid: String
         let baseline: ActionSettle.Baseline
 
-        /// Another way to read would show differences that the action did not make.
-        private var deepRead: DeepReadMode { baseline.deepRead ?? .auto }
+        /// How the screen is read, before and after the action.
+        let deepRead: DeepReadMode
 
         /// The form of a read that is compared. The alias cache is not
         /// written, so a read before the action leaves the caller's `@N`.
         func snapshot(_ fetched: AccessibilityFetcher.FetchResult, outline: Outline) -> WaitSnapshot {
             WaitSnapshot(
                 appLabel: outline.appLabel, entries: outline.entries, comparesDeepElements: false,
-                isPartial: fetched.deepRead?.isPartial(for: deepRead) == true)
+                isPartial: fetched.deepRead?.isPartial(for: deepRead) == true,
+                missesDeepElements: fetched.deepRead?.outcome == .failed)
         }
 
         /// A fresh, complete read before the action.
@@ -66,9 +67,12 @@ public enum IOSSimActionSettle {
         }
     }
 
-    /// Nil with `--no-wait`.
-    public static func begin(udid: String, options: SettleOptions) -> Watch? {
-        options.noWait ? nil : Watch(udid: udid, baseline: .read(udid: udid))
+    /// Nil with `--no-wait`. `deepRead` replaces the mode of the last read.
+    public static func begin(udid: String, options: SettleOptions, deepRead: DeepReadMode? = nil) -> Watch? {
+        guard !options.noWait else { return nil }
+        let baseline = ActionSettle.Baseline.read(udid: udid)
+        // Another way to read would show differences that the action did not make.
+        return Watch(udid: udid, baseline: baseline, deepRead: deepRead ?? baseline.deepRead ?? .auto)
     }
 
     /// The cache form and the text of the latest read, kept beside the

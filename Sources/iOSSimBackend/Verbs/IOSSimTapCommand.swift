@@ -204,7 +204,10 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     ) async throws -> ExecutionResult {
         let logger = SimUseLogger()
         // The caller's last read, before anything is sent.
-        let watch = IOSSimActionSettle.begin(udid: device.resolved, options: settle)
+        // An expected result needs the reads before and after the tap to be
+        // of the same kind, so a mode that the caller names is for both.
+        let watch = IOSSimActionSettle.begin(
+            udid: device.resolved, options: settle, deepRead: expectation == nil ? nil : deepRead)
         let deepReadMode = deepRead ?? .ofLastRead(udid: device.resolved)
         let jsonOutput = json.enabled
         let frameFilter = Self.frameFilter(from: targeting)

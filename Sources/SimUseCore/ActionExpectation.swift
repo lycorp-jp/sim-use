@@ -53,38 +53,45 @@ public struct ActionExpectation: Sendable, Equatable {
 /// Compares each read after the action with the expectation.
 public final class ExpectationWatch {
     let expectation: ActionExpectation
-    /// The first read showed no element that needs a deep read, because it
-    /// was not a complete one. Such an element can have been there before.
-    private let missesDeepElements: Bool
+    private let before: WaitSnapshot
     private let leaving: Outline.Entry?
     private let leavingIsDeep: Bool
 
     private var appeared: ExpectationResult.Element?
     private var gone: ExpectationResult.Element?
-    /// Seconds from the end of the action to the latest read.
-    private var latest: TimeInterval = 0
+    /// Why the reads can neither show nor exclude a part of the result.
+    private var unclearAppearance: String?
+    private var unclearLeaving: String?
 
     init(_ expectation: ActionExpectation, before: WaitSnapshot, leaving: [Outline.Entry]) {
         self.expectation = expectation
-        self.missesDeepElements = before.isPartial
+        self.before = before
         self.leaving = leaving.first
         self.leavingIsDeep = leaving.allSatisfy { $0.deep == true }
     }
 
-    func note(_ snapshot: WaitSnapshot, at seconds: TimeInterval) throws {
-        latest = seconds
+    /// `started` and `seconds` are the start and the end of the read. As in
+    /// `wait`, a read that starts after the timeout cannot confirm anything.
+    /// It can still show that an element came back.
+    func note(_ snapshot: WaitSnapshot, started: TimeInterval, at seconds: TimeInterval) throws {
+        let isInTime = started < expectation.timeout
         // One read is enough: a short message can be gone again on the next one.
-        if appeared == nil, let target = expectation.appears {
-            appeared = try target.selector.matches(in: snapshot.entries)
-                .first { !(missesDeepElements && $0.deep == true) }
-                .map { ExpectationResult.Element(role: $0.role, label: $0.label, frame: $0.frame, after: seconds) }
+        if appeared == nil, isInTime, let target = expectation.appears {
+            let matches = try target.selector.matches(in: snapshot.entries)
+            if let match = matches.first(where: { !(before.missesDeepElements && $0.deep == true) }) {
+                appeared = ExpectationResult.Element(role: match.role, label: match.label, frame: match.frame, after: seconds)
+            } else if !matches.isEmpty {
+                unclearAppearance = "the read before it did not get the deeper tree, so \(target.option) can have been there"
+            }
         }
         if let target = expectation.goes, let leaving {
-            // A partial read does not list the elements of a deep read.
-            let isGone = try target.selector.matches(in: snapshot.entries).isEmpty && !(snapshot.isPartial && leavingIsDeep)
-            if !isGone {
+            unclearLeaving = nil
+            if try !target.selector.matches(in: snapshot.entries).isEmpty {
                 gone = nil
-            } else if gone == nil {
+            } else if snapshot.missesDeepElements, leavingIsDeep {
+                // Not a sign that it came back: the next read decides.
+                unclearLeaving = "the last read did not get the deeper tree, so \(target.option) can still be there"
+            } else if gone == nil, isInTime {
                 gone = ExpectationResult.Element(role: leaving.role, label: leaving.label, frame: nil, after: seconds)
             }
         }
@@ -92,34 +99,42 @@ public final class ExpectationWatch {
 
     /// Whether the reads up to now show the full result.
     var isMet: Bool {
-        (expectation.appears == nil || appeared != nil) && (expectation.goes == nil || gone != nil)
+        metAt != nil && unclearLeaving == nil
     }
 
-    /// When the last part of the result came.
+    /// When the last part of the result came. The latest read can be unclear.
     var metAt: TimeInterval? {
-        isMet ? max(appeared?.after ?? 0, gone?.after ?? 0) : nil
+        guard expectation.appears == nil || appeared != nil, expectation.goes == nil || gone != nil else { return nil }
+        return max(appeared?.after ?? 0, gone?.after ?? 0)
     }
 
     public func result(_ settle: ActionObservation) -> ExpectationResult {
-        // An element that appeared stays a proof when a later read fails.
-        // One that went away can have come back.
-        let isUnknown = settle.outcome == .unknown && !(isMet && expectation.goes == nil)
-        guard isUnknown || !isMet else {
-            return ExpectationResult(appeared: appeared, gone: gone)
-        }
-        guard !isUnknown else {
-            return ExpectationResult(appeared: appeared, failure: .init(
-                error: "The action was sent once, but its result is unknown: the screen could not be read"
-                    + (settle.readError.map { " (\($0))" } ?? "") + ".",
+        func unknown(_ reason: String) -> ExpectationResult {
+            ExpectationResult(appeared: appeared, failure: .init(
+                error: "The action was sent once, but its result is unknown: \(reason).",
                 hint: "Run `sim-use ui` first. Do not send the action again before that."
             ))
         }
-        let time = String(format: "%.1f", latest)
+        // An element that appeared stays a proof when a later read fails.
+        // One that went away can have come back.
+        if settle.outcome == .unknown, !(isMet && expectation.goes == nil) {
+            return unknown("the screen could not be read" + (settle.readError.map { " (\($0))" } ?? ""))
+        }
+        guard !isMet else { return ExpectationResult(appeared: appeared, gone: gone) }
+
         var missing: [String] = []
-        if appeared == nil, let target = expectation.appears { missing.append("no element matched \(target.option)") }
-        if gone == nil, let target = expectation.goes { missing.append("an element still matches \(target.option)") }
+        if appeared == nil, unclearAppearance == nil, let target = expectation.appears {
+            missing.append("no element matched \(target.option)")
+        }
+        if gone == nil, unclearLeaving == nil, let target = expectation.goes {
+            missing.append("the element of \(target.option) did not go away for good")
+        }
+        guard !missing.isEmpty else {
+            return unknown([appeared == nil ? unclearAppearance : nil, unclearLeaving].compactMap { $0 }.joined(separator: ", and "))
+        }
+        let time = String(format: "%g", expectation.timeout)
         return ExpectationResult(appeared: appeared, gone: gone, failure: .init(
-            error: "The action was sent once, but after \(time)s \(missing.joined(separator: " and ")).",
+            error: "The action was sent once, but in \(time)s \(missing.joined(separator: " and ")).",
             hint: "Read what changed. Do not send the action again before you know what it did."
         ))
     }
