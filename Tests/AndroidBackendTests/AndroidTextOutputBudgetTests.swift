@@ -33,7 +33,7 @@ struct AndroidTextOutputBudgetTests {
 
     private func settings(
         subtitle: String = "Default apps", extra: [ElementNode] = [],
-        overlay: Bool = false, web: Bool = false
+        overlay: Bool = false, web: Bool = false, content: [ElementNode]? = nil
     ) -> ElementNode {
         func node(_ role: String, _ label: String, _ y: Int, _ height: Int,
                   id: String = "", clickable: Bool = false, children: [ElementNode] = []) -> ElementNode {
@@ -44,7 +44,7 @@ struct AndroidTextOutputBudgetTests {
                 clickable: clickable, children: children
             )
         }
-        let labels = [
+        let labels = content ?? [
             node("TextView", "Apps", 420, 50, id: "android:id/title"),
             node("ImageView", "", 480, 40, id: "android:id/icon"),
             node("TextView", subtitle, 530, 50)
@@ -81,6 +81,38 @@ struct AndroidTextOutputBudgetTests {
         """
         #expect(compact.text == expected)
         checkBudget(CommandOutput(stdout: compact.text), baseline: expected)
+    }
+
+    @Test func longPressOnOmittedContainerKeepsLabelsSeparate() {
+        func render(longClickable: Bool) -> Outline {
+            // A thin layout is omitted even when it handles long presses.
+            let bounds = ElementNode.Rect(left: 0, top: 420, right: 1080, bottom: 480)
+            let labels = ["Apps", "Default apps"].enumerated().map { i, text in
+                ElementNode(
+                    resourceId: "", package: "Settings", className: "android.widget.TextView",
+                    text: text, contentDescription: "",
+                    boundsInScreen: .init(left: 0, top: 420 + i * 30, right: 1080, bottom: 450 + i * 30)
+                )
+            }
+            let inner = ElementNode(
+                resourceId: "", package: "Settings", className: "android.widget.LinearLayout",
+                text: "", contentDescription: "", boundsInScreen: bounds,
+                longClickable: longClickable, children: labels
+            )
+            let outer = ElementNode(
+                resourceId: "", package: "Settings", className: "android.widget.FrameLayout",
+                text: "", contentDescription: "", boundsInScreen: bounds, children: [inner]
+            )
+            return AndroidOutlineRenderer.render(root: settings(content: [outer]), options: .init(compactListRows: true))
+        }
+
+        let passive = render(longClickable: false)
+        let active = render(longClickable: true)
+        #expect(passive.entries == active.entries)
+        #expect(active.entries.map(\.label) == ["", "Apps", "Default apps", "Sound"])
+        #expect(passive.text.contains(#"@1 #1  LinearLayout  "Apps" "Default apps""#))
+        #expect(active.text.contains(#"@2  TextView  "Apps""#))
+        #expect(active.text.contains(#"@3  TextView  "Default apps""#))
     }
 
     @Test func ambiguousOrInteractiveRowsStayExpanded() {
