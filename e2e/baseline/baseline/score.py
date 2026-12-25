@@ -132,11 +132,15 @@ def untested_codes(element: dict) -> frozenset[str]:
 
 
 def applicable(known: dict | None, element: dict) -> dict | None:
-    """The entry of scenes.json, unless it is about another kind of reference
-    than the one that the tool used for this element."""
-    if known is None or "ref" not in known or known["ref"] == (element["tap"] or {}).get("ref"):
-        return known
-    return None
+    """Restrict known problems to the matching reference and input error."""
+    if known is None or ("ref" in known and known["ref"] != (element["tap"] or {}).get("ref")):
+        return None
+    # A different command failure must not hide behind a known input failure.
+    entry = element.get("input")
+    if (entry and not entry["reported"] and "input_error" in known
+            and known["input_error"] not in entry.get("message", "")):
+        return {**known, "problems": [code for code in known["problems"] if code != "input-failed"]}
+    return known
 
 
 def triage(codes: list[str], known: dict | None, unknown: frozenset[str] = frozenset()) -> tuple[list[str], list[str], list[str]]:

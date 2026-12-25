@@ -74,6 +74,12 @@ the new outline. Do not retry at the old coordinates. Indistinguishable
 controls that trade places without changing the accessibility tree can
 still be mistaken for one another.
 
+On Android, if `ui` shows only a WebView with no children, it reads again
+at 200 ms intervals, up to three more times. A blank page can still return
+only the WebView. An unnamed web text field can show `hint="Search"`.
+Use the field's number or coordinates to tap it. The hint can be a
+placeholder, so `--label` does not match it.
+
 A successful full `ui --json` cache write supplies `data.snapshotId`.
 Each read gets a new ID. Numbers always use the latest full read on that
 device, even if another client made it. Internal checks leave it intact.

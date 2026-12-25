@@ -62,6 +62,7 @@ docs/ai/NNN-<slug>/
 | 024 | [tree-cycles](024-tree-cycles/000-investigation.md) | 2026-12-24 | `ui` crashed while Control Center was open, because an element was its own child; the walk skips a child that is above itself. |
 | 025 | [skill-updates](025-skill-updates/000-plan.md) | 2026-12-25 | Refresh unmodified user copies of the bundled skill on a release upgrade. [Verification](025-skill-updates/001-action.md), [release integrity](025-skill-updates/002-release-integrity.md) |
 | 026 | [screenshot-points](026-screenshot-points/000-plan.md) | 2026-12-25 | An iOS Simulator screenshot has the size and the orientation of the `ui` coordinates; `--full-resolution` gives the raw image. |
+| 027 | [android-webview](027-android-webview/000-investigation.md) | 2026-12-25 | Read a fresh Android WebView and show hints on unnamed web inputs. |
 
 ## History
 
