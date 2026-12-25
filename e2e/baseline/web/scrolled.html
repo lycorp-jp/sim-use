@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0
+     A page that is already scrolled. Its smallest link is under the status bar,
+     where a hit-test finds the clock; see README.md. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseline scrolled</title>
+<style>
+  body { margin: 0; background: #fff; font: 16px/20px -apple-system, sans-serif; }
+  /* The runner finds this square in a screenshot, to know where the page is. */
+  #marker { position: fixed; left: 0; top: 0; width: 24px; height: 24px; background: #f0f; }
+  main { width: 300px; margin: 32px auto 0; }
+  p { margin: 0 0 20px; }
+</style>
+<div id="marker" aria-hidden="true"></div>
+<main></main>
+<script src="scene.js"></script>
+<script>
+  const main = document.querySelector("main");
+  for (let index = 0; index < 60; index++) {
+    const line = document.createElement("p");
+    const link = document.createElement("a");
+    link.dataset.id = `link-${index}`;
+    link.dataset.role = "link";
+    link.href = "#";
+    link.textContent = index === 1 ? "One" : `Link ${index}`;
+    line.append(link);
+    main.append(line);
+  }
+  function publish() {
+    const elements = collect(document).filter(({ frame }) => frame[1] >= 0 && frame[1] < innerHeight);
+    // The bars of the browser can cover the last links.
+    for (const element of elements) if (element.frame[1] > innerHeight - 130) element.expect = "optional";
+    send("truth", { ratio: devicePixelRatio, marker: 24, area: [0, 0, innerWidth, innerHeight], elements });
+  }
+  scrollTo(0, 100);
+  addEventListener("resize", publish);
+  listen(document);
+  publish();
+</script>
+</html>

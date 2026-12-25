@@ -279,6 +279,13 @@
     "known": {}
   },
   {
+    "id": "ios-safari-scrolled",
+    "platform": "ios",
+    "screen": "safari",
+    "web": "scrolled.html",
+    "known": {}
+  },
+  {
     "id": "ios-web-view-banner",
     "platform": "ios",
     "screen": "baseline-web",
