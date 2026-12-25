@@ -35,7 +35,7 @@ private final class FakeDevice {
             try text.write(to: directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
         let script = directory.appendingPathComponent("adb")
-        try """
+        let text = """
         #!/bin/sh
         cd '\(directory.path)'
         shift 2
@@ -49,8 +49,15 @@ private final class FakeDevice {
           "shell am force-stop"*) : > ps ;;
           install*) \(install) ;;
         esac
-        """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        """
+        // Another process writes the file. When this process writes it, a child
+        // that a parallel test starts can inherit the open file, and Linux then
+        // refuses to run the script ("Text file busy").
+        let writer = try Process.run(
+            URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", #"printf '%s\n' "$1" > "$2" && chmod 755 "$2""#, "sh", text, script.path])
+        writer.waitUntilExit()
+        try #require(writer.terminationStatus == 0)
         adb = Adb(binaryPath: script.path)
     }
 
