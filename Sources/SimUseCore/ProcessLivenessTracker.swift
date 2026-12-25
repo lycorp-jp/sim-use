@@ -164,8 +164,8 @@ public final class ProcessLivenessTracker {
     /// stopped or installed, so that the change is not reported as a crash.
     /// Other apps keep their baseline and their pending events.
     public func accept(_ bundleId: String, from current: AppSnapshot) {
-        pending[bundleId] = nil
         guard let previous else { return }
+        pending[bundleId] = nil
         self.previous = AppSnapshot(
             appsByPid: previous.appsByPid.filter { $0.value != bundleId }
                 .merging(current.appsByPid.filter { $0.value == bundleId }) { _, new in new })
