@@ -95,15 +95,15 @@ public struct IOSSimKeySequenceCommand: SimUseExecutableCommand {
         logger.info().log("Pressing key sequence: \(parsedKeycodes)")
         logger.info().log("Delay between keys: \(keyDelay) seconds")
 
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [SimulatorHIDEvent] = []
         for (index, keycode) in parsedKeycodes.enumerated() {
-            events.append(FBSimulatorHIDEvent.shortKeyPress(UInt32(keycode)))
+            events.append(SimulatorHIDEvent.shortKeyPress(UInt32(keycode)))
             if index < parsedKeycodes.count - 1 && keyDelay > 0 {
-                events.append(FBSimulatorHIDEvent.delay(keyDelay))
+                events.append(SimulatorHIDEvent.delay(keyDelay))
             }
         }
 
-        let sequenceEvent = FBSimulatorHIDEvent.composite(events)
+        let sequenceEvent = SimulatorHIDEvent.composite(events)
         try await HIDInteractor.performHIDEvent(
             sequenceEvent,
             for: device.resolved,

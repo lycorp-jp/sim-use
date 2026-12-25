@@ -19,10 +19,10 @@ public protocol BatchConvertible {
 
 private func buildDelayedEvent(
     preDelay: Double?,
-    mainEvent: FBSimulatorHIDEvent,
+    mainEvent: SimulatorHIDEvent,
     postDelay: Double?
-) -> FBSimulatorHIDEvent {
-    var events: [FBSimulatorHIDEvent] = []
+) -> SimulatorHIDEvent {
+    var events: [SimulatorHIDEvent] = []
     if let preDelay, preDelay > 0 {
         events.append(.delay(preDelay))
     }
@@ -30,7 +30,7 @@ private func buildDelayedEvent(
     if let postDelay, postDelay > 0 {
         events.append(.delay(postDelay))
     }
-    return events.count == 1 ? events[0] : FBSimulatorHIDEvent.composite(events)
+    return events.count == 1 ? events[0] : SimulatorHIDEvent.composite(events)
 }
 
 extension IOSSimTapCommand: BatchConvertible {
@@ -146,7 +146,7 @@ extension IOSSimTapCommand: BatchConvertible {
 
         // A tap that names no duration holds like the discrete one does. The
         // hold is inside the event, so the step stays one mergeable event.
-        let tapEvent: FBSimulatorHIDEvent
+        let tapEvent: SimulatorHIDEvent
         if case .held(let hold) = IOSSimTapCommand.dispatch(for: duration) {
             tapEvent = .tapAt(x: resolvedPoint.x, y: resolvedPoint.y, duration: hold)
         } else {
@@ -175,7 +175,7 @@ extension IOSSimSwipeCommand: BatchConvertible {
             coords = (userCoords.startX, userCoords.startY, userCoords.endX, userCoords.endY)
         }
 
-        let swipeEvent = FBSimulatorHIDEvent.swipe(
+        let swipeEvent = SimulatorHIDEvent.swipe(
             coords.startX,
             yStart: coords.startY,
             xEnd: coords.endX,
@@ -217,7 +217,7 @@ extension IOSSimGestureCommand: BatchConvertible {
         let stroke = preset.strokes(screenWidth: visual.width, screenHeight: visual.height)[0]
         let coords = GestureOrientationMapping.hidStroke(stroke, calibration: calibration)
 
-        let gestureEvent = FBSimulatorHIDEvent.swipe(
+        let gestureEvent = SimulatorHIDEvent.swipe(
             coords.startX,
             yStart: coords.startY,
             xEnd: coords.endX,
@@ -243,8 +243,8 @@ extension IOSSimTouchCommand: BatchConvertible {
         } else {
             point = (pointX, pointY)
         }
-        let touchDownEvent = FBSimulatorHIDEvent.touch(direction: .down, x: point.x, y: point.y)
-        let touchUpEvent = FBSimulatorHIDEvent.touch(direction: .up, x: point.x, y: point.y)
+        let touchDownEvent = SimulatorHIDEvent.touch(direction: .down, x: point.x, y: point.y)
+        let touchUpEvent = SimulatorHIDEvent.touch(direction: .up, x: point.x, y: point.y)
 
         if touchDown && touchUp {
             let holdDelay = delay ?? 0.1
@@ -275,7 +275,7 @@ extension IOSSimButtonCommand: BatchConvertible {
             )
         }
         if let duration {
-            let composite = FBSimulatorHIDEvent.composite([
+            let composite = SimulatorHIDEvent.composite([
                 .button(direction: .down, button: hidButton),
                 .delay(duration),
                 .button(direction: .up, button: hidButton)
@@ -290,7 +290,7 @@ extension IOSSimButtonCommand: BatchConvertible {
 extension IOSSimKeyCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
         if let duration {
-            let composite = FBSimulatorHIDEvent.composite([
+            let composite = SimulatorHIDEvent.composite([
                 .keyboard(direction: .down, keyCode: UInt32(keycode)),
                 .delay(duration),
                 .keyboard(direction: .up, keyCode: UInt32(keycode))
@@ -306,7 +306,7 @@ extension IOSSimKeySequenceCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
         let parsedKeycodes = try parseCommaSeparatedIntsStrict(keycodesString, fieldName: "keycodes")
         let keyDelay = delay ?? 0.1
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [SimulatorHIDEvent] = []
 
         for (index, keycode) in parsedKeycodes.enumerated() {
             events.append(.shortKeyPress(UInt32(keycode)))
@@ -315,7 +315,7 @@ extension IOSSimKeySequenceCommand: BatchConvertible {
             }
         }
 
-        return [.hidMergeable(FBSimulatorHIDEvent.composite(events))]
+        return [.hidMergeable(SimulatorHIDEvent.composite(events))]
     }
 }
 
@@ -323,7 +323,7 @@ extension IOSSimKeyComboCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
         let parsedModifiers = try parseCommaSeparatedIntsStrict(modifiersString, fieldName: "modifier keycodes")
 
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [SimulatorHIDEvent] = []
         for modifier in parsedModifiers {
             events.append(.keyboard(direction: .down, keyCode: UInt32(modifier)))
         }
@@ -332,7 +332,7 @@ extension IOSSimKeyComboCommand: BatchConvertible {
             events.append(.keyboard(direction: .up, keyCode: UInt32(modifier)))
         }
 
-        return [.connectHardwareKeyboard, .hidMergeable(FBSimulatorHIDEvent.composite(events))]
+        return [.connectHardwareKeyboard, .hidMergeable(SimulatorHIDEvent.composite(events))]
     }
 }
 
@@ -394,7 +394,7 @@ extension IOSSimTypeCommand: BatchConvertible {
 
         switch context.typeSubmissionMode {
         case .composite:
-            return [.connectHardwareKeyboard, .hidMergeable(FBSimulatorHIDEvent.composite(hidEvents))]
+            return [.connectHardwareKeyboard, .hidMergeable(SimulatorHIDEvent.composite(hidEvents))]
         case .chunked:
             let chunkSize = max(1, context.typeChunkSize)
             var primitives: [BatchPrimitive] = [.connectHardwareKeyboard]
@@ -402,7 +402,7 @@ extension IOSSimTypeCommand: BatchConvertible {
             while start < hidEvents.count {
                 let end = min(start + chunkSize, hidEvents.count)
                 let chunkEvents = Array(hidEvents[start..<end])
-                primitives.append(.hidBarrier(FBSimulatorHIDEvent.composite(chunkEvents)))
+                primitives.append(.hidBarrier(SimulatorHIDEvent.composite(chunkEvents)))
                 start = end
             }
             return primitives

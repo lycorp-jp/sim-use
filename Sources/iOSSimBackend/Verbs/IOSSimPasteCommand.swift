@@ -456,8 +456,8 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
 
     private func press(at point: (x: Double, y: Double), duration: Double, session: HIDInteractor.Session?, logger: SimUseLogger) async throws {
         let durationNs = UInt64(duration * 1_000_000_000)
-        let down = FBSimulatorHIDEvent.touch(direction: .down, x: point.x, y: point.y)
-        let up = FBSimulatorHIDEvent.touch(direction: .up, x: point.x, y: point.y)
+        let down = SimulatorHIDEvent.touch(direction: .down, x: point.x, y: point.y)
+        let up = SimulatorHIDEvent.touch(direction: .up, x: point.x, y: point.y)
         try await performHIDEvent(down, session: session, logger: logger)
         do {
             try await HostWait.pause(for: .nanoseconds(durationNs))
@@ -500,7 +500,7 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
         try await press(at: hid, duration: 0.05, session: session, logger: logger)
     }
 
-    private func performHIDEvent(_ event: FBSimulatorHIDEvent, session: HIDInteractor.Session?, logger: SimUseLogger) async throws {
+    private func performHIDEvent(_ event: SimulatorHIDEvent, session: HIDInteractor.Session?, logger: SimUseLogger) async throws {
         if let session {
             try await HIDInteractor.performHIDEvent(event, in: session, logger: logger)
         } else {

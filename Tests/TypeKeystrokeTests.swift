@@ -9,7 +9,7 @@ import Testing
 // character's Shift travels with its key. No simulator needed.
 @Suite("Type keystrokes")
 struct TypeKeystrokeTests {
-    private func size(_ event: FBSimulatorHIDEvent) -> Int {
+    private func size(_ event: SimulatorHIDEvent) -> Int {
         if case .composite(let events) = event { return events.count }
         return 1
     }
@@ -27,8 +27,8 @@ struct TypeKeystrokeTests {
         let flat = try TextToHIDEvents.convertTextToHIDEvents(text)
         let grouped = try TextToHIDEvents.keystrokes(for: text)
         #expect(grouped.map(size).reduce(0, +) == flat.count)
-        #expect(String(describing: FBSimulatorHIDEvent.composite(flat))
-            == String(describing: FBSimulatorHIDEvent.composite(grouped.flatMap { event -> [FBSimulatorHIDEvent] in
+        #expect(String(describing: SimulatorHIDEvent.composite(flat))
+            == String(describing: SimulatorHIDEvent.composite(grouped.flatMap { event -> [SimulatorHIDEvent] in
                 if case .composite(let events) = event { return events }
                 return [event]
             })))

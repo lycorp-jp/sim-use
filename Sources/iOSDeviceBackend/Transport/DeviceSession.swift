@@ -131,8 +131,8 @@ public enum DeviceSession {
         /// The cross-platform `sim-use devices` row for this device.
         /// `udid` may be an ECID when AMDevice hasn't published the
         /// lockdown UDID yet (see `FBDevice.identity`) — surfaced as-is.
-        public var unifiedDevice: Device {
-            Device(
+        public var unifiedDevice: SimUseCore.Device {
+            SimUseCore.Device(
                 udid: udid,
                 name: name,
                 platform: .ios,
@@ -144,7 +144,7 @@ public enum DeviceSession {
     }
 
     @MainActor
-    public static func connectedDevices(logger: FBControlCoreLogger? = nil) async throws -> [DeviceSummary] {
+    public static func connectedDevices(logger: ControlCoreLogger? = nil) async throws -> [DeviceSummary] {
         let set = try deviceSet(logger: logger)
         return attachedDevices(set).map(summary(of:))
     }
@@ -154,7 +154,7 @@ public enum DeviceSession {
     /// verbs that hand the actual work to another channel (e.g. `screenshot`
     /// via `devicectl`).
     @MainActor
-    public static func resolveDevice(udid: String?, logger: FBControlCoreLogger? = nil) throws -> DeviceSummary {
+    public static func resolveDevice(udid: String?, logger: ControlCoreLogger? = nil) throws -> DeviceSummary {
         let set = try deviceSet(logger: logger)
         return summary(of: try resolve(udid, among: attachedDevices(set)))
     }
@@ -163,7 +163,7 @@ public enum DeviceSession {
     public static func withClient<Result>(
         udid: String?,
         connections poolSize: Int = 1,
-        logger: FBControlCoreLogger? = nil,
+        logger: ControlCoreLogger? = nil,
         body: (AXAuditClient) async throws -> Result
     ) async throws -> Result {
         let set = try deviceSet(logger: logger)
@@ -201,7 +201,7 @@ public enum DeviceSession {
     /// Nesting the contexts keeps each one scoped without hand-rolled cleanup.
     @MainActor
     private static func withConnections<Result>(
-        to device: FBDevice,
+        to device: Device,
         count: Int,
         body: ([DTXConnection]) async throws -> Result
     ) async throws -> Result {
@@ -228,12 +228,12 @@ public enum DeviceSession {
     /// attachment land.
     @MainActor
     private static func attachedDevices(
-        _ set: FBDeviceSet,
+        _ set: DeviceSet,
         timeout: TimeInterval = 5,
         emptyGrace: TimeInterval = 1
-    ) -> [FBDevice] {
+    ) -> [Device] {
         let deadline = Date().addingTimeInterval(timeout)
-        var attached: [FBDevice] = []
+        var attached: [Device] = []
         var discovery = AttachmentDiscovery<ObjectIdentifier>(emptyGrace: emptyGrace)
 
         while Date() < deadline {
@@ -250,7 +250,7 @@ public enum DeviceSession {
         return attached.isEmpty ? set.allDevices : attached
     }
 
-    private static func summary(of device: FBDevice) -> DeviceSummary {
+    private static func summary(of device: Device) -> DeviceSummary {
         DeviceSummary(
             udid: device.identity,
             name: device.name,
@@ -262,7 +262,7 @@ public enum DeviceSession {
     /// AMDevice does not publish the lockdown UDID until a session is opened,
     /// so a connected device is identified by its ECID until then. Accept
     /// either, and default to the only device when there is just one.
-    private static func resolve(_ identifier: String?, among devices: [FBDevice]) throws -> FBDevice {
+    private static func resolve(_ identifier: String?, among devices: [Device]) throws -> Device {
         guard !devices.isEmpty else { throw DeviceSessionError.noDevices }
         let available = devices.map(\.identity)
 
@@ -279,15 +279,15 @@ public enum DeviceSession {
     }
 
     @MainActor
-    private static func deviceSet(logger: FBControlCoreLogger?) throws -> FBDeviceSet {
-        try FBDeviceSet(
-            logger: logger ?? FBControlCoreGlobalConfiguration.defaultLogger,
+    private static func deviceSet(logger: ControlCoreLogger?) throws -> DeviceSet {
+        try DeviceSet(
+            logger: logger ?? ControlCoreGlobalConfiguration.defaultLogger,
             delegate: nil,
             ecidFilter: nil
         )
     }
 }
 
-extension FBDevice {
+extension Device {
     var identity: String { udid != "unknown" ? udid : uniqueIdentifier }
 }

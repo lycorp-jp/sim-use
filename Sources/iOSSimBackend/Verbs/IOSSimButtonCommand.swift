@@ -30,13 +30,13 @@ public enum ButtonType: String, CaseIterable, ExpressibleByArgument {
     case sideButton = "side-button"
     case siri
 
-    public var iosHidButton: FBSimulatorHIDButton? {
+    public var iosHidButton: SimulatorHIDButton? {
         switch self {
-        case .home:       return FBSimulatorHIDButton(rawValue: 2)
-        case .lock:       return FBSimulatorHIDButton(rawValue: 3)
-        case .applePay:   return FBSimulatorHIDButton(rawValue: 1)
-        case .sideButton: return FBSimulatorHIDButton(rawValue: 4)
-        case .siri:       return FBSimulatorHIDButton(rawValue: 5)
+        case .home:       return SimulatorHIDButton(rawValue: 2)
+        case .lock:       return SimulatorHIDButton(rawValue: 3)
+        case .applePay:   return SimulatorHIDButton(rawValue: 1)
+        case .sideButton: return SimulatorHIDButton(rawValue: 4)
+        case .siri:       return SimulatorHIDButton(rawValue: 5)
         case .back, .recents: return nil
         }
     }
@@ -156,14 +156,14 @@ public struct IOSSimButtonCommand: SimUseExecutableCommand {
             logger.info().log("Duration: \(duration) seconds")
         }
 
-        let buttonEvent: FBSimulatorHIDEvent
+        let buttonEvent: SimulatorHIDEvent
         if let duration {
-            let down = FBSimulatorHIDEvent.button(direction: .down, button: hidButton)
-            let delayEvent = FBSimulatorHIDEvent.delay(duration)
-            let up = FBSimulatorHIDEvent.button(direction: .up, button: hidButton)
-            buttonEvent = FBSimulatorHIDEvent.composite([down, delayEvent, up])
+            let down = SimulatorHIDEvent.button(direction: .down, button: hidButton)
+            let delayEvent = SimulatorHIDEvent.delay(duration)
+            let up = SimulatorHIDEvent.button(direction: .up, button: hidButton)
+            buttonEvent = SimulatorHIDEvent.composite([down, delayEvent, up])
         } else {
-            buttonEvent = FBSimulatorHIDEvent.shortButtonPress(hidButton)
+            buttonEvent = SimulatorHIDEvent.shortButtonPress(hidButton)
         }
 
         try await HIDInteractor.performHIDEvent(buttonEvent, for: device.resolved, logger: logger)

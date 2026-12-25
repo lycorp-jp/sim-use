@@ -98,14 +98,14 @@ public struct IOSSimKeyCommand: SimUseExecutableCommand {
             logger.info().log("Duration: \(duration) seconds")
         }
 
-        let keyEvent: FBSimulatorHIDEvent
+        let keyEvent: SimulatorHIDEvent
         if let duration {
-            let keyDownEvent = FBSimulatorHIDEvent.keyboard(direction: .down, keyCode: UInt32(keycode))
-            let delayEvent = FBSimulatorHIDEvent.delay(duration)
-            let keyUpEvent = FBSimulatorHIDEvent.keyboard(direction: .up, keyCode: UInt32(keycode))
-            keyEvent = FBSimulatorHIDEvent.composite([keyDownEvent, delayEvent, keyUpEvent])
+            let keyDownEvent = SimulatorHIDEvent.keyboard(direction: .down, keyCode: UInt32(keycode))
+            let delayEvent = SimulatorHIDEvent.delay(duration)
+            let keyUpEvent = SimulatorHIDEvent.keyboard(direction: .up, keyCode: UInt32(keycode))
+            keyEvent = SimulatorHIDEvent.composite([keyDownEvent, delayEvent, keyUpEvent])
         } else {
-            keyEvent = FBSimulatorHIDEvent.shortKeyPress(UInt32(keycode))
+            keyEvent = SimulatorHIDEvent.shortKeyPress(UInt32(keycode))
         }
 
         try await HIDInteractor.performHIDEvent(
