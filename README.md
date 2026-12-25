@@ -329,9 +329,15 @@ platform, use `--in` to exclude browser bars and fixed overlays, especially
 on long pages. Dismiss the keyboard if its bounds are unavailable.
 
 The search stops after six swipes or 15 seconds by default. Override these with
-`--max-scrolls` and `--timeout`. No movement, the apparent end of a list,
-a limit or an uncertain result all exit nonzero with a hint. If a swipe may
-have been sent, check `sim-use ui` before acting again.
+`--max-scrolls` and `--timeout`. The time limit covers the first screen and
+all swipes, including the wait for each screen to settle. A read already
+in progress can finish late. A late match gets no number. If reads are
+slow, allow more time. If the screen keeps changing, wait for it to settle
+before searching again.
+
+No movement, the apparent end of a list, a limit or an uncertain result
+all exit nonzero with a hint. If a swipe may have been sent, check
+`sim-use ui` before acting again.
 
 ### Text input
 
