@@ -10,16 +10,19 @@ struct UsageEnvelopeTests {
     }
 
     /// Not on the cooperative pool: the reads block until the CLI exits.
-    private func run(_ arguments: [String]) async throws -> Result {
+    private func run(_ arguments: [String], environment: [String: String] = [:]) async throws -> Result {
         try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async { continuation.resume(with: Swift.Result { try Self.runBlocking(arguments) }) }
+            DispatchQueue.global().async {
+                continuation.resume(with: Swift.Result { try Self.runBlocking(arguments, environment: environment) })
+            }
         }
     }
 
-    private static func runBlocking(_ arguments: [String]) throws -> Result {
+    private static func runBlocking(_ arguments: [String], environment: [String: String]) throws -> Result {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
         process.arguments = arguments
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         let output = Pipe(), errors = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
@@ -81,6 +84,24 @@ struct UsageEnvelopeTests {
         let result = try await run(arguments)
         try check(result, error: error, hint: hint)
         #expect(result.stderr.hasPrefix("Error: Unknown option '--json'"))
+    }
+
+    /// `daemon start` looks for the device in `validate()`. Both variables
+    /// make that fail on every machine.
+    @Test("a device that is not found while parsing is no usage error")
+    func deviceNotFound() async throws {
+        let noDevice = ["SIM_USE_DEVICE": "a", "SIM_USE_UDID": "b"]
+        let result = try await run(["daemon", "start", "--json"], environment: noDevice)
+        #expect(result.code == 1)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
+        #expect(Set(json.keys) == ["ok", "error"])
+        let error = try #require(json["error"] as? String)
+        #expect(error.hasPrefix("Both SIM_USE_DEVICE and SIM_USE_UDID are set."))
+        #expect(result.stderr == "Error: \(error)\n")
+
+        // The parser refuses this one, so the device is not what to correct.
+        let misplaced = try await run(["--json", "daemon", "start"], environment: noDevice)
+        try check(misplaced, error: "Unknown option '--json'", hint: "sim-use")
     }
 
     @Test("without a request for JSON, stdout stays empty and stderr is the same", arguments: [

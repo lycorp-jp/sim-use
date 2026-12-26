@@ -56,6 +56,8 @@ text with exit code 0.
 
 ## Limits
 
+- `daemon start` looks for the device in `validate()`. When it finds none, the
+  envelope has no `usage` and the exit code is 1, as for all other commands.
 - `android tap` without a target and `init --json` without `--client` are found
   in `run()`. They have an envelope without `usage`, and exit code 1, as before.
 - A caller that reads stdout and stderr as one stream gets the JSON and the text.

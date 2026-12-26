@@ -19,7 +19,9 @@ public enum CommandLineEntry {
         } catch {
             // `--help` and `--version` are thrown too, and stay plain text.
             if Root.exitCode(for: error) != .success {
-                writeEnvelope(usageError(error, of: Root.self))
+                writeEnvelope(isUsage(error, of: Root.self)
+                    ? usageError(error, of: Root.self)
+                    : CLIError(errorDescription: Root.message(for: error)))
             }
             Root.exit(withError: error)
         }
@@ -41,9 +43,15 @@ public enum CommandLineEntry {
         Darwin.exit(ExitCode.validationFailure.rawValue)
     }
 
-    private static func writeEnvelope(_ error: @autoclosure () -> UsageError) {
+    private static func writeEnvelope(_ error: @autoclosure () -> Error) {
         guard UsageError.wantsJSON(CommandLine.arguments.dropFirst()) else { return }
         JSONEnvelopeWriter.writeError(error())
+    }
+
+    /// False for a `validate()` that looks for the device and finds none:
+    /// the command line is right, and the exit code is not the one for usage.
+    private static func isUsage<Root: ParsableCommand>(_ error: Error, of _: Root.Type) -> Bool {
+        Root.exitCode(for: error) == .validationFailure
     }
 
     /// The parser stops at a `--json` that the root or a namespace does not
@@ -65,7 +73,7 @@ public enum CommandLineEntry {
         do {
             _ = try Root.parseAsRoot(command + ["--json"] + values)
             return UsageError(message: "`--json` must come after the command.", hint: "For example: `sim-use ui --json`.")
-        } catch where !rejectsJSON(error) && Root.exitCode(for: error) != .success {
+        } catch where !rejectsJSON(error) && isUsage(error, of: Root.self) {
             return describe(error)
         } catch {}
         do {
@@ -73,7 +81,7 @@ public enum CommandLineEntry {
             if !type(of: parsed).configuration.subcommands.isEmpty {
                 return UsageError(message: "`--json` needs a command.", hint: describe(error).hint)
             }
-        } catch where Root.exitCode(for: error) != .success {
+        } catch where isUsage(error, of: Root.self) {
             return describe(error)
         } catch {}
         // The command does not have the flag.
