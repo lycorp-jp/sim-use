@@ -130,21 +130,24 @@ public enum DisplayOrientation: String, CaseIterable, Codable, Sendable {
         native: NativePortraitSize,
         uiScale: UIPointScale = .identity
     ) -> CGPoint {
+        let ui = uiSize(native: native, uiScale: uiScale)
+        return clamp(intoUIMetric(turned(p, native: native), uiScale: uiScale), width: ui.width, height: ui.height)
+    }
+
+    /// The axis mapping of `framebufferToUI` alone. A point outside the screen stays outside.
+    func turned(_ p: CGPoint, native: NativePortraitSize) -> CGPoint {
         let w = native.width
         let h = native.height
-        let mapped: CGPoint
         switch self {
         case .portrait:
-            mapped = p
+            return p
         case .portraitUpsideDown:
-            mapped = CGPoint(x: w - p.x, y: h - p.y)
+            return CGPoint(x: w - p.x, y: h - p.y)
         case .landscapeRight:
-            mapped = CGPoint(x: p.y, y: w - p.x)
+            return CGPoint(x: p.y, y: w - p.x)
         case .landscapeLeft:
-            mapped = CGPoint(x: h - p.y, y: p.x)
+            return CGPoint(x: h - p.y, y: p.x)
         }
-        let ui = uiSize(native: native, uiScale: uiScale)
-        return clamp(intoUIMetric(mapped, uiScale: uiScale), width: ui.width, height: ui.height)
     }
 
     /// UI point → native-portrait axes. With the calibrated `uiScale`,

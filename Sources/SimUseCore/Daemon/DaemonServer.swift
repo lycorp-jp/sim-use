@@ -31,6 +31,7 @@ public final class DaemonServer {
     private let idleTimeout: TimeInterval
     private let simUseVersion: String
     private let connectionIdentity: String?
+    private let requestTimeout: Duration
     private let startTime = Date()
 
     private var listenFd: Int32 = -1
@@ -49,13 +50,31 @@ public final class DaemonServer {
     /// manual-nc testing.
     private var handleChain: Task<Void, Never>?
 
-    public init(
+    public convenience init(
         udid: String,
         idleTimeout: TimeInterval = 600,
         paths: DaemonPaths? = nil,
         simUseVersion: String? = nil,
         connectionIdentity: String? = nil
     ) {
+        self.init(
+            udid: udid, idleTimeout: idleTimeout, paths: paths, simUseVersion: simUseVersion,
+            connectionIdentity: connectionIdentity, requestTimeout: .seconds(2))
+    }
+
+    /// `requestTimeout` is for the whole request of a client. The read blocks
+    /// the main thread, so a client that connects and sends nothing holds up
+    /// everybody else for this long, also `_stop`, SIGTERM and the idle exit.
+    /// The CLI sends its request directly after it connects.
+    init(
+        udid: String,
+        idleTimeout: TimeInterval,
+        paths: DaemonPaths?,
+        simUseVersion: String?,
+        connectionIdentity: String?,
+        requestTimeout: Duration
+    ) {
+        self.requestTimeout = requestTimeout
         self.udid = udid
         // Captured at start from this process's environment (inherited
         // from the client that spawned the daemon) and reported in `_ping`
@@ -186,8 +205,15 @@ public final class DaemonServer {
         }
         resetIdleTimer()
 
-        guard let line = DaemonSocket.readLine(fd: fd), !line.isEmpty else {
-            logInfo("sim-use-daemon: empty request (conn=\(connectionId)), closing")
+        let received: Data?
+        do {
+            received = try DaemonSocket.readRequest(fd: fd, timeout: requestTimeout)
+        } catch {
+            logInfo("sim-use-daemon: no complete request (conn=\(connectionId), limit=\(requestTimeout)): \(error); closing")
+            return
+        }
+        guard let line = received, !line.isEmpty else {
+            logInfo("sim-use-daemon: empty or incomplete request (conn=\(connectionId)), closing")
             return
         }
         logInfo("sim-use-daemon: received request (conn=\(connectionId), \(line.count) bytes)")
