@@ -635,6 +635,11 @@ point in `ui`, for example when an iPhone app does not fill an iPad.
 
 ### Video streaming & recording
 
+For FFmpeg, use `--format h264` with `-f mpegts`. On both platforms, the
+default `mjpeg` stream starts with an HTTP status line and response headers.
+`ffmpeg -f mpjpeg` expects only the multipart body, so it cannot read this
+stream directly from a pipe or a saved file.
+
 ```bash
 # Native H.264 live stream (cross-platform) — the fastest path and the one to
 # reach for. H.264 in MPEG-TS on both platforms, with no host-side codec pass.
