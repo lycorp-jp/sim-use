@@ -384,6 +384,13 @@ public struct AccessibilityFetcher {
             perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
         }
+        if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
+            let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
+            if remaining.count > 0 {
+                tree = remaining.roots as NSArray
+                cutOffAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+            }
+        }
         // Recovery probes still return portrait key frames. Normalize the
         // final tree once, before the outline filters out off-screen keys.
         if calibration.orientation.swapsDimensions, let roots = tree as? [[String: Any]],
