@@ -72,14 +72,28 @@ public enum DaemonClient {
 
         // Fast path: a daemon already appears to be live.
         if case .probablyAlive = liveness {
-            do {
-                return try await sendClassifiedRequest(
+            func send() async throws -> Data {
+                try await sendClassifiedRequest(
                     command: command,
                     args: args,
                     connectionIdentity: identity,
                     paths: paths,
                     transientRetryDelay: transientRetryDelay
                 )
+            }
+            do {
+                do {
+                    return try await send()
+                } catch DaemonClientError.transportFailure("write", _, _) {
+                    // The daemon accepted the connection and closed it before
+                    // it had the whole request, so nothing was executed. It
+                    // does that to a client that is too slow, for example one
+                    // that was suspended. Such a daemon is healthy: a new one
+                    // would take its socket and leave it running until its
+                    // idle timeout. Only when this fails too, respawn.
+                    trace("write failed; connecting to the same daemon again")
+                    return try await send()
+                }
             } catch {
                 switch classifyFastPathFailure(error) {
                 case .surface(let surfaced):

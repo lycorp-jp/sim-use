@@ -137,10 +137,22 @@ public enum DaemonSocket {
     /// one-request-per-connection, so discarding anything past the
     /// first `\n` is safe.
     public static func readLine(fd: Int32, limit: Int = 8 * 1024 * 1024) -> Data? {
+        try? readLine(fd: fd, limit: limit, deadline: nil)
+    }
+
+    /// Like `readLine(fd:limit:)`, but throws `ETIMEDOUT` when the whole line
+    /// is not there after `timeout`. The time does not start again with each
+    /// byte.
+    static func readLine(fd: Int32, limit: Int = 8 * 1024 * 1024, timeout: Duration) throws -> Data? {
+        try readLine(fd: fd, limit: limit, deadline: .now + timeout)
+    }
+
+    private static func readLine(fd: Int32, limit: Int, deadline: ContinuousClock.Instant?) throws -> Data? {
         var buf = Data()
         buf.reserveCapacity(4096)
         var chunk = [UInt8](repeating: 0, count: 8192)
         while buf.count < limit {
+            if let deadline { try waitForInput(fd: fd, until: deadline) }
             let n = chunk.withUnsafeMutableBufferPointer { ptr -> Int in
                 Darwin.read(fd, ptr.baseAddress, ptr.count)
             }
@@ -158,6 +170,19 @@ public enum DaemonSocket {
             buf.append(contentsOf: chunk[0..<n])
         }
         return buf
+    }
+
+    private static func waitForInput(fd: Int32, until deadline: ContinuousClock.Instant) throws {
+        while true {
+            let left = ContinuousClock.now.duration(to: deadline)
+            guard left > .zero else { throw DaemonSocketError(op: "read", errno: ETIMEDOUT) }
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            // Rounded up, so the last part of a millisecond does not spin.
+            let milliseconds = Int32(clamping: Int64((left / .milliseconds(1)).rounded(.up)))
+            let result = poll(&pfd, 1, milliseconds)
+            // A closed peer or a broken socket is for the read to report.
+            if result > 0 || (result < 0 && errno != EINTR) { return }
+        }
     }
 
     /// Blocking write of the entire buffer. Returns (success, lastErrno).
