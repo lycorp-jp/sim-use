@@ -50,8 +50,9 @@ Only when the orientation is known to be landscape, which today is the open Duo:
    behind it, and in `landscape-left` its clock gets the hit at them.
 4. Turn the whole tree, set the root to 951x669, and only then search with
    hit-tests. The search then covers the whole screen, and the hits are turned
-   too. A hit stays when its frame shows that it has turned already: it is wider
-   than the portrait screen, or it contains only the visible point. An upright text
+   too. A hit stays when its frame shows that it has turned already: its right edge
+   is more than one point beyond the portrait screen, or it contains only the
+   visible point. An upright text
    is always turned, because the clock of Notification Center gets hits far outside
    its frame. Without this it was listed twice.
 
