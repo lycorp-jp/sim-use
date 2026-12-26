@@ -8,7 +8,12 @@ struct SideToolbar {
     private let service: Int
     private let address: String
     private let height: Double
-    private let column: Double
+    private let column: Int
+
+    // Match the whole-point centres that OutlineCache stores for a numbered tap.
+    private static func centre(_ frame: AccessibilityElement.Frame) -> Int {
+        Int(frame.x.rounded()) + Int(frame.width.rounded()) / 2
+    }
 
     init?(in roots: [AccessibilityElement]) {
         guard let root = roots.first, root.type == "Application", let app = root.pid else { return nil }
@@ -18,7 +23,7 @@ struct SideToolbar {
         }
         guard let share = native("ShareButton", "Button"), let service = share.pid, service != app,
               let first = share.frame, let open = native("OpenInSafariButton", "Button"), open.pid == service,
-              let last = open.frame, first.y + first.height <= last.y, abs(first.x - last.x) < 1 else { return nil }
+              let last = open.frame, first.y + first.height <= last.y, Self.centre(first) == Self.centre(last) else { return nil }
 
         // After a reboot the service sometimes omits the URL identifier.
         // Require a single updating address above the buttons in that same process.
@@ -33,7 +38,7 @@ struct SideToolbar {
         self.service = service
         self.address = address
         self.height = label.height
-        self.column = first.x
+        self.column = Self.centre(first)
     }
 
     func expanded(in roots: [AccessibilityElement]) -> Bool {
@@ -41,7 +46,7 @@ struct SideToolbar {
         // and text size changes rather than matching a specific font size.
         guard let after = SideToolbar(in: roots) else { return false }
         return after.app == app && after.service == service && after.address == address
-            && abs(after.column - column) < 1 && after.height > height * 1.25
+            && after.column == column && after.height > height * 1.25
     }
 
     /// A hint that a point probe alone cannot establish the state of the bar.

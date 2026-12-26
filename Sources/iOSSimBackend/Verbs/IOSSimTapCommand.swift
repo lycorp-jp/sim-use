@@ -286,9 +286,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     let (_, entry, payload) = try OutlineAliasResolver.resolveWithPayload(alias, udid: device.resolved)
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
-                    let inspect = checkToolbar && SideToolbar.possible(in: payload)
                     let (match, observation, innerControl) = try await verifiedTarget(
-                        entry, cached: payload, touch: touch, inspectWebTarget: inspect ? { toolbar = $0 } : nil
+                        entry, cached: payload, touch: touch, inspectWebTarget: checkToolbar ? { toolbar = $0 } : nil
                     ) { point in
                         try await AccessibilityFetcher.fetchAccessibilityInfo(
                             for: payload.udid, point: point, logger: logger, includeRaw: false, deepRead: deepReadMode)
@@ -565,7 +564,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
            let (snapshot, result, tree) = try? await observe(AccessibilityPoint(x: Double(entry.x), y: Double(entry.y))) {
             // Keep the coverage check. A hit on the page alone cannot tell
             // whether the address bar is already open.
-            if verification.matchesPoint(snapshot), inspectWebTarget == nil || tree.first?.traits?.contains("WebContent") != true {
+            if verification.matchesPoint(snapshot),
+               inspectWebTarget == nil || tree.first?.traits?.contains("WebContent") != true || !SideToolbar.possible(in: cached) {
                 return (entry, result, nil)
             }
             hit = tree.first

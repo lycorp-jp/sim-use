@@ -75,4 +75,49 @@ struct SideToolbarTapTests {
         #expect(json["ok"] as? Bool == false)
         #expect(json["settle"] != nil)
     }
+
+    @Test("A point miss uses the current toolbar; an ordinary hit needs no second read", arguments: [true, false])
+    func rotatedAlias(moved: Bool) async throws {
+        typealias Entry = OutlineCache.Payload.Entry
+        let target = Entry(aliases: .init(at: 1), role: "Button", label: "Pay", x: 140, y: 120, w: 80, h: 40, uniqueId: "pay")
+        let cached = OutlineCache.Payload(
+            version: 1, udid: "00000000-0000-0000-0000-000000000000", capturedAt: "", screen: .init(width: 669, height: 951),
+            entries: [target,
+                      Entry(aliases: .init(at: 2), role: "Button", label: "Share", x: 400, y: 850, w: 48, h: 48, uniqueId: "ShareButton"),
+                      Entry(aliases: .init(at: 3), role: "Button", label: "Open", x: 500, y: 850, w: 48, h: 48, uniqueId: "OpenInSafariButton")],
+            snapshotId: "previous", processID: 999999)
+        func button(at position: Int) -> String {
+            #"""
+            {"type":"Button","AXLabel":"Pay","AXUniqueId":"pay","traits":["WebContent"],"pid":999999,
+             "frame":{"x":\#(position),"y":\#(position),"width":80,"height":40}}
+            """#
+        }
+        // The two buttons have different widths but the same centre column.
+        let live = #"""
+            [{"type":"Application","pid":999999,"frame":{"x":0,"y":0,"width":951,"height":669},"children":[
+              \#(button(at: 200)),
+              {"type":"GenericElement","AXUniqueId":"URL","AXValue":"example.org","pid":42,
+               "frame":{"x":180,"y":23,"width":51,"height":14}},
+              {"type":"Button","AXUniqueId":"ShareButton","pid":42,
+               "frame":{"x":398,"y":488,"width":40,"height":48}},
+              {"type":"Button","AXUniqueId":"OpenInSafariButton","pid":42,
+               "frame":{"x":394,"y":596,"width":48,"height":48}}
+            ]}]
+            """#
+        var reads = 0
+        var toolbar: SideToolbar?
+        let (match, _, _) = try await IOSSimTapCommand.verifiedTarget(target, cached: cached, touch: .activation, inspectWebTarget: { toolbar = $0 }) { point in
+            reads += 1
+            let json = point == nil ? live : (moved ? "[]" : button(at: 100))
+            return AccessibilityFetcher.FetchResult(data: Data(json.utf8), calibration: nil)
+        }
+        #expect(reads == (moved ? 2 : 1))
+        #expect(match.x == (moved ? 240 : 140))
+        if moved {
+            let before = try #require(toolbar)
+            #expect(try before.expanded(in: page(20, pid: 999999)))
+        } else {
+            #expect(toolbar == nil)
+        }
+    }
 }
