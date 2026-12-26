@@ -83,6 +83,7 @@ docs/ai/NNN-<slug>/
 | 057 | [process-reminders](057-process-reminders/000-plan.md) | 2026-12-25 | Keep the first report of an app exit, but do not repeat a warning while the caller works in another app. |
 | 058 | [landscape-alert](058-landscape-alert/000-plan.md) | 2026-12-26 | Put the elements of a system alert at their visible place on a landscape screen. |
 | 059 | [orientation-from-simctl](059-orientation-from-simctl/000-plan.md) | 2026-12-26 | Ask simctl for the orientation when hit-tests and CoreDevice cannot give it. |
+| 060 | [duo-landscape-alert](060-duo-landscape-alert/000-plan.md) | 2026-12-26 | Put the elements of a system alert at their visible place on the open iPhone Duo in landscape. |
 
 ## History
 
