@@ -72,6 +72,11 @@ package struct ScrollRegion {
         return (content.isEmpty ? rows : content).map(\.frame)
     }
 
+    func hasContainer(in outline: Outline) -> Bool {
+        guard let front = try? front(in: outline) else { return false }
+        return containers.contains { $0.intersects(front) }
+    }
+
     /// The one area that the platform says can scroll.
     private func container(in front: CGRect) throws -> CGRect? {
         let areas = containers.map { $0.intersection(front) }.filter { !$0.isEmpty }

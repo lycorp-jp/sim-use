@@ -20,6 +20,8 @@ public struct ScrollResult: Codable {
         let role: String
         let label: String
         let frame: Outline.Frame
+        /// True for an element above or below the only list on the first screen. A row can have the same label.
+        var outsideList: Bool?
     }
 
     let scrolls: Int
@@ -28,7 +30,8 @@ public struct ScrollResult: Codable {
 
     package func output(for options: ScrollOptions) -> CommandOutput {
         let lines = matches.map {
-            "Found @\($0.aliases.at) \($0.role) \($0.label.debugDescription) after \(scrolls) "
+            "Found @\($0.aliases.at) \($0.role) \($0.label.debugDescription) "
+                + ($0.outsideList == true ? "outside the list " : "") + "after \(scrolls) "
                 + "\(scrolls == 1 ? "scroll" : "scrolls") \(options.direction.rawValue)."
         }
         return CommandOutput.lines(lines).adding(settle)
@@ -75,17 +78,20 @@ package struct ScrollScreen {
         }
     }
 
-    /// Joined lists do not include a text above or below them, which still scrolls with them.
-    /// A bar does not scroll: it has its own region, or is still where the first screen had it.
-    func textsAroundRows(in area: CGRect, first: ScrollScreen) throws -> [Outline.Entry] {
-        let bars = ["NavBar", "Toolbar", "TabBar", "SearchBar", "StatusBar", "Leading", "Trailing"]
+    /// The elements above or below the rows, such as a title or a link in a footer. A bar is not one of them.
+    func elementsAroundRows(in area: CGRect) throws -> [Outline.Entry] {
+        let bars = ["NavBar", "Toolbar", "TabBar", "SearchBar", "StatusBar", "Leading", "Trailing", "RadioButton", "Tab"]
         return entries(in: try region.front(in: outline)).filter { entry in
             let frame = entry.frame.scrollRect
             return (area.minX...area.maxX).contains(frame.midX) && !(area.minY...area.maxY).contains(frame.midY)
                 && !bars.contains(entry.region.kind) && !bars.contains(entry.role)
-                && !first.outline.entries.contains {
-                    $0.frame == entry.frame && $0.role == entry.role && $0.uniqueId == entry.uniqueId && $0.label == entry.label
-                }
+        }
+    }
+
+    func contains(_ entry: Outline.Entry) -> Bool {
+        outline.entries.contains {
+            $0.frame == entry.frame && $0.role == entry.role && $0.uniqueId == entry.uniqueId && $0.label == entry.label
+                && $0.value == entry.value
         }
     }
 
@@ -115,7 +121,7 @@ package struct ScrollScreen {
     }
 
     func publish(
-        matches: [Outline.Entry], count: Int, baseline: ActionSettle.Baseline, first: ScrollScreen,
+        matches: [Outline.Entry], outsideList: Bool = false, count: Int, baseline: ActionSettle.Baseline, first: ScrollScreen,
         seconds: Double, reads: Int, quiet: Double, home: URL
     ) throws -> ScrollResult {
         let result = ActionSettle.compare(
@@ -130,7 +136,7 @@ package struct ScrollScreen {
                                     "Run sim-use ui before using a number.")
             }
             return ScrollResult.Match(aliases: .init(at: number, list: entry.aliases.list), role: entry.role,
-                                      label: entry.label, frame: entry.frame)
+                                      label: entry.label, frame: entry.frame, outsideList: outsideList ? true : nil)
         }
         return ScrollResult(scrolls: count, matches: found, settle: count == 0 ? nil : observation)
     }
@@ -248,14 +254,25 @@ package enum ScrollEngine {
         var advanced = false
         var correction: ScrollFailure?
         var previous: ScrollScreen?
-        var joined = false
+        // Without a scroll container, the area is only the rows that the outline shows.
+        let isRowsOnly = fixed == nil && !first.region.hasContainer(in: first.outline)
         while let current = latest {
             guard now() < deadline else { throw timeout() }
             let rows = fixed == nil ? current.region.joinedRows(in: current.outline) : []
-            // The end of a page with joined lists can show only one list.
-            joined = joined || !rows.isEmpty
-            let shown = current.entries(in: area) + (joined ? try current.textsAroundRows(in: area, first: first) : [])
+            var shown = current.entries(in: area)
+            if isRowsOnly, count > 0 {
+                // An element that stays in its place does not scroll. The full frame of a row that is cut off can cover it.
+                shown = (shown + (try current.elementsAroundRows(in: area))).filter { !first.contains($0) }
+            }
             let matches = selector.isEmpty ? [] : try selector.matches(in: shown)
+            if isRowsOnly, count == 0, !selector.isEmpty, matches.isEmpty {
+                // Do not swipe for a target that is visible. On a page that does not scroll, a short swipe can tap a row.
+                let outside = try selector.matches(in: current.elementsAroundRows(in: area))
+                if !outside.isEmpty {
+                    return try current.publish(matches: outside, outsideList: true, count: 0, baseline: published, first: first,
+                                               seconds: now() - start, reads: reads, quiet: quiet, home: home)
+                }
+            }
             if let correction, matches.isEmpty { throw correction }
             let blocked = matches.lazy.compactMap {
                 current.region.obstruction(of: $0, in: area, outline: current.outline, previous: previous?.outline)

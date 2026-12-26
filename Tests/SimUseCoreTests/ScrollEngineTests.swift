@@ -23,9 +23,10 @@ private final class ScrollFixture {
     var changing = false
     var pages = [["First"], ["Second"], ["Goal"]]
     var region = ScrollRegion()
-    /// The list of each row.
+    /// The list of each row, or 0.
     var lists: [Int] = []
     var listsAfterSwipe: [Int]?
+    var bar: Outline.Entry?
     var barAfterSwipe: Outline.Entry?
     /// Lists that are not in one column make the area to scroll ambiguous.
     var twoColumns = false
@@ -35,12 +36,12 @@ private final class ScrollFixture {
     func screen(_ names: [String], deep: String? = nil) -> ScrollScreen {
         let lists = sent > 0 ? listsAfterSwipe ?? lists : lists
         var entries = names.enumerated().map { index, name in
-            Outline.Entry(aliases: .init(at: index + 1, list: lists.indices.contains(index) ? .init(scope: lists[index], index: 1)
+            Outline.Entry(aliases: .init(at: index + 1, list: lists.indices.contains(index) ? lists[index] == 0 ? nil : .init(scope: lists[index], index: 1)
                                              : hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
                           frame: .init(x: twoColumns && index % 2 == 1 ? 210 : 10, y: index * 50 + 100, width: 100, height: 40),
                           region: .init(kind: "Content"), states: [], uniqueId: name, deep: name == deep ? true : nil)
         }
-        if sent > 0, let barAfterSwipe { entries.append(barAfterSwipe) }
+        if let bar = sent > 0 ? barAfterSwipe ?? bar : bar { entries.append(bar) }
         if hasCover {
             entries.append(.init(aliases: .init(at: entries.count + 1), role: "Button", label: "Toolbar",
                                  frame: .init(x: coverX, y: 265, width: 50, height: 20),
@@ -172,12 +173,54 @@ struct ScrollEngineTests {
         #expect(fixture.sent == 0)
     }
 
-    @Test func aTargetOutsideAClearListDoesNotCount() async throws {
+    @Test func aTargetThatScrollsBelowTheOnlyListCounts() async throws {
         let fixture = ScrollFixture()
-        fixture.lists = [1, 1]
-        fixture.pages = [["First", "Second", "Goal"], ["Third", "Goal"]]
+        fixture.lists = [1, 1, 1]
+        fixture.listsAfterSwipe = [1, 1]
+        fixture.pages = [["A", "B", "C"], ["B", "C", "Goal"]]
         let result = try await fixture.run(["down", "--until", "Goal"])
         #expect(result.scrolls == 1)
+        #expect(result.matches.map(\.outsideList) == [nil])
+    }
+
+    /// A swipe on a short list that does not scroll can tap the row where it starts.
+    @Test func aVisibleTargetOutsideTheOnlyListNeedsNoSwipe() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1]
+        fixture.pages = [["First", "Second", "Goal"]]
+        let arguments = ["down", "--until", "Goal"]
+        let result = try await fixture.run(arguments)
+        #expect(fixture.sent == 0)
+        #expect(result.matches.map(\.outsideList) == [true])
+        #expect(try result.output(for: .parse(arguments)).stdout.hasPrefix(#"Found @3 Button "Goal" outside the list after 0 scrolls down."#))
+    }
+
+    /// The first page has a title "Goal" above the list. A row with the same name is visible, or comes later.
+    @Test(arguments: ["visible", "later", "later, --in"])
+    func aRowWithTheNameOfTheTitle(_ row: String) async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [0, 1, 1]
+        fixture.pages = [["Goal", "A", row == "visible" ? "Goal" : "B"], ["A", "B", "Goal"]]
+        let result = try await fixture.run(["down", "--until", "Goal"] + (row == "later, --in" ? ["--in", "0,145,200,200"] : []))
+        #expect(result.scrolls == (row == "later, --in" ? 1 : 0))
+        #expect(result.matches.map(\.frame.y) == [row == "later" ? 100 : 200])
+        #expect(result.matches.map(\.outsideList) == [row == "later" ? true : nil])
+    }
+
+    /// The bar is there from the start. After the swipe, the full frame of a row that is cut off covers it.
+    @Test(arguments: ["NavBar", "Toolbar", "TabBar", "a tab", "beside the rows", "a container"])
+    func aBarOutsideTheOnlyListDoesNotCount(_ bar: String) async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1, 1]
+        fixture.listsAfterSwipe = [1, 1, 1, 1]
+        fixture.pages = [["A", "B", "C"], ["B", "C", "D", "E"]]
+        fixture.bar = .init(aliases: .init(at: 9), role: bar == "a tab" ? "RadioButton" : "Button", label: "Goal",
+                            frame: .init(x: bar == "beside the rows" ? 200 : 20, y: 265, width: 60, height: 20),
+                            region: .init(kind: ["NavBar", "Toolbar", "TabBar"].contains(bar) ? bar : "Group"), states: [])
+        if bar == "a container" { fixture.region.containers = [CGRect(x: 0, y: 100, width: 200, height: 150)] }
+        let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(["down", "--until", "Goal"]) }
+        #expect(error?.errorDescription?.hasPrefix("scroll_end") == true)
+        #expect(fixture.sent == 2)
     }
 
     @Test func publishesOnlyFinalNumbers() async throws {

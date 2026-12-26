@@ -334,7 +334,13 @@ conditions apply to the same element. When several lists compete, give
 `--in x,y,width,height` in the visual coordinates of `ui` (iOS Simulator
 points or Android pixels). Both the swipe and the matched centres stay inside.
 When several lists compete, a target that is already visible is found without
-`--in`, in any of them. With one list, only that list is searched.
+`--in`, in any of them.
+
+With one list, a target above or below its rows counts too, such as a link in a
+footer or a button on a form. When it is on the first screen, nothing is sent and
+the output says `outside the list` (`outsideList` in JSON), because a row that is
+not visible yet can have the same name. To find such a row, add `--in` with the
+area of the list, or `--element-type`. Bars and tabs do not count.
 
 A page such as Settings › Accessibility mixes links, switches and headings, and
 `ui` numbers each kind as its own list. When these lists are in one column,
