@@ -336,6 +336,16 @@ points or Android pixels). Both the swipe and the matched centres stay inside.
 When several lists compete, a target that is already visible is found without
 `--in`, in any of them. With one list, only that list is searched.
 
+On an iOS Simulator page that is 600 points wide or more, such as on an iPad or
+an open iPhone Duo, `scroll up` and `scroll down` look for panes side by side.
+When only one has a list, a grid or a stack of buttons, it scrolls that one. When more than one can
+scroll, it sends nothing, and the error has a ready `--in` for each:
+
+```
+Error: scroll_region: The page has 2 parts side by side that can scroll.
+Hint: Choose one part: --in 20,0,280,669 (with "General") or --in 340,0,527,669 (with "About").
+```
+
 The first line gives the matching `@N`. In JSON, read `data.scrolls` (zero
 if already visible) and `data.matches`. To tap a unique match, use its
 `aliases.at` number in a separate `sim-use tap @N`. A match means the outline
@@ -373,7 +383,7 @@ A trailing LF sends Return on iOS and becomes part of the text sent to an Androi
 
 On iOS Simulators, `type` sends key presses and cannot tell whether a field received them. Run `sim-use ui` first: the field that receives the text has the `focused` tag.
 
-The key presses are those of a hardware keyboard. If the simulator shows its software keyboard, `type`, `ios key-combo` and the `type` and `key-combo` steps of `ios batch` connect the hardware keyboard first (Simulator's I/O > Keyboard > Connect Hardware Keyboard) and leave it connected, so the software keyboard hides. Without that, iOS takes Shift as the on-screen Shift key and capitals and symbols come out wrong.
+The key presses are those of a hardware keyboard. If the simulator shows its software keyboard, `type`, `ios key-combo` and the `type` and `key-combo` steps of `ios batch` connect the hardware keyboard first (Simulator's I/O > Keyboard > Connect Hardware Keyboard) and leave it connected, so the software keyboard hides. Without that, iOS takes Shift as the on-screen Shift key and capitals and symbols come out wrong. Known limit: on iOS 27.2, some apps can crash because of a UIKit problem when the hardware keyboard connects while the software keyboard is on the screen.
 
 On iOS Simulators, `type` sends one key press per character through whatever keyboard the simulator has active. With an input method that composes text (pinyin, kana), the keys go into the composition and the result is not the text you passed; use `paste` there.
 
@@ -527,7 +537,7 @@ sim-use keyboard-state --json --device $UDID # {"ok":true,"data":{"visible":true
 sim-use button home --device $UDID
 sim-use button lock --duration 2.0 --device $UDID     # long press
 sim-use button siri --device $UDID
-# Also: side-button, apple-pay
+# Also: side-button. apple-pay requires Indigo; DTUHID does not support it.
 ```
 
 ### Low-level keyboard (iOS-only)
@@ -599,10 +609,9 @@ to its lock screen. Single-display simulators rotate through a GSEvent
 sent to SpringBoard; the iPhone Duo rotates and folds through the
 vendor-defined HID reports that Device Hub's posture controls send.
 Device Hub does not need to be running: the reports go to the simulator's
-`dtuhidd`, which starts on demand. With Device Hub closed, sim-use also
-starts `dtuhidd` itself when touch input must reach the inner display or a
-Resize Mode scene, and rebuilds its HID connection once `dtuhidd` runs (an
-active `dtuhidd` disables the legacy keyboard path).
+`dtuhidd`, which starts on demand. The installed CoreSimulator selects
+the input transport even when Device Hub is closed. Touches on a secondary
+display or in Resize Mode require a DTUHID connection.
 
 ### Screenshot
 
@@ -740,7 +749,9 @@ The `--json` envelope carries the raw accessibility tree under `data.raw` by def
 
 **Web pages (iOS simulator).** Another process owns the elements of a web page, so `ui` finds them with hit-tests, and then adds the small controls that these missed from a list that iOS keeps. A missed text can still be absent. `--max-probes 0` turns off both.
 
-**Panels (iOS simulator).** `ui` does not list a row that a panel cuts off or that is behind a bar, because a tap at its centre arrives at something else. A note gives the number of these elements; scroll the panel to show them. On a screen with a web page this check does not run. `--max-probes 0` turns it off.
+**Panels (iOS simulator).** `ui` does not list an element that a panel cuts off or that is behind another control, such as a row behind a floating tab bar, because a tap on it arrives at something else. A note gives the number of these elements; scroll the panel to show them. A tap by label or id on such an element is refused and says so. On a screen with a web page this check does not run. `--max-probes 0` turns it off.
+
+**More content (Android).** When a list or page has content below the screen, the last line is ``More below: `sim-use scroll down`.`` It adds `--in x,y,width,height` when more than one area can scroll. `--json` has `data.moreBelow: true`. No such line is not proof of the end: `ui` says nothing when the app gives no reliable sign, for example in a grid, or for a native list when the bridge on the device is from an older version.
 
 The outline uses region banding (`[Top]` / `[Content]` / `[Bottom]` / declared `Group` regions; on an iPhone Duo, `[Trailing  x>=N]` / `[Leading  x<=N]` for the vertical bar of an iOS 27.1 SDK app) and `@N` / `#N` / `#N@M` / `#<id>` alias addressing. When the device is rotated, the `App:` header carries an orientation tag (e.g. `(landscape-right)`) and the `--json` envelope an `orientation` field.
 
@@ -783,7 +794,12 @@ sim-use daemon stop --all
 SIM_USE_NO_DAEMON=1 sim-use ui --device $UDID
 ```
 
-With `SIM_USE_NO_DAEMON=1`, every command runs in-process. iOS input such as `tap` and `key` fails instead of being lost when it needs the CoreDevice HID transport: while Device Hub is open, after `fold` or `rotate` started that transport, or when a touch targets a non-main display. Unset the variable to send the input through the daemon.
+With `SIM_USE_NO_DAEMON=1`, every command runs in-process. For iOS Simulator
+input, sim-use now waits for the DTUHID service to answer before it sends
+input on that transport. It can start the service even when Device Hub is
+closed. If the connection fails, the command fails instead of trying a
+different transport. A successful send is not an acknowledgment from the
+app. Check `ui` before repeating an action whose result is unclear.
 
 Daemons self-exit after 600 s of idle and log to `/tmp/sim-use-<uid>/<UDID>.log`. Streaming commands (`screenshot`, `record-video`, `stream-video`) always run in-process regardless.
 

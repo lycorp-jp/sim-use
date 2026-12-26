@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import CompanionUtilities
 import FBControlCore
 import AccessibilityPlatformTranslation
 import FBSimulatorControl
@@ -45,6 +44,8 @@ public struct AccessibilityFetcher {
         public let displayTag: String?
         /// Nil for a point query.
         public let deepRead: DeepReadReport?
+        /// The elements that the tree had and a tap cannot reach. They are not in `data`.
+        let leftOut: [AccessibilityElement]
 
         /// The active Resize Mode session, when `routing` is one.
         public var resizableSession: ResizableAppSession? {
@@ -60,6 +61,21 @@ public struct AccessibilityFetcher {
             displayTag: String? = nil,
             deepRead: DeepReadReport? = nil
         ) {
+            self.init(
+                data: data, calibration: calibration, advisory: advisory, routing: routing,
+                displayTag: displayTag, deepRead: deepRead, leftOut: [])
+        }
+
+        init(
+            data: Data,
+            calibration: OrientationCalibration?,
+            advisory: CommandAdvisory?,
+            routing: RoutingDisplay,
+            displayTag: String?,
+            deepRead: DeepReadReport?,
+            leftOut: [AccessibilityElement]
+        ) {
+            self.leftOut = leftOut
             self.data = data
             self.calibration = calibration
             self.advisory = advisory
@@ -133,8 +149,7 @@ public struct AccessibilityFetcher {
 
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         perf.stage("getSimulatorSet")
 
@@ -289,7 +304,12 @@ public struct AccessibilityFetcher {
                     display: rawDisplayFrame(in: rawRoots(of: info)),
                     probe: calibration.wrappedProbe(probe)
                 )
-                result = corrected.hit as NSDictionary
+                if calibration.orientation.swapsDimensions,
+                   let input = LandscapeInputView(roots: rawRoots(of: info), display: rootFrame) {
+                    result = input.placeHit(corrected.hit, at: point.cgPoint, using: calibration) as NSDictionary
+                } else {
+                    result = corrected.hit as NSDictionary
+                }
                 placeAdvisory = corrected.advisory
             }
             let data = try serializeAccessibilityInfo(result)
@@ -368,6 +388,7 @@ public struct AccessibilityFetcher {
 
         // The list of all elements takes seconds on a long web page.
         var cutOffAdvisory: CommandAdvisory?
+        var leftOut: [AccessibilityElement] = []
         if maxProbes > 0, alert == nil, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
             let remaining = try await CutOffElements.leaveOut(of: roots, logger: logger) {
@@ -376,17 +397,30 @@ public struct AccessibilityFetcher {
                     displayId: routing.accessibilityDisplayID, calibration: calibration)
             }
             tree = remaining.roots as NSArray
-            cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
-            perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
+            cutOffAdvisory = CutOffElements.advisory(count: remaining.removed.count)
+            if !remaining.removed.isEmpty {
+                leftOut = (try? JSONDecoder().decode([AccessibilityElement].self, from: serializeAccessibilityInfo(remaining.removed as NSArray))) ?? []
+            }
+            perf.note("cut off found=\(remaining.found) removed=\(remaining.removed.count)")
             perf.stage("cut off elements")
         }
+        var barAdvisory: CommandAdvisory?
         if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
             let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
             if remaining.count > 0 {
                 tree = remaining.roots as NSArray
-                cutOffAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+                barAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
             }
         }
+        // Recovery probes still return portrait key frames. Normalize the
+        // final tree once, before the outline filters out off-screen keys.
+        if calibration.orientation.swapsDimensions, let roots = tree as? [[String: Any]],
+           let input = LandscapeInputView(roots: roots, display: rootFrame) {
+            tree = [try await input.place(roots[0], using: calibration, probe: recoveryProbe)] as NSArray
+        }
+        let advisory = CollapsedAddressBar.advisory(
+            barAdvisory, remote: remoteAdvisory, others: [recovered.advisory, webAdvisory, cutOffAdvisory]
+        )
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {
@@ -395,8 +429,8 @@ public struct AccessibilityFetcher {
         }
         perf.finish()
         return FetchResult(
-            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory ?? webAdvisory ?? cutOffAdvisory, routing: routing,
-            displayTag: displayTag, deepRead: deepReport
+            data: data, calibration: calibration, advisory: advisory, routing: routing,
+            displayTag: displayTag, deepRead: deepReport, leftOut: leftOut
         )
     }
 
@@ -447,18 +481,27 @@ public struct AccessibilityFetcher {
             guard !visible.isEmpty else { return [] }
             let all = try list(CutOffElements.allElementsAttribute)
             let elements = Dictionary(all.map { (ID($0), $0) }, uniquingKeysWith: { first, _ in first })
-            var read: [ID: CutOffElements.Element] = [:]
+            func read(_ element: AXPTranslationObject) throws -> CutOffElements.Element? {
+                guard let values = try client.values([.frame, .label, .identifier], of: element),
+                      let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
+                return .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
+            }
+            func hitTest(_ point: CGPoint) throws -> AXPTranslationObject? {
+                try client.hitTest(calibration.probeCGPoint(point), display: displayId)
+            }
+            var known: [ID: CutOffElements.Element] = [:]
+            let keyboard = CutOffElements.keyboardArea(in: roots)
             let found = try CutOffElements.find(
-                all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
+                all: all.map(ID.init), visible: visible, display: display, keyboard: keyboard,
                 roots: roots,
                 frame: { id in
-                    guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
-                          let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
-                    read[id] = .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
-                    return frame
+                    known[id] = try elements[id].flatMap(read)
+                    return known[id]?.frame
                 },
-                hitTest: { try client.hitTest(calibration.probeCGPoint($0), display: displayId).map(ID.init) })
-            return found.compactMap { read[ID(all[$0])] }
+                hitTest: { try hitTest($0).map(ID.init) })
+            let cutOff = found.compactMap { known[ID(all[$0])] }
+            let suspects = CoveredElements.suspects(in: roots, except: cutOff, display: display, keyboard: keyboard)
+            return cutOff + (try CoveredElements.confirm(suspects) { try hitTest($0).flatMap(read) })
         }
     }
 
@@ -624,8 +667,7 @@ public struct AccessibilityFetcher {
         let perf = PerfLog.start()
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         guard let target = simulatorSet.allSimulators.first(where: { $0.udid == simulatorUDID }) else {
             throw CLIError(errorDescription: "Simulator with UDID \(simulatorUDID) not found in set.")
@@ -676,7 +718,7 @@ public struct AccessibilityFetcher {
 
     // MARK: - Calibration over the raw tree payload
 
-    private static func calibrate(
+    static func calibrate(
         info: AnyObject,
         native: NativePortraitSize?,
         probe: @escaping CollapsedChildrenRecovery.PointProbe,
@@ -685,10 +727,17 @@ public struct AccessibilityFetcher {
     ) async -> OrientationCalibration {
         let roots = rawRoots(of: info)
         let display = rawDisplayFrame(in: roots)
+        var rects = rawDiscriminatorRects(in: roots, display: display)
+        if let input = LandscapeInputView(roots: roots, display: display) {
+            // The editor belongs to the app, even when its input view reports
+            // portrait frames. Trying the farthest keys first can use up all
+            // three probes before reaching a single app control.
+            rects = [input.editor] + rects.filter { $0 != input.editor && input.display.contains($0) }
+        }
         return await OrientationCalibrator.calibrate(
             native: native,
             uiScreenSize: display.map { (width: $0.width, height: $0.height) },
-            discriminators: rawDiscriminatorRects(in: roots, display: display),
+            discriminators: rects,
             probe: probe,
             logger: logger,
             authoritative: authoritative
@@ -878,7 +927,9 @@ public enum CollapsedChildrenRecovery {
     ) async throws -> AnyObject {
         guard let rootArray = info as? NSArray else { return info }
 
-        let budget = ProbeBudget(maxProbes)
+        let toolbar = maxProbes > 0 ? SheetToolbar(rootArray) : nil
+        let reserved = toolbar == nil ? 0 : min(maxProbes, 3)
+        let budget = ProbeBudget(maxProbes - reserved)
         let tuning = Tuning(
             minCellSize: max(1, minCellSize),
             seedCellWidth: max(1, seedCellWidth),
@@ -914,7 +965,69 @@ public enum CollapsedChildrenRecovery {
                 )
             )
         }
+        if let toolbar {
+            await toolbar.fillGaps(in: &mutated[0], limit: reserved, probe: probe, seen: seen)
+        }
         return mutated as NSArray
+    }
+
+    // The dismiss region covers nine times the screen area. Its grid can
+    // exhaust the budget before the navigation bar gets a single hit-test.
+    // See docs/ai/051-sheet-toolbar/000-investigation.md.
+    private struct SheetToolbar {
+        let pid: NSNumber
+        let index: Int
+        let frame: CGRect
+
+        @MainActor
+        init?(_ roots: NSArray) {
+            guard roots.count == 1, let app = roots.firstObject as? [String: Any],
+                  app["role"] as? String == "AXApplication", let pid = app["pid"] as? NSNumber,
+                  let children = app["children"] as? [[String: Any]],
+                  let dismiss = children.first(where: {
+                      $0["AXUniqueId"] as? String == "PopoverDismissRegion" && $0["pid"] as? NSNumber == pid
+                  }), let region = rect(of: dismiss), region.minX < 0, region.minY < 0 else { return nil }
+
+            // Use the bar's own coordinates: the app root can still be in portrait.
+            let bars = children.indices.filter { i in
+                let node = children[i]
+                guard node["pid"] as? NSNumber == pid, shouldProbe(node),
+                      (node["children"] as? [[String: Any]])?.isEmpty == true,
+                      (node["traits"] as? [String])?.contains("Scrollable") == true,
+                      (node["AXUniqueId"] as? String)?.isEmpty == false,
+                      let frame = rect(of: node) else { return false }
+                return frame.width >= 4 * frame.height && region.contains(frame)
+            }
+            guard bars.count == 1, let index = bars.first, let frame = rect(of: children[index]) else { return nil }
+            self.pid = pid
+            self.index = index
+            self.frame = frame
+        }
+
+        @MainActor
+        func fillGaps(in app: inout [String: Any], limit: Int, probe: PointProbe, seen: SeenIdentitySet) async {
+            guard var children = app["children"] as? [[String: Any]],
+                  var items = children[index]["children"] as? [[String: Any]] else { return }
+            // The grid can put bar items under the dismiss region instead of the bar.
+            let known = children + children.flatMap { $0["children"] as? [[String: Any]] ?? [] }
+            let points = [frame.minX + frame.height, frame.maxX - frame.height, frame.midX]
+            var remaining = limit
+            for x in points where remaining > 0 {
+                let point = CGPoint(x: x, y: frame.midY)
+                let role = x == frame.midX ? "AXHeading" : "AXButton"
+                if known.contains(where: { $0["role"] as? String == role && rect(of: $0)?.contains(point) == true }) { continue }
+                remaining -= 1
+                guard var hit = try? await probe(point), hit["pid"] as? NSNumber == pid,
+                      hit["role"] as? String == role, let bounds = rect(of: hit),
+                      bounds.contains(point), frame.contains(bounds),
+                      let key = identityKey(for: hit), !seen.contains(key) else { continue }
+                seen.insert(key)
+                hit["synthesized"] = true
+                items.append(hit)
+            }
+            children[index]["children"] = items
+            app["children"] = children
+        }
     }
 
     /// Identity key for cross-parent dedup of synthesized hits. Returns `nil`

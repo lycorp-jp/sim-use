@@ -40,6 +40,9 @@ public struct DescribeUIResult: Codable, Equatable, Sendable {
     /// prepended to `outline`. Always `nil` on iOS and when no dialog is
     /// detected — Codable omits the key in that case, keeping it additive.
     public let crashDialog: CrashDialogSignal?
+    /// `true` when a list or page has content below the screen; the last line of `outline`
+    /// says the same. The key is absent otherwise, which is no proof of the end. Android only.
+    public let moreBelow: Bool?
 
     public init(
         platform: Platform,
@@ -51,7 +54,8 @@ public struct DescribeUIResult: Codable, Equatable, Sendable {
         appLabel: String,
         appPackage: String,
         snapshotId: String? = nil,
-        crashDialog: CrashDialogSignal? = nil
+        crashDialog: CrashDialogSignal? = nil,
+        moreBelow: Bool? = nil
     ) {
         self.platform = platform
         self.raw = raw
@@ -63,5 +67,6 @@ public struct DescribeUIResult: Codable, Equatable, Sendable {
         self.appPackage = appPackage
         self.snapshotId = snapshotId
         self.crashDialog = crashDialog
+        self.moreBelow = moreBelow
     }
 }

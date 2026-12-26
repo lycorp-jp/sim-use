@@ -1,0 +1,36 @@
+diff --git a/PrivateHeaders/AccessibilityPlatformTranslation/AccessibilityPlatformTranslation.tbd b/PrivateHeaders/AccessibilityPlatformTranslation/AccessibilityPlatformTranslation.tbd
+index 66d23feaf..2554fe638 100644
+--- a/PrivateHeaders/AccessibilityPlatformTranslation/AccessibilityPlatformTranslation.tbd
++++ b/PrivateHeaders/AccessibilityPlatformTranslation/AccessibilityPlatformTranslation.tbd
+@@ -1,11 +1,11 @@
+ --- !tapi-tbd
+ tbd-version: 4
+-targets: [ arm64-macos ]
++targets: [ arm64-macos, x86_64-macos ]
+ install-name: '/System/Library/PrivateFrameworks/AccessibilityPlatformTranslation.framework/Versions/A/AccessibilityPlatformTranslation'
+ current-version: 0
+ compatibility-version: 0
+ exports:
+-  - targets: [ arm64-macos ]
++  - targets: [ arm64-macos, x86_64-macos ]
+     objc-classes:
+       - AXPMacPlatformElement
+       - AXPTranslationObject
+diff --git a/PrivateHeaders/CoreSimulator/CoreSimulator.tbd b/PrivateHeaders/CoreSimulator/CoreSimulator.tbd
+index 9091276bb..3658d7e06 100644
+--- a/PrivateHeaders/CoreSimulator/CoreSimulator.tbd
++++ b/PrivateHeaders/CoreSimulator/CoreSimulator.tbd
+@@ -1,11 +1,11 @@
+ --- !tapi-tbd
+ tbd-version: 4
+-targets: [ arm64-macos ]
++targets: [ arm64-macos, x86_64-macos ]
+ install-name: '/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/CoreSimulator'
+ current-version: 0
+ compatibility-version: 0
+ exports:
+-  - targets: [ arm64-macos ]
++  - targets: [ arm64-macos, x86_64-macos ]
+     objc-classes:
+       - SimDevice
+       - SimDeviceDarwinNotificationToken

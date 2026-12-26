@@ -68,13 +68,13 @@ extension Simulator {
     func legacyAccessibilityElement(at point: CGPoint, nestedFormat: Bool, displayId: UInt32 = 0, includeRaw: Bool = false) async throws -> AnyObject {
         OperationStats.count { $0.pointReads += 1 }
         return try await withTranslatorClient { client in
-            guard let element = try client.hitTest(point, display: displayId) else { throw FBAccessibilityError.noTranslationObject }
+            guard let element = try client.hitTest(point, display: displayId) else { throw SimulatorReadError.noTranslationObject }
             return try AccessibilityTreeReader(includeRaw: includeRaw, read: client.values).element(element, nested: nestedFormat) as AnyObject
         }
     }
 
     private func withTranslatorClient<T>(_ body: (TranslatorClient) async throws -> T) async throws -> T {
-        guard state == .booted else { throw FBAccessibilityError.simulatorNotBooted(description: "\(self)") }
+        guard state == .booted else { throw SimulatorReadError.simulatorNotBooted(description: "\(self)") }
         try SimulatorControlFrameworkLoader.accessibilityFrameworks.loadPrivateFrameworks(logger)
         let client = TranslatorClient(device: device, clientType: AccessibilityClientType.current)
         return try await AccessibilityRead.requests(udid: udid) { try await body(client) }
@@ -88,7 +88,23 @@ extension Simulator {
             read: read,
             recover: {
                 do {
-                    try await accessibilityElementForFrontmostApplication().close()
+                    // Recheck with the default client before acting on a stale
+                    // test-client root. A transient empty tree is not a crash.
+                    let probe = TranslatorClient(device: device, clientType: 0)
+                    let root = try probe.frontmostApplication(display: 0)
+                    if let root, AccessibilityTreeReader.frame(in: try probe.values([.frame], of: root) ?? [:]) != .zero {
+                        return
+                    }
+                    let services = try? await launchCtl.listServices()
+                    try Task.checkCancellation()
+                    if try FrontmostApplicationReader.requiresRestart(rootPID: root?.pid, services: services) {
+                        do {
+                            _ = try await launchCtl.stopService(withName: "com.apple.CoreSimulator.bridge")
+                        } catch {
+                            try Task.checkCancellation()
+                            throw SimulatorReadError.restartFailed
+                        }
+                    }
                 } catch {
                     throw FrontmostAccessibilityError.mapping(error, udid: udid)
                 }
@@ -100,12 +116,24 @@ extension Simulator {
 }
 
 enum FrontmostApplicationReader {
+    /// As in the previous bridge, a missing root is an error, not evidence
+    /// for a restart. A zero-frame root needs a live launchd owner.
+    static func requiresRestart(rootPID: pid_t?, services: [String: pid_t?]?) throws -> Bool {
+        guard let rootPID else {
+            if let services, (services["com.apple.SpringBoard"] ?? nil) == nil {
+                throw SimulatorReadError.springBoardNotRunning
+            }
+            throw SimulatorReadError.noTranslationObject
+        }
+        return services?.values.contains(rootPID) != true
+    }
+
     /// Finds the frontmost application and reads it. Nil when there is none.
     ///
     /// After a crash of SpringBoard, the accessibility bridge of the simulator
     /// can stay bound to the dead process: it gives no application, or one
-    /// without a frame. idb finds this state, restarts the bridge or says what
-    /// is wrong. So in that case idb looks first (`recover`), and then the read
+    /// without a frame. The recovery probe checks the root owner,
+    /// restarts the bridge if necessary, and then the read
     /// is repeated one time.
     static func read<Root, Value>(
         find: () throws -> Root?, read: (Root) throws -> (Value, hasFrame: Bool), recover: () async throws -> Void
@@ -152,9 +180,30 @@ public struct FrontmostAccessibilityError: LocalizedError, HintProviding, Equata
 
     /// `noTranslationObject` becomes this error; every other error passes through.
     static func mapping(_ error: Error, udid: String) -> Error {
-        if case FBAccessibilityError.noTranslationObject = error {
+        if case SimulatorReadError.noTranslationObject = error {
             return FrontmostAccessibilityError(udid: udid)
         }
         return error
+    }
+}
+
+// Keep the descriptions used to classify errors in the daemon protocol.
+enum SimulatorReadError: LocalizedError, Equatable {
+    case springBoardNotRunning
+    case restartFailed
+    case simulatorNotBooted(description: String)
+    case noTranslationObject
+
+    var errorDescription: String? {
+        switch self {
+        case .springBoardNotRunning:
+            return "SpringBoard is not running on the simulator, so there is no frontmost application to describe. Boot/relaunch the simulator (or restart SpringBoard) and retry."
+        case .restartFailed:
+            return "SpringBoard has crashed; could not restart com.apple.CoreSimulator.bridge to recover the frontmost application's accessibility hierarchy."
+        case .simulatorNotBooted(let description):
+            return "Cannot run accessibility commands against \(description) as it is not booted"
+        case .noTranslationObject:
+            return "No translation object returned for simulator. This means you have likely specified a point onscreen that is invalid or invisible due to a fullscreen dialog"
+        }
     }
 }

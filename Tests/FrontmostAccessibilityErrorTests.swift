@@ -13,15 +13,28 @@ import Testing
 struct FrontmostAccessibilityErrorTests {
     @Test("noTranslationObject maps to the frontmost error for that simulator")
     func mapsNoTranslationObject() {
-        let mapped = FrontmostAccessibilityError.mapping(FBAccessibilityError.noTranslationObject, udid: "UDID-1")
+        let mapped = FrontmostAccessibilityError.mapping(SimulatorReadError.noTranslationObject, udid: "UDID-1")
         #expect(mapped as? FrontmostAccessibilityError == FrontmostAccessibilityError(udid: "UDID-1"))
+    }
+
+    @Test("only a stale, zero-frame root calls for a bridge restart")
+    func recovery() throws {
+        let running: [String: pid_t?] = ["com.apple.SpringBoard": 100, "app": 101]
+        #expect(try FrontmostApplicationReader.requiresRestart(rootPID: 102, services: running))
+        #expect(try !FrontmostApplicationReader.requiresRestart(rootPID: 101, services: running))
+        #expect(throws: SimulatorReadError.noTranslationObject) {
+            try FrontmostApplicationReader.requiresRestart(rootPID: nil, services: running)
+        }
+        #expect(throws: SimulatorReadError.springBoardNotRunning) {
+            try FrontmostApplicationReader.requiresRestart(rootPID: nil, services: ["com.apple.SpringBoard": nil])
+        }
     }
 
     @Test("other errors pass through unchanged")
     func passesOtherErrorsThrough() {
-        let mapped = FrontmostAccessibilityError.mapping(FBAccessibilityError.springBoardNotRunning, udid: "UDID-1")
+        let mapped = FrontmostAccessibilityError.mapping(SimulatorReadError.springBoardNotRunning, udid: "UDID-1")
         #expect(mapped as? FrontmostAccessibilityError == nil)
-        #expect(mapped.localizedDescription == FBAccessibilityError.springBoardNotRunning.localizedDescription)
+        #expect(mapped.localizedDescription == SimulatorReadError.springBoardNotRunning.localizedDescription)
     }
 
     @Test("the description still classifies as transient so a fresh boot gets its retry")

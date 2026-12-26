@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 @preconcurrency import FBControlCore
+import CoreImage
+import CoreVideo
+import FBVideoCore
 import FBSimulatorControl
+import FBSimulatorVideo
 import Foundation
 import SimUseCore
 
@@ -27,25 +31,22 @@ struct NativeVideoCapture {
         }
     }
 
-    let stream: any FBVideoStream
+    let stream: any VideoStreamOperation
 
     static func start(
         on simulator: Simulator, source: CaptureSource?, output: Output,
         quality: Int, scale: Double, to consumer: any DataConsumer
     ) async throws -> Self {
-        let configuration = output.configuration(quality: quality, scale: scale)
-        let stream: any FBVideoStream
-        if let source {
-            // This pin addresses framebuffer ports by their unrotated pixel size.
-            stream = try await simulator.createStream(
-                configuration: configuration,
-                displayPixelWidth: source.pixelWidth,
-                displayPixelHeight: source.pixelHeight,
-                sourceCrop: source.crop,
-                to: consumer
-            )
-        } else {
-            stream = try await simulator.createStream(configuration: configuration, to: consumer)
+        let settings = output.configuration(quality: quality, scale: scale)
+        let configuration = VideoStreamConfiguration(
+            format: settings.format, encodeOptions: settings.encodeOptions,
+            display: source.map { .display(uniqueID: $0.displayUniqueID) } ?? .main
+        )
+        let framebuffer = try await simulator.framebuffer.connect(display: configuration.display)
+        let stream = SimulatorVideoStream(framebuffer: framebuffer, configuration: configuration, logger: simulator.logger)
+        let crop = try source?.crop.map(NativeFrameCrop.init)
+        try await stream.startNativeCapture(to: consumer) { frame in
+            try crop?.apply(to: frame) ?? frame
         }
         return Self(stream: stream)
     }
@@ -62,6 +63,9 @@ struct NativeVideoCapture {
         let completion = Task { [stream] in
             do {
                 try await stream.awaitCompletion()
+            } catch is CancellationError where Task.isCancelled {
+                // We cancelled the waiter because stop already failed.
+                return
             } catch {
                 FileHandle.standardError.write(Data("Stream terminated with error: \(error)\n".utf8))
                 failure.set(error)
@@ -75,8 +79,9 @@ struct NativeVideoCapture {
             try await stream.stopStreaming()
         } catch {
             // A failed stop need not signal completion. Never wait for it here.
+            let cause = failure.first ?? error
             completion.cancel()
-            throw failure.first ?? error
+            throw cause
         }
         await completion.value
         if let error = failure.first { throw error }
@@ -86,5 +91,47 @@ struct NativeVideoCapture {
         while !Task.isCancelled && !flag.isCancelled() {
             try? await cancellableSleep(seconds: 0.1, flag: flag)
         }
+    }
+}
+
+/// Resize Mode draws the scene at the top left of a much larger surface.
+/// Crop before either scaler sees the frame. A missing buffer must not leak
+/// a full desktop-sized frame into a stream with fixed dimensions.
+// Core Video pools and CIContext can be used from multiple threads. The stream
+// actor serializes calls and each call leases a separate output buffer.
+struct NativeFrameCrop: @unchecked Sendable {
+    private let rect: CGRect
+    private let context = CIContext()
+    private let pool: CVPixelBufferPool
+
+    init(_ rect: CGRect) throws {
+        let attributes: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: Int(rect.width),
+            kCVPixelBufferHeightKey as String: Int(rect.height),
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ]
+        var pool: CVPixelBufferPool?
+        guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool) == kCVReturnSuccess, let pool else {
+            throw CLIError(errorDescription: "Could not allocate the Resize Mode video buffer pool.")
+        }
+        self.rect = rect
+        self.pool = pool
+    }
+
+    func apply(to frame: CVPixelBuffer) throws -> CVPixelBuffer {
+        var result: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &result) == kCVReturnSuccess, let result else {
+            throw CLIError(errorDescription: "Could not allocate a Resize Mode video frame.")
+        }
+        let image = CIImage(cvPixelBuffer: frame)
+        let origin = CGPoint(x: rect.minX, y: image.extent.height - rect.maxY)
+        let region = CGRect(origin: origin, size: rect.size)
+        guard image.extent.contains(region) else {
+            throw CLIError(errorDescription: "The Resize Mode scene extends beyond its display. Check the window size and try again.")
+        }
+        let crop = image.cropped(to: region).transformed(by: CGAffineTransform(translationX: -origin.x, y: -origin.y))
+        context.render(crop, to: result)
+        return result
     }
 }

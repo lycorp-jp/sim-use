@@ -53,6 +53,9 @@ data class ElementNode(
     val collectionInfo: CollectionInfo?,
     val collectionItemInfo: CollectionItemInfo?,
 
+    // Directions that a scrollable node offers now. Left out of the JSON when empty.
+    val scrollActions: List<String> = emptyList(),
+
     // Tree
     val children: MutableList<ElementNode> = mutableListOf(),
 ) {
@@ -115,6 +118,7 @@ data class ElementNode(
         put("visibleToUser", visibleToUser)
         if (collectionInfo != null) put("collectionInfo", collectionInfo.toJson()) else put("collectionInfo", JSONObject.NULL)
         if (collectionItemInfo != null) put("collectionItemInfo", collectionItemInfo.toJson()) else put("collectionItemInfo", JSONObject.NULL)
+        if (scrollActions.isNotEmpty()) put("scrollActions", JSONArray(scrollActions))
         put("children", JSONArray().apply { children.forEach { put(it.toJson()) } })
     }
 

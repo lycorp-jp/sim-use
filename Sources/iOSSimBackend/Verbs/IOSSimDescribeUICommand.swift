@@ -124,6 +124,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         /// What the read did about the deeper tree of a test client. Only on
         /// iOS simulators, and not with `--point`.
         public let deepRead: DeepReadReport?
+        /// Android only: see `DescribeUIResult.moreBelow`.
+        public let moreBelow: Bool?
         /// Degraded-calibration warning (guessed orientation). Excluded
         /// from the encoded `data` payload via `CodingKeys` — the
         /// envelope hoists it to the top-level `advisory` key. See
@@ -145,6 +147,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             orientation: String? = nil,
             display: RoutingDisplayInfo? = nil,
             deepRead: DeepReadReport? = nil,
+            moreBelow: Bool? = nil,
             commandAdvisory: CommandAdvisory? = nil
         ) {
             self.platform = platform
@@ -161,6 +164,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             self.orientation = orientation
             self.display = display
             self.deepRead = deepRead
+            self.moreBelow = moreBelow
             self.commandAdvisory = commandAdvisory
         }
 
@@ -179,6 +183,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             case orientation
             case display
             case deepRead
+            case moreBelow
         }
     }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 @preconcurrency import FBControlCore
+import FBVideoCore
 
 extension VideoStreamConfiguration {
     /// The H.264 encoder settings shared by `record-video` and

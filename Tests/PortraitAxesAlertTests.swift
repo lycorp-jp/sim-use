@@ -300,6 +300,7 @@ struct PortraitAxesAlertTests {
         var keyboard: [Element] = [
             ("AXButton", "Undo", CGRect(x: 520, y: 1078, width: 20, height: 40)),
             ("AXButton", "Redo", CGRect(x: 520, y: 1033, width: 20, height: 40)),
+            ("AXButton", "8", CGRect(x: 688, y: 4, width: 32, height: 370)),
             ("AXButton", "9", CGRect(x: 688, y: 389, width: 32, height: 370)),
             ("AXButton", "00", CGRect(x: 688, y: 759, width: 32, height: 370)),
         ]
@@ -325,6 +326,20 @@ struct PortraitAxesAlertTests {
         #expect(alert == nil)
         #expect(probes == 0)
         #expect(LandscapeInputEditor.frame(in: [root], display: display) == editor)
+
+        // The app stays in UI coordinates. Only its input view needs correction.
+        let roots = alert?.placed([root]) ?? [root]
+        #expect(LandscapeInputView(roots: roots, display: display)?.editor == editor)
+        let side: DisplayOrientation = isTurned ? .landscapeRight : .landscapeLeft
+        let app = [field] + page.map(node)
+        let calibration = await AccessibilityFetcher.calibrate(
+            info: roots as NSArray, native: iPad,
+            probe: { point in
+                let ui = side.framebufferToUI(point, native: iPad)
+                return app.first { OrientationCalibrator.frameRect(of: $0)?.contains(ui) == true }
+            }, logger: SimUseLogger(writeToStdErr: false))
+        #expect(calibration.orientation == side)
+        #expect(calibration.advisory == nil)
     }
 
     @Test("Undo and Redo side by side, or no field that is edited, is not such an input page")

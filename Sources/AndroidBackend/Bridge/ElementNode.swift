@@ -48,6 +48,9 @@ public struct ElementNode: Codable, Equatable, Sendable {
     public let collectionInfo: CollectionInfo?
     public let collectionItemInfo: CollectionItemInfo?
 
+    /// Directions that a scrollable node offers now. Empty from a bridge that does not send them.
+    public let scrollActions: [String]
+
     // Tree
     public let children: [ElementNode]
 
@@ -111,7 +114,7 @@ public struct ElementNode: Codable, Equatable, Sendable {
         case hintText, stateDescription, boundsInScreen
         case clickable, longClickable, scrollable, focusable, focused, enabled
         case checkable, checked, selected, password, visibleToUser
-        case collectionInfo, collectionItemInfo, children
+        case collectionInfo, collectionItemInfo, scrollActions, children
     }
 
     public init(from decoder: Decoder) throws {
@@ -147,6 +150,7 @@ public struct ElementNode: Codable, Equatable, Sendable {
         visibleToUser = try c.decodeIfPresent(Bool.self, forKey: .visibleToUser) ?? true
         collectionInfo = try c.decodeIfPresent(CollectionInfo.self, forKey: .collectionInfo)
         collectionItemInfo = try c.decodeIfPresent(CollectionItemInfo.self, forKey: .collectionItemInfo)
+        scrollActions = try c.decodeIfPresent([String].self, forKey: .scrollActions) ?? []
         children = try c.decodeIfPresent([ElementNode].self, forKey: .children) ?? []
     }
 
@@ -173,6 +177,7 @@ public struct ElementNode: Codable, Equatable, Sendable {
         visibleToUser: Bool = true,
         collectionInfo: CollectionInfo? = nil,
         collectionItemInfo: CollectionItemInfo? = nil,
+        scrollActions: [String] = [],
         children: [ElementNode] = []
     ) {
         self.resourceId = resourceId
@@ -197,6 +202,7 @@ public struct ElementNode: Codable, Equatable, Sendable {
         self.visibleToUser = visibleToUser
         self.collectionInfo = collectionInfo
         self.collectionItemInfo = collectionItemInfo
+        self.scrollActions = scrollActions
         self.children = children
     }
 }

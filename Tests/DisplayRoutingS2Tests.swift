@@ -43,7 +43,7 @@ struct RoutingDisplayAddressingTests {
         let routing = RoutingDisplay.secondary(inner)
         #expect(routing.accessibilityDisplayID == 3)
         let route = try #require(try routing.hidRoute())
-        #expect(route == FBSimulatorHIDDisplayRoute(digitizerTarget: 3, screenSize: CGSize(width: 2007, height: 2853), screenScale: 3))
+        #expect(route == TouchRoute(digitizerTarget: 3, screenSize: CGSize(width: 2007, height: 2853), screenScale: 3))
         let calibration = try #require(routing.fixedCalibration(sceneSize: nil))
         #expect(calibration.orientation == .landscapeLeft)
         #expect(calibration.native == NativePortraitSize(width: 669, height: 951))
@@ -99,7 +99,7 @@ struct HIDEventTouchDetectionTests {
         #expect(SimulatorHIDEvent.composite([.delay(0.1), .touch(direction: .up, x: 1, y: 1)]).containsTouch)
         #expect(!SimulatorHIDEvent.keyboard(direction: .down, keyCode: 4).containsTouch)
         #expect(!SimulatorHIDEvent.composite([.keyboard(direction: .down, keyCode: 4), .delay(0.1)]).containsTouch)
-        #expect(!SimulatorHIDEvent.deviceOrientation(.portrait).containsTouch)
+        #expect(!SimulatorHIDEvent.crown(direction: .down, delta: 1).containsTouch)
     }
 }
 
@@ -335,7 +335,7 @@ struct RoutingDisplayRebootTests {
         }
     }
 
-    @Test("after a reboot the permanent single-display answer is refreshed once to find the new Resizable display")
+    @Test("after a reboot the cached single-display answer is refreshed once to find the new Resizable display")
     func rebootRefreshesForNewSessionDisplay() async throws {
         let oldBoot = try topology("iphone17")
         let oldResizable = try #require(oldBoot.displays.first { $0.kind == .virtual })
@@ -353,7 +353,7 @@ struct RoutingDisplayRebootTests {
         )
         let boots = Boots(before: oldBoot, after: newBoot)
         let topologies = SimulatorDisplayTopologyMonitor(probe: { _ in boots.probe() }, environment: [:])
-        // Warmed before the reboot: permanent single-display answer.
+        // Warmed before the reboot: cached single-display answer.
         _ = await topologies.state(for: "U")
         #expect(oldResizable.uniqueID != newResizableID)
 

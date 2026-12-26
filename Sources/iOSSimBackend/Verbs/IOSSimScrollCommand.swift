@@ -60,10 +60,13 @@ package struct IOSSimScrollCommand: SimUseExecutableCommand {
     static func scrollRegion(in roots: [AccessibilityElement]) -> ScrollRegion {
         var result = ScrollRegion()
         result.checkEdgeBands = true
+        result.checkColumns = true
+        var suggestions = CGRect.null
         var stack = roots
         while let node = stack.popLast() {
             stack.append(contentsOf: node.children ?? [])
             let rect = node.frame.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? .null
+            if node.traits?.contains("AutoCorrectCandidate") == true { suggestions = suggestions.union(rect) }
             switch node.type {
             case "ScrollArea", "ScrollView", "Table", "CollectionView", "WebArea":
                 if !rect.isEmpty { result.containers.append(rect) }
@@ -72,6 +75,8 @@ package struct IOSSimScrollCommand: SimUseExecutableCommand {
             default: break
             }
         }
+        // "More suggestions" is at the end of the row and has no trait.
+        if !suggestions.isNull { result.suggestions = [suggestions.insetBy(dx: -50, dy: 0)] }
         result.unlocatedKeyboard = result.keyboard == nil && SoftKeyboardDetector.classify(elements: roots).visible
         return result
     }

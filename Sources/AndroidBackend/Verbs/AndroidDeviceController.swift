@@ -145,7 +145,8 @@ public final class AndroidDeviceController {
             appLabel: outline.appLabel,
             appPackage: root.package,
             snapshotId: snapshotId,
-            crashDialog: crashDialog
+            crashDialog: crashDialog,
+            moreBelow: outline.moreBelow ? true : nil
         )
     }
 
@@ -257,9 +258,7 @@ public final class AndroidDeviceController {
                           deadline.timeIntervalSinceNow > Self.accessibilityRemovalDelay
                     else { throw error }
                     restarted = true
-                    _ = try adb.shell(serial: serial, args: [
-                        "settings", "delete", "secure", "enabled_accessibility_services",
-                    ])
+                    try changeAccessibilitySetting(serial: serial, key: "enabled_accessibility_services", value: nil)
                     HostWait.block(seconds: Self.accessibilityRemovalDelay)
                 }
             }
@@ -332,8 +331,12 @@ public final class AndroidDeviceController {
         let services: String
         let enabled: String
 
+        var components: [String] {
+            services == "null" ? [] : services.split(separator: ":").map(String.init)
+        }
+
         func isRegistered(_ component: String) -> Bool {
-            services.contains(component) && enabled == "1"
+            components.contains(component) && enabled == "1"
         }
     }
 
@@ -346,10 +349,25 @@ public final class AndroidDeviceController {
             services: read("enabled_accessibility_services"), enabled: read("accessibility_enabled"))
     }
 
-    /// Write the a11y settings and read them back in a loop until they
-    /// match the requested values, or the deadline is hit. Each
-    /// iteration is ~4 adb shell roundtrips; on emulators it lands on
-    /// the first try, on a slow real device 2–3 tries (~500–750 ms).
+    private func changeAccessibilitySetting(serial: String, key: String, value: String?) throws {
+        var args = ["settings", value == nil ? "delete" : "put", "secure", key]
+        if let value {
+            // adb joins arguments for the device shell. Service names can contain '$'.
+            args.append("'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'")
+        }
+        do {
+            try adb.shell(serial: serial, args: args)
+        } catch BridgeError.adbFailure(_, _, let stderr)
+            where stderr.contains("SecurityException") || stderr.contains("WRITE_SECURE_SETTINGS") {
+            throw BridgeError.transport(underlying: """
+                Android denied a change to \(key). In the bridge's App info menu, choose Allow restricted settings \
+                if needed. Under Settings → Accessibility → Downloaded apps, enable sim-use device bridge, \
+                then run `sim-use android init --device \(serial)` again.
+                """, serial: nil)
+        }
+    }
+
+    /// Some devices allow adb to read secure settings but only the user can change them.
     private func waitForAccessibilityRegistration(
         serial: String,
         component: String,
@@ -357,14 +375,26 @@ public final class AndroidDeviceController {
         pollInterval: TimeInterval = 0.25
     ) throws {
         let deadline = Date().addingTimeInterval(timeout)
+        // During an APK update Android can keep the service listed but briefly
+        // clear the global flag. Give it a chance to restore the flag itself.
+        let rebindDeadline = Date().addingTimeInterval(1)
         var lastObserved = "uninitialized"
         repeat {
-            _ = try adb.shell(serial: serial, args: [
-                "settings", "put", "secure", "enabled_accessibility_services", component,
-            ])
-            _ = try adb.shell(serial: serial, args: [
-                "settings", "put", "secure", "accessibility_enabled", "1",
-            ])
+            let current = try accessibilitySettings(serial: serial)
+            if current.isRegistered(component) { return }
+            if current.components.contains(component) {
+                if Date() < rebindDeadline {
+                    lastObserved = "bridge listed, accessibility_enabled=\(current.enabled)"
+                    HostWait.blockingPoll(seconds: pollInterval)
+                    continue
+                }
+            } else {
+                let updated = (current.components + [component]).joined(separator: ":")
+                try changeAccessibilitySetting(serial: serial, key: "enabled_accessibility_services", value: updated)
+            }
+            if current.enabled != "1" {
+                try changeAccessibilitySetting(serial: serial, key: "accessibility_enabled", value: "1")
+            }
             let settings = try accessibilitySettings(serial: serial)
             if settings.isRegistered(component) { return }
             lastObserved = "enabled_accessibility_services=\(settings.services), accessibility_enabled=\(settings.enabled)"

@@ -2,7 +2,7 @@
 import Foundation
 
 public struct AccessibilityElement: Decodable {
-    private static let actionableTypes: Set<String> = [
+    static let actionableTypes: Set<String> = [
         "Button",
         "Cell",
         "CheckBox",

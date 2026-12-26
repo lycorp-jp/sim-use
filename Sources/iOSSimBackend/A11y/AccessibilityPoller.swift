@@ -15,6 +15,24 @@ public struct AccessibilityPoller {
     public typealias CalibratedRootsProvider = @MainActor (_ forceRefresh: Bool) async throws
         -> (roots: [AccessibilityElement], calibration: OrientationCalibration?)
 
+    /// One read of the screen, also with the elements that a tap cannot reach.
+    struct ScreenRead {
+        let roots: [AccessibilityElement]
+        let calibration: OrientationCalibration?
+        let leftOut: [AccessibilityElement]
+
+        init(roots: [AccessibilityElement], calibration: OrientationCalibration?, leftOut: [AccessibilityElement] = []) {
+            self.roots = roots
+            self.calibration = calibration
+            self.leftOut = leftOut
+        }
+
+        @MainActor init(_ result: AccessibilityFetcher.FetchResult) throws {
+            self.init(roots: try AccessibilityFetcher.roots(of: result), calibration: result.calibration, leftOut: result.leftOut)
+        }
+    }
+    typealias ScreenProvider = @MainActor (_ forceRefresh: Bool) async throws -> ScreenRead
+
     /// A resolved element target together with the calibration to apply
     /// before handing the point to HID. `calibration` is nil when the
     /// roots provider did not calibrate (legacy providers).
@@ -94,29 +112,81 @@ public struct AccessibilityPoller {
         touch: AccessibilityTargetResolver.TouchPolicy = .center,
         logger: SimUseLogger
     ) async throws -> ResolvedHIDTarget {
+        try await resolveWithPollingHIDTarget(
+            query: query,
+            simulatorUDID: simulatorUDID,
+            waitTimeout: waitTimeout,
+            pollInterval: pollInterval,
+            elementType: elementType,
+            frameFilter: frameFilter,
+            screenProvider: rootsProvider.map { provider in
+                { force in
+                    let (roots, calibration) = try await provider(force)
+                    return ScreenRead(roots: roots, calibration: calibration)
+                }
+            },
+            deepRead: deepRead,
+            touch: touch,
+            logger: logger
+        )
+    }
+
+    static func resolveWithPollingHIDTarget(
+        query: AccessibilityQuery,
+        simulatorUDID: String,
+        waitTimeout: TimeInterval,
+        pollInterval: TimeInterval,
+        elementType: String? = nil,
+        frameFilter: AccessibilityTargetResolver.FrameFilter? = nil,
+        screenProvider: ScreenProvider?,
+        deepRead: DeepReadMode = .off,
+        touch: AccessibilityTargetResolver.TouchPolicy = .center,
+        logger: SimUseLogger
+    ) async throws -> ResolvedHIDTarget {
         // Non-batch callers pass no provider and keep the historical
         // fetch-every-time behaviour; batch passes the BatchContext cache.
-        let fetchRoots: CalibratedRootsProvider = rootsProvider ?? { _ in
-            try await AccessibilityFetcher.fetchAccessibilityElementsWithCalibration(for: simulatorUDID, logger: logger, deepRead: deepRead)
+        let readScreen: ScreenProvider = screenProvider ?? { _ in
+            try ScreenRead(await AccessibilityFetcher.fetchAccessibilityInfo(
+                for: simulatorUDID, logger: logger, includeRaw: false, deepRead: deepRead))
         }
 
-        let (roots, calibration) = try await fetchRoots(false)
+        func resolve(forceRefresh: Bool) async throws -> ResolvedHIDTarget {
+            let screen = try await readScreen(forceRefresh)
+            // `leftOut` has no root element to measure a relative bound against.
+            let filter = try AccessibilityTargetResolver.absolute(frameFilter, in: screen.roots)
+            func target(in roots: [AccessibilityElement]) throws -> AccessibilityTargetResolver.ResolvedTarget {
+                try AccessibilityTargetResolver.resolveTarget(roots: roots, query: query, elementType: elementType, frameFilter: filter, touch: touch)
+            }
+            func isLeftOut() -> Bool {
+                do {
+                    _ = try target(in: screen.leftOut)
+                    return true
+                } catch ElementResolutionError.multipleMatches {
+                    return true
+                } catch {
+                    return false
+                }
+            }
+            do {
+                return ResolvedHIDTarget(target: try target(in: screen.roots), calibration: screen.calibration)
+            } catch ElementResolutionError.notFound(let kind, let value, _, _, _) where isLeftOut() {
+                throw ElementResolutionError.outOfReach(kind: kind, value: value)
+            }
+        }
+
         do {
-            let target = try AccessibilityTargetResolver.resolveTarget(roots: roots, query: query, elementType: elementType, frameFilter: frameFilter, touch: touch)
-            return ResolvedHIDTarget(target: target, calibration: calibration)
+            return try await resolve(forceRefresh: false)
         } catch let error as ElementResolutionError where error.isRetryableDuringWait && waitTimeout > 0 {
             let clock = ContinuousClock()
             let deadline = clock.now + .seconds(waitTimeout)
 
             var lastError = error
             while clock.now < deadline {
-                logger.info().log("Element not resolved (\(lastError.isNotFound ? "not found" : "ambiguous")), retrying in \(pollInterval)s…")
+                logger.info().log("Element not resolved (\(lastError.waitReason)), retrying in \(pollInterval)s…")
                 try await HostWait.poll(for: .seconds(pollInterval))
 
-                let (freshRoots, freshCalibration) = try await fetchRoots(true)
                 do {
-                    let target = try AccessibilityTargetResolver.resolveTarget(roots: freshRoots, query: query, elementType: elementType, frameFilter: frameFilter, touch: touch)
-                    return ResolvedHIDTarget(target: target, calibration: freshCalibration)
+                    return try await resolve(forceRefresh: true)
                 } catch let retryError as ElementResolutionError where retryError.isRetryableDuringWait {
                     lastError = retryError
                     continue

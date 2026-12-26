@@ -2,6 +2,7 @@
 import AccessibilityPlatformTranslation
 import AppKit
 import FBControlCore
+import func FBSimulatorAX.AXExtractTraits
 import Foundation
 
 /// Reads elements into the dictionaries that `ui --json` shows as `raw`.
@@ -106,7 +107,7 @@ struct AccessibilityTreeReader {
             "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
             "pid": pid,
             "role": json(role),
-            "traits": json((values[.traits] as? NSNumber).map { Array(AXExtractTraits($0.uint64Value)) }),
+            "traits": json((values[.traits] as? NSNumber).map { AXExtractTraits($0.uint64Value) }),
             "type": json(type),
         ]
         guard includeRaw else { return result }

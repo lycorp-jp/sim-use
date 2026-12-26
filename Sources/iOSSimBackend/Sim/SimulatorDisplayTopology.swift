@@ -38,7 +38,7 @@ public struct SimulatorDisplay: Equatable, Sendable {
         /// A panel built into the device (iPhone LCD; both iPhone Duo panels).
         case integrated
         /// A display that exists only in software (the Resize Mode
-        /// `Resizable` canvas, always listed on Xcode 27 iPhones).
+        /// `Resizable` canvas, for example).
         case virtual
         case other(String)
 
@@ -119,7 +119,16 @@ public struct SimulatorDisplayTopology: Equatable, Sendable {
     /// `landscapeRight`); nil when not reported.
     public let deviceOrientation: String?
 
+    /// A partial answer can still identify the active panel, but it cannot
+    /// rule out a Resize Mode session on a display we could not decode.
+    let excludesResizeSession: Bool
+
     public init(displays: [SimulatorDisplay], deviceOrientation: String?) {
+        self.init(displays: displays, deviceOrientation: deviceOrientation, complete: true)
+    }
+
+    fileprivate init(displays: [SimulatorDisplay], deviceOrientation: String?, complete: Bool) {
+        excludesResizeSession = complete && !displays.isEmpty && displays.allSatisfy { $0.kind == .integrated }
         self.displays = displays
         self.deviceOrientation = deviceOrientation
     }
@@ -129,8 +138,7 @@ public struct SimulatorDisplayTopology: Equatable, Sendable {
     }
 
     /// More than one integrated display (iPhone Duo). The only gate for the
-    /// multi-display paths: the virtual `Resizable` display is listed on
-    /// every Xcode 27 iPhone, so a raw display count would match them all.
+    /// multi-display paths: a virtual display is not a second panel.
     public var isMultiDisplay: Bool {
         integratedDisplays.count > 1
     }
@@ -187,7 +195,9 @@ public enum SimulatorDisplayTopologyProbe {
                 return .unavailable(reason: "devicectl listed no readable display")
             }
             let orientation = (result["orientation"] as? [String: Any])?["currentDeviceOrientation"] as? String
-            return .available(SimulatorDisplayTopology(displays: displays, deviceOrientation: orientation))
+            return .available(SimulatorDisplayTopology(
+                displays: displays, deviceOrientation: orientation, complete: displays.count == rawDisplays.count
+            ))
         }
         if let error = output.errorSummary {
             return .unavailable(reason: error.summary)
@@ -268,13 +278,9 @@ public enum SimulatorDisplayTopologyProbe {
 /// Per-UDID cache in front of `SimulatorDisplayTopologyProbe`, kept in the
 /// per-UDID daemon.
 ///
-/// The display set of a device type never changes, so a device seen with
-/// one integrated display keeps its first answer for the life of the
-/// process: traditional iPhones pay one ~0.1 s probe per daemon, not one per
-/// command. A multi-display device can change its active display at any
-/// time (fold, hinge, lock), so its answer lives for `ttl` and `fold` /
-/// `rotate` invalidate it. `fresh: true` bypasses the cache for callers
-/// that need the current rotation.
+/// A virtual display can appear after the first probe or disappear on
+/// reboot. On a single panel, check the list at the session probe interval.
+/// Foldable devices still need the shorter TTL to track the active panel.
 public actor SimulatorDisplayTopologyMonitor {
     public typealias Probe = @Sendable (String) -> SimulatorDisplayTopologyState
 
@@ -321,13 +327,8 @@ public actor SimulatorDisplayTopologyMonitor {
         self.environment = environment
     }
 
-    /// `rootSize` is the size of the AX root a caller just fetched. On a
-    /// multi-display device a root size that differs from the one the
-    /// cached answer was probed with bypasses that answer: the app moved to
-    /// another display (a fold from Device Hub or another process) or its
-    /// scene changed shape, inside the TTL (R157-02). The same root size
-    /// seen again does not re-probe, and a single-display answer stays
-    /// permanent.
+    /// A changed AX root can reveal a new virtual display or a change of
+    /// active panel (R157-02) before the next scheduled probe.
     public func state(for udid: String, fresh: Bool = false, rootSize: RootSize? = nil) -> SimulatorDisplayTopologyState {
         if let raw = environment[Self.disableEnvironmentKey]?.lowercased(),
            ["0", "false", "no", "off"].contains(raw)
@@ -340,11 +341,12 @@ public actor SimulatorDisplayTopologyMonitor {
 
         let now = clock()
         if !fresh, let entry = cache[udid] {
-            if let topology = entry.state.topology, !topology.isMultiDisplay {
-                return entry.state
-            }
+            let topology = entry.state.topology
+            let singlePanel = topology?.isMultiDisplay == false
+            let lifetime = singlePanel ? ResizableAppSessionMonitor.defaultTTL : ttl
             let rootChanged = rootSize != nil && rootSize != entry.rootSize
-            if now.timeIntervalSince(entry.checkedAt) < ttl, !rootChanged {
+            let needsRefresh = rootChanged && (!singlePanel || topology?.excludesResizeSession == true)
+            if now.timeIntervalSince(entry.checkedAt) < lifetime, !needsRefresh {
                 return entry.state
             }
         }
