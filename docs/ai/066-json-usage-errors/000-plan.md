@@ -38,7 +38,7 @@ keeps that text. For the envelope the arguments are parsed again, first with
 | `--json devices --nope` | `Unknown option '--nope'` |
 | `--json devices` | `` `--json` must come after the command. `` |
 | `ios --json` | `` `--json` needs a command. `` |
-| `daemon start --json` | `Unknown option '--json'`, as it really has none |
+| `daemon start --device none --json` | `Unknown option '--json'`, as it really has none |
 
 ## Decisions
 
