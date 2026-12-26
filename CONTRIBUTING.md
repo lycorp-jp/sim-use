@@ -46,13 +46,12 @@ sign-off only certifies your right to submit it.
 
 sim-use is a Swift package (`swift-tools-version:5.10`) targeting **macOS 14+**
 and built with the **latest Xcode** toolchain. It drives the iOS Simulator
-through XCFrameworks built from [Meta's idb](https://github.com/facebook/idb),
+through static libraries built from [Meta's idb](https://github.com/facebook/idb),
 and includes an optional Android backend whose device bridge is a separate
 Gradle project under `bridge/`.
 
 ```bash
-# Clone, then build the required idb XCFrameworks (~1 GB under build_products/,
-# not checked in; first build takes roughly 30 minutes).
+# Build the required static libraries and modules. They are not in git.
 ./scripts/build.sh dev
 
 # Or use the Makefile shortcuts:
@@ -62,7 +61,9 @@ make viewer     # build the bundled Viewer SPA (Tools/Viewer)
 
 On macOS, `./scripts/build.sh verify-xcframeworks` checks the cached idb
 inputs before a release build. Keep `build_products/XCFrameworks` (including
-`idb-build.txt`) and `build_products/PrivateHeaders` together. After an Xcode,
+`idb-build.txt` and `libraries.txt`) and `build_products/PrivateHeaders`
+together. The first directory keeps its CI cache name, but now contains
+universal archives and toolchain-specific Swift and Clang modules. After an Xcode,
 idb revision, patch or [input list](patches/idb/inputs.txt) change, run
 `./scripts/build.sh dev` in a checkout with its own build directory. Do not
 run it over a symlink to a shared cache. If the resolved header paths change,

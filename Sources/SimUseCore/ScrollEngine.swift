@@ -215,20 +215,21 @@ package enum ScrollEngine {
         guard let first = latest, !first.snapshot.isPartial else {
             throw ScrollFailure("scroll_read: Incomplete initial screen. No scroll sent.", advice)
         }
-        var area: CGRect
-        do {
-            area = try first.region.resolve(in: first.outline, requested: requested)
-        } catch {
-            // Only a swipe needs one clear list. A target that is already visible does not.
-            guard requested == nil, !selector.isEmpty, let front = try? first.region.front(in: first.outline) else { throw error }
+        let choice = Result { try first.region.choose(in: first.outline, direction: options.direction, requested: requested) }
+        // Only a swipe needs one clear area. A target that is already visible does not.
+        if (try? choice.get())?.isColumn != false, requested == nil, !selector.isEmpty,
+           let front = try? first.region.front(in: first.outline) {
             let matches = try selector.matches(in: first.entries(in: front))
-            guard !matches.isEmpty, matches.allSatisfy({
+            if !matches.isEmpty, matches.allSatisfy({
                 first.region.obstruction(of: $0, in: front, outline: first.outline, previous: nil) == nil
-            }) else { throw error }
-            guard now() < deadline else { throw timeout() }
-            return try first.publish(matches: matches, count: 0, baseline: published, first: first,
-                                     seconds: now() - start, reads: reads, quiet: quiet, home: home)
+            }) {
+                guard now() < deadline else { throw timeout() }
+                return try first.publish(matches: matches, count: 0, baseline: published, first: first,
+                                         seconds: now() - start, reads: reads, quiet: quiet, home: home)
+            }
         }
+        var (area, isColumn) = try choice.get()
+        let fixed = requested ?? (isColumn ? area : nil)
         var advanced = false
         var correction: ScrollFailure?
         var previous: ScrollScreen?
@@ -294,7 +295,7 @@ package enum ScrollEngine {
                 throw unknown("The screen did not settle.")
             }
             guard next.region.panels == first.region.panels,
-                  let nextArea = try? next.region.resolve(in: next.outline, requested: requested),
+                  let nextArea = try? next.region.resolve(in: next.outline, requested: fixed),
                   nextArea.intersects(area) else {
                 throw unknown("The scroll area changed.")
             }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import CompanionUtilities
+import CoreGraphics
 import FBControlCore
 import FBSimulatorControl
 import Foundation
@@ -852,8 +852,7 @@ public struct AXProbeSession {
     private static func target(udid: String, logger: SimUseLogger) async throws -> Simulator {
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         guard let target = simulatorSet.allSimulators.first(where: { $0.udid == udid }) else {
             throw CLIError(errorDescription: "Simulator with UDID \(udid) not found in set.")

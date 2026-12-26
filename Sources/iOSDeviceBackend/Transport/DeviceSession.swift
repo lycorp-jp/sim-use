@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import FBControlCore
 import FBDeviceControl
+import class FBDeviceControl.Device
 import Foundation
 import SimUseCore
 
@@ -130,7 +131,7 @@ public enum DeviceSession {
 
         /// The cross-platform `sim-use devices` row for this device.
         /// `udid` may be an ECID when AMDevice hasn't published the
-        /// lockdown UDID yet (see `FBDevice.identity`) — surfaced as-is.
+        /// lockdown UDID yet (see `Device.identity`) — surfaced as-is.
         public var unifiedDevice: SimUseCore.Device {
             SimUseCore.Device(
                 udid: udid,
@@ -209,19 +210,25 @@ public enum DeviceSession {
 
         func open(_ remaining: Int) async throws -> Result {
             guard remaining > 0 else { return try await body(opened) }
-            return try await withFBFutureContext(device.startService(serviceName)) { connection in
+            return try await device.withServiceConnection(serviceName) { connection in
                 let dtx = try DTXConnection(connection: connection)
-                defer { dtx.close() }
-                try dtx.handshake()
-                opened.append(dtx)
-                return try await open(remaining - 1)
+                do {
+                    try dtx.handshake()
+                    opened.append(dtx)
+                    let result = try await open(remaining - 1)
+                    await dtx.finish()
+                    return result
+                } catch {
+                    await dtx.finish()
+                    throw error
+                }
             }
         }
         return try await open(count)
     }
 
     /// AMDevice attachment is delivered through CFRunLoop sources on the thread
-    /// that subscribed, and `FBDeviceSet` subscribes on the main queue. A CLI
+    /// that subscribed, and `DeviceSet` subscribes on the main queue. A CLI
     /// that never spins the main run loop therefore only ever sees the
     /// restorable-device half of a connected phone, and `startService:` then
     /// fails with "not AMDevice backed". Pumping the loop here is what lets the
@@ -255,7 +262,7 @@ public enum DeviceSession {
             udid: device.identity,
             name: device.name,
             osVersion: device.osVersion.name.rawValue,
-            state: FBiOSTargetStateStringFromState(device.state).rawValue
+            state: device.state.stateString.rawValue
         )
     }
 

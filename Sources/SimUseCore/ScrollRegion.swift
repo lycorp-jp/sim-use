@@ -10,6 +10,10 @@ package struct ScrollRegion {
     package var keyboard: CGRect?
     package var unlocatedKeyboard = false
     package var checkEdgeBands = false
+    /// Look for panes side by side, because the platform does not report where the page scrolls.
+    package var checkColumns = false
+    /// Areas of the keyboard that can be in front of two panes, such as its suggestions.
+    package var suggestions: [CGRect] = []
 
     package init() {}
 
@@ -61,6 +65,39 @@ package struct ScrollRegion {
         }
         guard bounds.count <= 1 else { throw Self.unclear }
         return bounds.values.first ?? front
+    }
+
+    /// The area for the first swipe. `isColumn` means that later screens must use the same area,
+    /// because their content alone may no longer show the panes.
+    func choose(in outline: Outline, direction: ScrollDirection, requested: CGRect?) throws -> (area: CGRect, isColumn: Bool) {
+        if requested == nil, checkColumns, direction == .up || direction == .down {
+            let front = try front(in: outline)
+            if !containers.contains(where: { $0.intersects(front) }) {
+                let columns = ScrollColumn.find(in: outline, page: front, ignored: suggestions)
+                let repeating = columns.filter(\.repeats)
+                if repeating.count > 1 { throw Self.sideBySide(repeating) }
+                if columns.count > 1, let column = repeating.first {
+                    // One list in the column is already the best area. More than one is unclear.
+                    let area = try resolve(in: outline, requested: nil)
+                    if area != front { return (area, false) }
+                    // A few buttons can be a fixed menu. Then a full pane beside them is the one that scrolls.
+                    let possible = columns.filter { $0.repeats || $0.count > 3 }
+                    if possible.count > 1 { throw Self.sideBySide(possible) }
+                    return (column.area, true)
+                }
+            }
+        }
+        return (try resolve(in: outline, requested: requested), false)
+    }
+
+    private static func sideBySide(_ columns: [ScrollColumn]) -> ScrollFailure {
+        let choices = columns.map { column in
+            let area = column.area.integral.intersection(column.area)
+            let values = [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }.joined(separator: ",")
+            return "--in \(values)" + (column.label.map { " (with \(String($0.prefix(40)).debugDescription))" } ?? "")
+        }
+        return ScrollFailure("scroll_region: The page has \(columns.count) parts side by side that can scroll.",
+                             "Choose one part: \(choices.joined(separator: " or ")).")
     }
 
     /// The touch may differ from the frame centre, for example on a switch.

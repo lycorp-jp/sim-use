@@ -14,7 +14,7 @@ This file has what the code does not show. The modules are in `Package.swift` an
 ## Traps
 
 - **Success from the simulator is not proof.** The input path has no acknowledgment from the app, so a tap can exit with 0 and do nothing. Read the screen again to confirm an effect, in tests and when you try a change.
-- **Simulator input must go through the per-device daemon.** When Device Hub is open, input from a short-lived process can be lost, so sim-use refuses to send it. For stdin or a file, read it in the client and forward the content; do not bypass the daemon (`docs/ai/001`).
+- **Keep simulator input on the per-device daemon by default.** For stdin or a file, read it in the client and forward the content. An explicit `SIM_USE_NO_DAEMON=1` can send directly after negotiation. Do not skip the DTUHID handshake or drain, guess the transport from a process list or replay an uncertain send (`docs/ai/006-xcode27-support/002-static-libraries.md`).
 - **The daemon can run old code.** Two builds of the same commit report the same version, so the daemon of the old build stays. Run `.build/debug/sim-use daemon stop --device <id>` before you try a new build. `--all` also stops the sessions of other work on the machine.
 - **Portrait hides coordinate errors.** On iOS, accessibility frames rotate with the app, but touch input and screenshots use the native portrait screen. Test each change to coordinates in landscape too (`docs/ai/002`).
 - **A skipped E2E suite looks green.** `swift test --filter TapTests` skips the suite, prints "passed" and exits with 0, because the E2E variables are not set. Use the runners below.

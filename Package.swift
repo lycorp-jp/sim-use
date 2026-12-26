@@ -5,72 +5,34 @@ import PackageDescription
 #if os(macOS)
 import Foundation
 
-// The FB* XCFrameworks built by `scripts/build.sh` are STATIC archives
-// (upstream idb switched its frameworks to MACH_O_TYPE staticlib), so the
-// FB* code links into the consuming binary and nothing is loaded at
-// runtime. Two consequences wired up below:
-//
-// 1. The FB* Swift modules import the reverse-engineered private-framework
-//    Clang modules bundled with idb (CoreSimulator, SimulatorKit, ...).
-//    Every target that compiles `import FBControlCore` /
-//    `import FBSimulatorControl` — directly or through iOSSimBackend's
-//    swiftmodule — needs those module maps on the compiler search path.
-//    `scripts/build.sh` stages them under build_products/PrivateHeaders/.
-// 2. The static archives defer their CoreSimulator /
-//    AccessibilityPlatformTranslation class references to the final link,
-//    which must weak-link the .tbd stubs (the real frameworks are loaded
-//    at runtime by FBSimulatorControlFrameworkLoader).
-//
-// The ObjC-heavy archives are `-force_load`ed (per archive, NOT a blanket
-// `-ObjC`): their category-only members (e.g. FBControlCoreLogger+OSLog)
-// export no referenced symbol, so a normal archive link drops them and
-// the first runtime use dies with "unrecognized selector"
-// (+[FBControlCoreLoggerFactory osLoggerWithLevel:], reproduced).
-// CompanionUtilities is deliberately NOT force-loaded: it is pure Swift
-// (everything it provides is pulled in by ordinary symbol references),
-// and force-loading it makes Xcode 26.5-built binaries abort with
-// "freed pointer was not the last allocation" — a Swift task-allocator
-// trap in unrelated async code (bisected per-archive; Xcode 27 B4 builds
-// don't trip it).
-//
-// Both flag sets use `Context.packageDirectory` because SwiftPM resolves
-// relative compiler/linker arguments against an unspecified working
-// directory that differs between the classic and SwiftBuild backends.
-// unsafeFlags make this package unusable as a SwiftPM dependency of
-// another package; sim-use is a root package (CLI tool), so that is fine.
-
-// Keep the inventory in the same cache key as the idb patches. Each row
-// specifies a linkage policy and a module name, in scheme build order.
+// CI caches the static library directory and PrivateHeaders. They contain build inputs,
+// not runtime dependencies. Resolve paths from the package, not SwiftPM's cwd.
+let archivesDir = "\(Context.packageDirectory)/build_products/XCFrameworks"
 let inputs = try String(contentsOfFile: "\(Context.packageDirectory)/patches/idb/inputs.txt", encoding: .utf8)
     .split(whereSeparator: \.isNewline).map { line -> (policy: String, name: String) in
         let fields = line.split(whereSeparator: \.isWhitespace)
         precondition(fields.count == 2, "Invalid idb input: \(line)")
         return (String(fields[0]), String(fields[1]))
     }
-let frameworks = inputs.filter { $0.policy == "framework" || $0.policy == "force-load" }
 let privateModules = inputs.filter { $0.policy == "headers" || $0.policy == "weak-link" }
-precondition(frameworks.count + privateModules.count == inputs.count, "Unknown idb linkage policy")
 let privateHeadersDir = "\(Context.packageDirectory)/build_products/PrivateHeaders"
 
 // The bare -I is needed too: the private headers include their siblings
 // framework-style (e.g. <CoreSimulator/NSObject-Protocol.h>), which
 // resolves as a subdirectory of the PrivateHeaders root.
-let privateModuleMapFlags: [String] = ["-Xcc", "-I\(privateHeadersDir)"] + privateModules.flatMap {
+let privateModuleMapFlags: [String] = ["-I", archivesDir, "-Xcc", "-I\(privateHeadersDir)"] + privateModules.flatMap {
     ["-Xcc", "-fmodule-map-file=\(privateHeadersDir)/\($0.name)/module.modulemap"]
 }
 
-let fbLinkerFlags: [String] = frameworks.filter { $0.policy == "force-load" }.flatMap { input in
-    [
-        "-Xlinker", "-force_load",
-        "-Xlinker",
-        "\(Context.packageDirectory)/build_products/XCFrameworks/\(input.name).xcframework/macos-arm64_x86_64/\(input.name).framework/Versions/A/\(input.name)",
-    ]
-} + privateModules.filter { $0.policy == "weak-link" }.flatMap {
+// The only Objective-C archive exposes a referenced exception guard. There
+// are no category-only members, so no library needs -force_load.
+// SwiftPM caches the manifest independently of inputs.txt. Let ld read
+// the archive names from the same cache as the Swift modules at link time.
+let fbLinkerFlags: [String] = [
+    "-Xlinker", "-filelist", "-Xlinker", "\(archivesDir)/libraries.txt,\(archivesDir)",
+] + privateModules.filter { $0.policy == "weak-link" }.flatMap {
     ["-Xlinker", "-weak_library", "-Xlinker", "\(privateHeadersDir)/\($0.name)/\($0.name).tbd"]
-} + [
-    // The stub of idb does not list the classes that TranslatorClient uses.
-    "-Xlinker", "-weak_library", "-Xlinker", "\(Context.packageDirectory)/LinkerStubs/AccessibilityPlatformTranslation.tbd",
-]
+}
 #endif
 
 #if os(Linux)
@@ -221,10 +183,6 @@ let package = Package(
             dependencies: [
                 "SimUseCore",
                 "SimUseVideo",
-                "FBSimulatorControl",
-                "FBControlCore",
-                "XCTestBootstrap",
-                "CompanionUtilities",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/iOSSimBackend",
@@ -242,11 +200,10 @@ let package = Package(
             name: "iOSDeviceBackend",
             dependencies: [
                 "SimUseCore",
-                "FBDeviceControl",
-                "FBControlCore",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
-            path: "Sources/iOSDeviceBackend"
+            path: "Sources/iOSDeviceBackend",
+            swiftSettings: [.unsafeFlags(privateModuleMapFlags)]
         ),
         .target(
             name: "AndroidBackend",
@@ -275,11 +232,6 @@ let package = Package(
                 "AndroidBackend",
                 "iOSSimBackend",
                 "iOSDeviceBackend",
-                "FBSimulatorControl",
-                "FBControlCore",
-                "XCTestBootstrap",
-                "FBDeviceControl",
-                "CompanionUtilities"
             ],
             path: "Sources/SimUse",
             resources: [
@@ -347,8 +299,6 @@ let package = Package(
             capability: .buildTool(),
             path: "Plugins/VersionPlugin"
         ),
-    ] + frameworks.map {
-        .binaryTarget(name: $0.name, path: "build_products/XCFrameworks/\($0.name).xcframework")
-    }
+    ]
 )
 #endif

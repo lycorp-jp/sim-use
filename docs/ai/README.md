@@ -42,7 +42,7 @@ docs/ai/NNN-<slug>/
 | 003 | [e2e-confidence-suite](003-e2e-confidence-suite/000-design.md) | 2026-07-11 | Layered E2E and agent-eval suites, gating model, pre-release checklist |
 | 004 | [tap-optiongroup-consolidation](004-tap-optiongroup-consolidation/000-plan.md) | 2026-07-13 | Shared OptionGroups for the tap family; no more field-by-field forwarder copies |
 | 005 | [video-capture-stack](005-video-capture-stack/000-design.md) | 2026-07-17 | H.264 capture for `record-video` and `stream-video`, the `SimUseVideo` boundary, MPEG-TS, the stdout sink, GIF export |
-| 006 | [xcode27-support](006-xcode27-support/000-investigation.md) | 2026-07-22 | Xcode 27 / dtuhidd investigation, SimulatorKit path fix, idb bump migration. [Static inputs and upgrade checks](006-xcode27-support/001-static-inputs.md) |
+| 006 | [xcode27-support](006-xcode27-support/000-investigation.md) | 2026-07-22 | Xcode 27 / dtuhidd investigation, SimulatorKit path fix, idb bump migration. [Static inputs and upgrade checks](006-xcode27-support/001-static-inputs.md) · [Static libraries](006-xcode27-support/002-static-libraries.md) |
 | 007 | [physical-ios-device-backend](007-physical-ios-device-backend/000-design.md) | 2026-08-10 | Physical iPhones and iPads over the accessibility audit daemon, devicectl screenshots, capability model, top-level routing |
 | 008 | [linux-android-build](008-linux-android-build/000-design.md) | 2026-09-11 | Android-only Linux build, remote adb servers, connection-scoped daemon. Living guide: [linux-guide.md](008-linux-android-build/linux-guide.md) |
 | 009 | [resizable-app-session](009-resizable-app-session/000-investigation.md) | 2026-10-09 | Xcode 27 Resize Mode: root cause, tier-1 guard (#150). Amendment: [touch and AX routing](009-resizable-app-session/001-touch-routing.md) |
@@ -75,11 +75,13 @@ docs/ai/NNN-<slug>/
 | 040 | [panel-edge-rows](040-panel-edge-rows/000-investigation.md) | 2026-12-25 | Check the outer rows of a clipped column on a simulator sheet. |
 | 041 | [scroll-timeout](041-scroll-timeout/000-plan.md) | 2026-12-25 | Use the remaining search time to confirm each scroll. |
 | 042 | [android-list-labels](042-android-list-labels/000-plan.md) | 2026-12-25 | Show passive labels on their Android list row in text UI output. |
+| 043 | [android-init-settings](043-android-init-settings/000-investigation.md) | 2026-12-25 | Preserve enabled accessibility services and wait for Android to restore the global switch after an APK update. |
 | 045 | [safari-collapsed-bar](045-safari-collapsed-bar/000-investigation.md) | 2026-12-26 | Leave out the web elements that the collapsed address bar of Safari covers, and those under the collapsed toolbar of `SFSafariViewController`. |
 | 046 | [launch-front-app](046-launch-front-app/000-investigation.md) | 2026-12-25 | Wait for the launched app to come to the front before its first screen is read. |
 | 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
 | 048 | [covered-targets](048-covered-targets/000-plan.md) | 2026-12-25 | Refuse a numbered tap that another control in front would get. |
 | 050 | [keyboard-wait](050-keyboard-wait/000-plan.md) | 2026-12-25 | Include keyboard reads in the wait after connecting a hardware keyboard. |
+| 052 | [scroll-columns](052-scroll-columns/000-plan.md) | 2026-12-26 | On a wide page with panes side by side, `scroll` swipes the pane that repeats, or asks which one. |
 | 053 | [landscape-input-view](053-landscape-input-view/000-plan.md) | 2026-12-26 | Verify landscape coordinates for custom input views on iPad (#192). [Verification](053-landscape-input-view/001-action.md) |
 | 054 | [unnamed-remote-icons](054-unnamed-remote-icons/000-investigation.md) | 2026-12-26 | Do not say that elements have no place on the screen when only a small unnamed icon of another process lost its frame. |
 | 057 | [process-reminders](057-process-reminders/000-plan.md) | 2026-12-25 | Keep the first report of an app exit, but do not repeat a warning while the caller works in another app. |

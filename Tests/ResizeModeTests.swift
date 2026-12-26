@@ -369,11 +369,16 @@ struct ResizeModeTests {
             "xcrun devicectl device appResize set --device \(udid) --preferred-size 402x874 --quiet --timeout 10", allowFailure: true)
         try await Task.sleep(nanoseconds: 2_000_000_000)
 
-        // The header shows the scene the app actually took.
-        let (outline, _) = try await CommandRunner.run("\(simUse) ui --udid \(udid)")
-        let header = outline.components(separatedBy: "\n").first ?? ""
-        let size = try #require(header.firstMatch(of: #/  (\d+)x(\d+)  /#), "header: \(header)")
-        let sceneWidth = Int(size.1)!, sceneHeight = Int(size.2)!
+        // An advisory can precede the text header. Read the actual scene,
+        // not the preferred size in the display description.
+        let (stdout, _) = try await CommandRunner.run("\(simUse) ui --udid \(udid) --json")
+        let envelope = try Self.json(stdout)
+        let data = try #require(envelope["data"] as? [String: Any])
+        let display = try #require(data["display"] as? [String: Any])
+        try #require(display["name"] as? String == "Resizable")
+        let screen = try #require(data["screen"] as? [String: Any])
+        let sceneWidth = try #require(screen["width"] as? Int)
+        let sceneHeight = try #require(screen["height"] as? Int)
         func even(_ value: Int) -> Int { (value + 1) / 2 * 2 }
 
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("snap-record-\(UUID().uuidString).mp4")

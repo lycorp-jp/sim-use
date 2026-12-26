@@ -71,7 +71,7 @@ struct AccessibilityNoAnswerTests {
     @Test("a point without an element does not end the read, and a new read starts clean")
     func otherErrors() async throws {
         let result = try await AccessibilityRead.run {
-            try? await AccessibilityRead.requests(udid: "U") { throw FBAccessibilityError.noTranslationObject }
+            try? await AccessibilityRead.requests(udid: "U") { throw SimulatorReadError.noTranslationObject }
             return try await AccessibilityRead.requests(udid: "U") { "screen" }
         }
         #expect(result == "screen")
@@ -105,7 +105,7 @@ struct AccessibilityNoAnswerTests {
             fallbackMessage: "native points",
             logger: SimUseLogger(),
             confirmSnapshot: {
-                try? await AccessibilityRead.requests(udid: "U") { throw FBAccessibilityError.noTranslationObject }
+                try? await AccessibilityRead.requests(udid: "U") { throw SimulatorReadError.noTranslationObject }
                 return nil
             },
             readTree: { try await AccessibilityRead.requests(udid: "U") { .identity(advisory: nil) } }
