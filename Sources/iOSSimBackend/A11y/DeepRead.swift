@@ -94,7 +94,7 @@ enum DeepRead {
     ) async -> Outcome {
         let known = flatten(base), nodes = flatten(extra)
         var outcome = Outcome()
-        guard moved(from: known, to: nodes) == 0, isSameScreen(known, nodes, display: display) else {
+        guard moved(from: known, to: nodes) == 0, isSameScreen(known, nodes, isDeeper: true, display: display) else {
             outcome.screenChanged = true
             return outcome
         }
@@ -174,7 +174,7 @@ enum DeepRead {
             }
         }
         // The first tree did not have the elements to add, because only a test client gets them.
-        return isCovered || !isSameScreen(before, after, display: display) || moved(from: before, to: after) > 0
+        return isCovered || !isSameScreen(before, after, isDeeper: false, display: display) || moved(from: before, to: after) > 0
             || added.contains { node in after.contains { isSame($0, node) } }
     }
 
@@ -197,13 +197,22 @@ enum DeepRead {
     /// The test client gets almost all elements of the normal tree. When most of
     /// them are not in the deeper tree, another screen came between the two reads,
     /// and the hit-tests would then add elements of that screen to the old one.
-    static func isSameScreen(_ old: [Node], _ new: [Node], display: CGRect) -> Bool {
+    static func isSameScreen(_ old: [Node], _ new: [Node], isDeeper: Bool, display: CGRect) -> Bool {
         if let a = old.first?.raw["pid"] as? NSNumber, let b = new.first?.raw["pid"] as? NSNumber, a != b { return false }
         let own = old.filter { node in
             !node.label.isEmpty && !node.isContainer && node.frame.map { display.intersects($0) } == true
         }
-        let shared = own.count { node in new.contains { isSame($0, node) } }
+        let shared = own.count { node in new.contains { isSame($0, node) || (isDeeper && isRow($0, ofSwitch: node)) } }
         return shared * 2 >= own.count
+    }
+
+    /// On iOS 26.5, the deeper tree can have the row of a switch and not the switch. The row has the
+    /// identifier of the switch. After a scroll, or on another screen, it is not around the switch.
+    /// The normal tree always has the switch.
+    private static func isRow(_ row: Node, ofSwitch node: Node) -> Bool {
+        guard row.role == "AXGroup", ["AXCheckBox", "AXSwitch"].contains(node.role), !node.identifier.isEmpty,
+              row.identifier == node.identifier, let outer = row.frame, let inner = node.frame else { return false }
+        return outer.contains(inner) && abs(outer.midX - inner.midX) <= 2 && abs(outer.midY - inner.midY) <= 2
     }
 
     /// How many elements have one place in each tree, and not the same one.

@@ -2,7 +2,9 @@
 import Foundation
 import Testing
 
-@Suite("Release Script Tests")
+// One at a time: each input check starts about 100 processes, and all of them
+// together can take a small CI machine past the 30 s limit of CommandRunner.
+@Suite("Release Script Tests", .serialized)
 struct ReleaseScriptTests {
     @Test("notarized formulas preserve the upstream signature")
     func notarizedFormula() async throws {

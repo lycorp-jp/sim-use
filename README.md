@@ -232,14 +232,20 @@ To install the bundled agent skill into your AI client's skill directory:
 ```bash
 sim-use init                        # auto-detect installed clients
 sim-use init --client claude        # non-interactive
+sim-use init --client codex         # ~/.codex/skills/sim-use (explicit only)
 sim-use init --dest .agents/skills  # project copy, updated manually
 sim-use init --print                # print skill content without installing
 sim-use init --uninstall --client claude
 ```
 
+Auto-detection checks only `~/.claude` and `~/.agents`. For a custom Codex
+home, use `sim-use init --dest "$CODEX_HOME/skills"` and update it manually.
+
 On macOS, a newer stable release refreshes unchanged copies in
 `~/.claude/skills/sim-use` and `~/.agents/skills/sim-use` on the first
-ordinary command. The CLI records each installation in
+ordinary command. It also refreshes unchanged copies installed with
+`--client codex`, but does not adopt existing manual copies in `~/.codex`.
+The CLI records each installation in
 `~/.sim-use/skills.json`. Keep this file and `skills.lock` local to this machine.
 It recognizes exact copies from releases v0.9.0 through v0.16.1. Python bytecode
 does not count as a local edit. Removing a copy keeps it uninstalled.
@@ -247,8 +253,7 @@ does not count as a local edit. Removing a copy keeps it uninstalled.
 The CLI leaves custom destinations, links below the home directory and local
 edits alone. An interactive terminal shows a reminder at most once per location
 and release. To replace a local copy, review and back up your changes first,
-then run `sim-use init --client claude --force` or
-`sim-use init --client agents --force`. Manage linked copies at their source.
+then run `sim-use init --client <client> --force` with `claude`, `agents` or `codex`. Manage linked copies at their source.
 
 Development builds and prereleases skip automatic updates. The CLI never
 downgrades a registered copy. Use `sim-use init --print` to inspect the
@@ -334,7 +339,18 @@ conditions apply to the same element. When several lists compete, give
 `--in x,y,width,height` in the visual coordinates of `ui` (iOS Simulator
 points or Android pixels). Both the swipe and the matched centres stay inside.
 When several lists compete, a target that is already visible is found without
-`--in`, in any of them. With one list, only that list is searched.
+`--in`, in any of them.
+
+With one list, a target above or below its rows counts too, such as a link in a
+footer or a button on a form. When it is on the first screen, nothing is sent and
+the output says `outside the list` (`outsideList` in JSON), because a row that is
+not visible yet can have the same name. To find such a row, add `--in` with the
+area of the list, or `--element-type`. Bars and tabs do not count.
+
+A page such as Settings › Accessibility mixes links, switches and headings, and
+`ui` numbers each kind as its own list. When these lists are in one column,
+`scroll` treats them as one area. On a page that is 600 points wide or more, this
+is only so when a row of one list is between two rows of another.
 
 On an iOS Simulator page that is 600 points wide or more, such as on an iPad or
 an open iPhone Duo, `scroll up` and `scroll down` look for panes side by side.
@@ -635,6 +651,11 @@ point in `ui`, for example when an iPhone app does not fill an iPad.
 
 ### Video streaming & recording
 
+For FFmpeg, use `--format h264` with `-f mpegts`. On both platforms, the
+default `mjpeg` stream starts with an HTTP status line and response headers.
+`ffmpeg -f mpjpeg` expects only the multipart body, so it cannot read this
+stream directly from a pipe or a saved file.
+
 ```bash
 # Native H.264 live stream (cross-platform) — the fastest path and the one to
 # reach for. H.264 in MPEG-TS on both platforms, with no host-side codec pass.
@@ -745,13 +766,15 @@ sim-use ui --deep-read on --device $UDID       # also the elements that apps giv
 
 The `--json` envelope carries the raw accessibility tree under `data.raw` by default; `--no-raw` drops it while keeping `outline` / `entries` / `lists` intact — prefer it in agent loops where the raw tree is only debugging ballast.
 
+With `--json`, a failure is one line on stdout too: `{"ok":false,"error":"…","hint":"…"}`. When the command line itself is wrong, such as an unknown flag or two targets, the envelope also has `"usage":true`, `hint` has the usage text, and the exit code is 64: nothing ran, so correct the command and do not retry it as it is. stderr has the same text as without `--json`.
+
 **Deep read (iOS simulator).** An app gives a test client more elements than it gives other clients: places on a map, segments, links in a text, parts of a date picker. `ui` reads that deeper tree too when the screen shows a sign of such elements, adds those that a hit-test finds on the screen, and prints a line such as `Deep read: tab; 5 elements confirmed`. This takes some hundred milliseconds more. `--deep-read on` reads it on each screen, for when you can see a control that `ui` does not list; `--deep-read off` never reads it. `wait`, `tap` and `ios batch` have the same option and use the value of your last `ui` by default. With `--json` the details are in `data.deepRead`. If the screen changes during the read (`screen_changed`), no deep elements are added. Wait for the transition to finish and run `sim-use ui --device "$UDID"` before using a number.
 
 **Web pages (iOS simulator).** Another process owns the elements of a web page, so `ui` finds them with hit-tests, and then adds the small controls that these missed from a list that iOS keeps. A missed text can still be absent. `--max-probes 0` turns off both.
 
 **Panels (iOS simulator).** `ui` does not list an element that a panel cuts off or that is behind another control, such as a row behind a floating tab bar, because a tap on it arrives at something else. A note gives the number of these elements; scroll the panel to show them. A tap by label or id on such an element is refused and says so. On a screen with a web page this check does not run. `--max-probes 0` turns it off.
 
-**More content (Android).** When a list or page has content below the screen, the last line is ``More below: `sim-use scroll down`.`` It adds `--in x,y,width,height` when more than one area can scroll. `--json` has `data.moreBelow: true`. No such line is not proof of the end: `ui` says nothing when the app gives no reliable sign, for example in a grid, or for a native list when the bridge on the device is from an older version.
+**More content.** When a list or page has content below the screen, the last line is ``More below: `sim-use scroll down`.`` On Android it adds `--in x,y,width,height` when more than one area can scroll. `--json` has `data.moreBelow: true`. No such line is not proof of the end: `ui` says nothing when the app gives no reliable sign, for example in a grid on Android, or for a native list when the Android bridge on the device is from an older version. On an iOS Simulator, web pages, the home screen and screens with an alert or a keyboard never have the line. Physical iOS devices do not have it.
 
 The outline uses region banding (`[Top]` / `[Content]` / `[Bottom]` / declared `Group` regions; on an iPhone Duo, `[Trailing  x>=N]` / `[Leading  x<=N]` for the vertical bar of an iOS 27.1 SDK app) and `@N` / `#N` / `#N@M` / `#<id>` alias addressing. When the device is rotated, the `App:` header carries an orientation tag (e.g. `(landscape-right)`) and the `--json` envelope an `orientation` field.
 

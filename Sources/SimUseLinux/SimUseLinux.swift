@@ -2,7 +2,6 @@
 import AndroidBackend
 import ArgumentParser
 import Foundation
-import Glibc
 import SimUseCore
 
 // MARK: - Main Entry Point
@@ -27,10 +26,9 @@ enum EntryPoint {
         // argument to the root command and fail with a misleading
         // "Unknown option" error; name them instead.
         if let message = LinuxBuildVerbRedirects.message(for: Array(CommandLine.arguments.dropFirst())) {
-            OutputStreamWriter.write(message, to: .standardError)
-            Glibc.exit(64)
+            CommandLineEntry.exit(usageError: message)
         }
-        await SimUseLinux.main()
+        await CommandLineEntry.run(SimUseLinux.self)
     }
 
     @MainActor

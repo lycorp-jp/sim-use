@@ -24,14 +24,16 @@ enum TargetRest {
         }
     }
 
-    /// `first` is a target that was just read. Returns the target of the
+    /// `first` is a target that was just read, or nil with the reason in
+    /// `missing`. Returns the target of the
     /// first two reads in a row, at least `quiet` apart, that have it at the
     /// same place. A read that does not find the target counts as a move.
     /// No read starts after `limit`. One that started before it still counts:
     /// a slow read must not turn a target at rest into a failure.
     @MainActor
     static func wait<Target>(
-        for first: Target,
+        for first: Target?,
+        missing: ElementResolutionError? = nil,
         quiet: TimeInterval,
         limit: TimeInterval,
         place: (Target) -> (x: Double, y: Double),
@@ -40,8 +42,8 @@ enum TargetRest {
         read: () async throws -> Target
     ) async throws -> Target {
         let start = now()
-        var last: Target? = first
-        var missing: ElementResolutionError?
+        var last = first
+        var missing = missing
         while now() - start + quiet <= limit {
             try await sleep(quiet)
             // A sleep can end late.

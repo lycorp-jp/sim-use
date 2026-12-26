@@ -2,7 +2,8 @@
 import Foundation
 import Testing
 
-@Suite("Preflight Script Tests")
+// One at a time, for the same reason as ReleaseScriptTests: 29 Python processes.
+@Suite("Preflight Script Tests", .serialized)
 struct PreflightScriptTests {
     @Test("device listing does not receive device-scoped options")
     func deviceListingDoesNotReceiveDeviceScopedOptions() async throws {

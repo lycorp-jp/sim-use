@@ -12,6 +12,8 @@ Examples only. `sim-use <verb> --help` has the options of the installed version.
 
 A Linux build drives Android only: `sim-use ios …`, `record-video`, `stream-video`, `viewer` and `init` are absent, `sim-use devices` lists Android devices only, and every verb needs `--device <serial>`.
 
+On macOS, `sim-use init --client codex` installs this skill in `~/.codex/skills/sim-use`. Automatic detection checks only `~/.claude` and `~/.agents`.
+
 ## Device resolution
 
 `--device` is optional. Resolution order: `--device` flag → `$SIM_USE_DEVICE` env → only live daemon → only booted simulator.
@@ -149,6 +151,8 @@ sim-use record-video --output recording.mp4             # H.264, 30 fps default;
 sim-use record-video --output smooth.mp4 --fps 60       # iOS: constant rate up to 60 fps (Android ignores --fps, native rate)
 sim-use record-video --output demo.gif                  # animated GIF (inferred from extension, or --format gif); 10 fps + 0.5 scale defaults; add --gif-markers for START/END boundary cards; transcoded after Ctrl+C
 sim-use stream-video --format h264 | ffplay -f mpegts -probesize 32768 -i -  # live H.264 preview in MPEG-TS (both platforms); iOS constant --fps (default 30), Android native VFR (a still screen sends no new frames)
+# mjpeg includes HTTP headers. Do not pipe it directly to ffmpeg -f mpjpeg.
+sim-use stream-video --format h264 | ffmpeg -f mpegts -i - -c copy out.mp4
 sim-use stream-video --fps 10 --format mjpeg > out.mjpeg  # screenshot-loop JPEG stream; DEPRECATED on iOS (use h264), kept on Android for devices without screenrecord
 ```
 
@@ -250,6 +254,8 @@ Edge cases:
 Every command supports `--json`. Shape: `{ "ok": true/false, "data": {...}, "error": "...", "hint": "..." }`.
 
 The `hint` field on errors contains actionable guidance (e.g. each match as `'label' [Type] #id` on `multipleMatches`). Use it for self-correcting retries.
+
+`"usage": true` (exit code 64) means that the command line is wrong and nothing ran. Correct the command from `error` and `hint`; do not retry it as it is. Older versions print this error only on stderr.
 
 Frames (`entries[].frame`, `screen`) are in platform units: iOS points, Android pixels. Check the `platform` field before you do math on coordinates.
 

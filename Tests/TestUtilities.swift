@@ -184,12 +184,10 @@ struct CommandRunner {
         process.standardOutput = outputPipe
         process.standardError = errorPipe
 
-        let stdoutReadTask = Task {
-            try outputPipe.fileHandleForReading.readToEnd() ?? Data()
-        }
-        let stderrReadTask = Task {
-            try errorPipe.fileHandleForReading.readToEnd() ?? Data()
-        }
+        // Blocking reads in Swift tasks can starve unrelated tests of cooperative
+        // threads while several children are running. Drain both pipes as data arrives.
+        let stdout = StreamCollector(pipe: outputPipe)
+        let stderr = StreamCollector(pipe: errorPipe)
 
         try process.run()
 
@@ -210,11 +208,8 @@ struct CommandRunner {
             try await Task.sleep(nanoseconds: 200_000_000)
         }
 
-        let outputData = (try? await stdoutReadTask.value) ?? Data()
-        let errorData = (try? await stderrReadTask.value) ?? Data()
-
-        let stdoutText = String(data: outputData, encoding: .utf8) ?? ""
-        let stderrText = String(data: errorData, encoding: .utf8) ?? ""
+        let stdoutText = String(data: stdout.finish(), encoding: .utf8) ?? ""
+        let stderrText = String(data: stderr.finish(), encoding: .utf8) ?? ""
 
         let combinedOutput = stdoutText + (stderrText.isEmpty ? "" : "\n\(stderrText)")
 

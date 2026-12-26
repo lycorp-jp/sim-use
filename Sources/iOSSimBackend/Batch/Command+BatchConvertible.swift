@@ -97,16 +97,28 @@ extension IOSSimTapCommand: BatchConvertible {
             let readsBefore = context.readCount
             // Whether this step read a screen that can still move after an earlier step.
             var readAfterInput: Bool { context.hasSentInput && context.readCount > readsBefore }
-            var hidTarget: AccessibilityPoller.ResolvedHIDTarget
+            let hidTarget: AccessibilityPoller.ResolvedHIDTarget
             do {
-                hidTarget = try await resolve(waitTimeout: context.waitTimeout, refresh: false)
+                let first: AccessibilityPoller.ResolvedHIDTarget?
+                var missing: ElementResolutionError?
+                do {
+                    first = try await resolve(waitTimeout: context.waitTimeout, refresh: false)
+                } catch let error as ElementResolutionError {
+                    // The snapshot can be from before a step that scrolled, or
+                    // the page that a step opened is still on its way in.
+                    guard case .offScreen = error, context.hasSentInput, context.waitTimeout == 0 else { throw error }
+                    (first, missing) = (nil, error)
+                }
                 // A target of the cached snapshot is from before that step
                 // and is tapped as it is.
-                if readAfterInput {
+                if let first, !readAfterInput {
+                    hidTarget = first
+                } else {
                     let clock = ContinuousClock()
                     let start = clock.now
                     hidTarget = try await TargetRest.wait(
-                        for: hidTarget,
+                        for: first,
+                        missing: missing,
                         quiet: context.quiet,
                         limit: context.restLimit,
                         place: \.ui,

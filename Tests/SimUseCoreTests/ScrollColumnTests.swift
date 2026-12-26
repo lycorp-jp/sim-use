@@ -124,6 +124,102 @@ struct ScrollColumnTests {
         }
     }
 
+    /// The pages where the outline made a list of the links, one of the headings and one of the switches.
+    @Test func savedPagesWithListsInOneColumnHaveOneArea() throws {
+        let joined: [Int: CGRect] = [
+            11: CGRect(x: 20, y: 200, width: 362, height: 478), 12: CGRect(x: 20, y: 114, width: 362, height: 540),
+            31: CGRect(x: 20, y: 200, width: 847, height: 469), 55: CGRect(x: 16, y: 0, width: 350, height: 593),
+            86: CGRect(x: 20, y: 256, width: 704, height: 764), 108: CGRect(x: 16, y: 286, width: 370, height: 539),
+            128: CGRect(x: 16, y: 0, width: 370, height: 776), 135: CGRect(x: 24, y: 82, width: 358, height: 212),
+            142: CGRect(x: 16, y: 286, width: 370, height: 539), 176: CGRect(x: 16, y: 125, width: 343, height: 213),
+            178: CGRect(x: 16, y: 125, width: 343, height: 213),
+        ]
+        for (index, page) in try Page.all().enumerated() {
+            let outline = page.outline
+            let rows = page.region.joinedRows(in: outline)
+            guard let area = joined[index] else {
+                // Two panes also have more than one list, but no area.
+                #expect(rows.isEmpty || page.areas != nil, "page \(index)")
+                continue
+            }
+            #expect(try page.region.resolve(in: outline, requested: nil) == area, "page \(index)")
+            for direction in [ScrollDirection.up, .down] {
+                let (start, end) = try ScrollRegion.stroke(in: area, direction: direction, rows: rows)
+                #expect(rows.contains { $0.contains(start) } && area.contains(end), "page \(index)")
+                #expect(abs(start.y - end.y) > area.height * 0.4, "page \(index)")
+            }
+        }
+    }
+
+    @Test(arguments: ["mixed", "above each other", "cut row", "tall cut row", "beside each other", "partly beside each other"], [402, 951])
+    func listsInOneColumnAreOneArea(_ order: String, width: Int) throws {
+        let first = F.rows("Link", x: 20, y: 100, width: 300, count: 3, list: 1)
+        let second = switch order {
+        case "mixed": F.rows("Switch", x: 30, y: 160, width: 280, count: 5, list: 2)
+        case "above each other": F.rows("Switch", x: 30, y: 400, width: 280, count: 5, list: 2)
+        // The last link ends at 270, and only its first points are visible above the second view.
+        case "cut row": F.rows("Switch", x: 30, y: 268, width: 280, count: 5, list: 2)
+        case "tall cut row": F.rows("Switch", x: 30, y: 224, width: 280, count: 5, list: 2).map { row in
+            F.entry(row.label, row.role, 30, 224 + (row.frame.y - 224) / 3, 280, 16, list: 2)
+        }
+        case "beside each other": F.rows("Switch", x: 330, y: 100, width: 60, count: 5, list: 2)
+        default: F.rows("Switch", x: 250, y: 400, width: 150, count: 5, list: 2)
+        }
+        let outline = Outline(text: "", entries: first + second, screen: .init(x: 0, y: 0, width: width, height: 874), appLabel: "")
+        let area = try? ScrollRegion().resolve(in: outline, requested: nil)
+        switch (order, width) {
+        case ("mixed", _): #expect(area == CGRect(x: 20, y: 100, width: 300, height: 350))
+        case ("above each other", 402): #expect(area == CGRect(x: 20, y: 100, width: 300, height: 590))
+        case ("cut row", 402), ("tall cut row", 402): #expect(area != nil)
+        default: #expect(area == nil)
+        }
+    }
+
+    /// `ui` numbers the lists from top to bottom, but their order in a dictionary changes with each run.
+    @Test(arguments: [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]])
+    func theOrderOfTheListsDoesNotMatter(_ order: [Int]) {
+        func rows(_ tops: [CGFloat]) -> [CGRect] { tops.map { CGRect(x: 20, y: $0, width: 300, height: 50) } }
+        // The third list is a row over the edge between the first two. It is between no two rows of one list.
+        let apart = [rows([100, 160, 280]), rows([220, 340, 400]), rows([250])]
+        #expect(!ScrollRegion.areMixed(order.map { apart[$0] }))
+        // The headings join the links and the switches, which are not mixed with each other.
+        let headings = [rows([160, 220]), rows([340, 400]), rows([100, 280, 460])]
+        #expect(ScrollRegion.areMixed(order.map { headings[$0] }))
+    }
+
+    /// One swipe would start in the space between the lists, the other on a heading.
+    @Test(arguments: ["StaticText", "Heading"])
+    func aSwipeOnJoinedListsStartsOnARow(_ role: String) async throws {
+        let fixture = F()
+        fixture.width = 402
+        // The area is 100 to 700, so a swipe down would start at 550.
+        let page = F.rows("Upper", x: 20, y: 100, width: 300, count: 6, list: 1)
+            + [F.entry("Title", role, 20, 520, 300, 60, list: role == "Heading" ? 3 : nil)]
+            + F.rows("Lower", x: 20, y: 590, width: 300, count: 2, list: 2)
+        fixture.pages = [page, page + [F.entry("Goal", "Button", 20, 460, 300, 40)]]
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 1)
+        #expect(fixture.swipes == [CGPoint(x: 170, y: 598)])
+    }
+
+    /// The only rows are near the edge where the swipe ends.
+    @Test(arguments: ScrollDirection.allCases)
+    func aSwipeOnJoinedListsStaysInTheArea(_ direction: ScrollDirection) throws {
+        let area = CGRect(x: 20, y: 100, width: 360, height: 774)
+        let row = switch direction {
+        case .up: CGRect(x: 20, y: 730, width: 360, height: 144)
+        case .down: CGRect(x: 20, y: 100, width: 360, height: 144)
+        case .left: CGRect(x: 320, y: 100, width: 60, height: 774)
+        case .right: CGRect(x: 20, y: 100, width: 60, height: 774)
+        }
+        let (start, end) = try ScrollRegion.stroke(in: area, direction: direction, rows: [row])
+        #expect(row.contains(start) && area.contains(end) && start != end)
+
+        // Without joined lists, a small area keeps its points near the edge.
+        let small = try ScrollRegion.stroke(in: CGRect(x: 0, y: 0, width: 24, height: 24), direction: direction)
+        #expect([small.0.x, small.0.y, small.1.x, small.1.y].sorted() == [6, 12, 12, 18])
+    }
+
     @Test func aGridBesideAnEmptyPaneScrolls() async throws {
         let fixture = F()
         let empty = F.entry("Nothing selected", "StaticText", 567, 300, 166, 40)
@@ -161,10 +257,12 @@ struct ScrollColumnTests {
         }
     }
 
-    /// The pane is clear, but not which of its lists must move.
-    @Test func twoListsInTheOnlyPaneStayAnError() async throws {
+    /// The pane is clear, but not which of its lists must move. The last upper row ends at 320, and
+    /// has its full frame also when the second list cuts it off.
+    @Test(arguments: [390, 318, 285])
+    func twoListsInTheOnlyPaneStayAnError(_ lowerTop: Int) async throws {
         let fixture = F()
-        let page = F.rows("Upper", x: 20, y: 90, width: 280, count: 4, list: 1) + F.rows("Lower", x: 20, y: 390, width: 280, count: 4, list: 2)
+        let page = F.rows("Upper", x: 20, y: 90, width: 280, count: 4, list: 1) + F.rows("Lower", x: 20, y: lowerTop, width: 280, count: 4, list: 2)
             + [F.entry("Text", "StaticText", 570, 300, 180, 40)]
         fixture.pages = [page, page + [F.entry("Goal", "Button", 20, 330, 280, 40)]]
         let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(["down", "--until", "Goal"]) }
