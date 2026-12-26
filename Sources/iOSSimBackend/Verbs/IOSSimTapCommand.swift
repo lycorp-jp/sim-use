@@ -93,7 +93,17 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         /// was named.
         public var expect: ExpectationResult? = nil
 
-        public var actionFailure: ActionFailure? { ActionFailure(expect: expect, settle: settle) }
+        // Only present on an uncertain web tap. The daemon must pass this to
+        // the client so it can report the failure with the observation.
+        var addressBarOpened: Bool?
+
+        public var actionFailure: ActionFailure? {
+            guard addressBarOpened == true else { return ActionFailure(expect: expect, settle: settle) }
+            return ActionFailure(
+                message: "The tap was sent once. The address bar opened, so the result on the page is unknown.",
+                hint: "Check the result before you tap again. If nothing happened, run `sim-use ui` to find the target again.",
+                sent: true, settle: settle)
+        }
 
         public init(x: Double, y: Double, commandAdvisory: CommandAdvisory? = nil) {
             self.x = x
@@ -124,6 +134,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         /// element form matches `IOSDeviceCommand.Tap.summaryLine`
         /// byte-for-byte (pinned by test).
         public var summaryLine: String {
+            if addressBarOpened == true { return "Tap sent once" }
             if let x, let y {
                 return "✓ Tap at (\(x), \(y)) completed successfully"
             }
@@ -147,6 +158,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             case kind
             case settle
             case expect
+            case addressBarOpened
         }
     }
 
@@ -231,6 +243,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         // are too unless `--coordinate-space native` opts out.
         let calibration: OrientationCalibration?
 
+        // Long-press uses the centre policy. Explicit expectations decide their own result.
+        let checkToolbar = watch != nil && expectation == nil && touch == .activation
+        var toolbar: SideToolbar?
         var delayed = false
         func delayIfRequested() async throws {
             guard !delayed else { return }
@@ -271,7 +286,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     let (_, entry, payload) = try OutlineAliasResolver.resolveWithPayload(alias, udid: device.resolved)
                     // Do not let a user-supplied delay stale the live check.
                     try await delayIfRequested()
-                    let (match, observation, innerControl) = try await verifiedTarget(entry, cached: payload, touch: touch) { point in
+                    let (match, observation, innerControl) = try await verifiedTarget(
+                        entry, cached: payload, touch: touch, inspectWebTarget: checkToolbar ? { toolbar = $0 } : nil
+                    ) { point in
                         try await AccessibilityFetcher.fetchAccessibilityInfo(
                             for: payload.udid, point: point, logger: logger, includeRaw: false, deepRead: deepReadMode)
                     }
@@ -311,6 +328,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     )
                     resolvedPoint = hidTarget.ui
                     resolvedAdvisory = hidTarget.advisory
+                    if checkToolbar { toolbar = hidTarget.target.sideToolbar }
                     calibration = hidTarget.calibration
                     resolvedDescription = "#\(uniqueId) (AXUniqueId) at (\(resolvedPoint.x), \(resolvedPoint.y))"
                 } catch let error as ElementResolutionError {
@@ -368,6 +386,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 )
                 resolvedPoint = hidTarget.ui
                 resolvedAdvisory = hidTarget.advisory
+                if checkToolbar { toolbar = hidTarget.target.sideToolbar }
                 calibration = hidTarget.calibration
             } catch let error as ElementResolutionError {
                 if !jsonOutput {
@@ -483,9 +502,17 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             try await HostWait.pause(for: .seconds(postDelay))
         }
 
-        logger.info().log("Tap completed successfully")
+        logger.info().log("Tap sent")
         var result = ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
-        let observation = await watch?.observe(expecting: expecting, logger: logger)
+        var inspectLastRead: (([AccessibilityElement], DisplayOrientation?) -> Void)?
+        if let toolbar {
+            inspectLastRead = { tree, orientation in
+                if orientation == calibration?.orientation, toolbar.expanded(in: tree) {
+                    result.addressBarOpened = true
+                }
+            }
+        }
+        let observation = await watch?.observe(expecting: expecting, logger: logger, inspectLastRead: inspectLastRead)
         result.settle = observation
         result.expect = observation.flatMap { expecting?.result($0) }
         return result
@@ -514,6 +541,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
     /// `read` gives the element at a point, or the whole screen for nil.
     static func verifiedTarget(
         _ entry: OutlineCache.Payload.Entry, cached: OutlineCache.Payload, touch: AccessibilityTargetResolver.TouchPolicy,
+        inspectWebTarget: ((SideToolbar?) -> Void)? = nil,
         read: (AccessibilityPoint?) async throws -> AccessibilityFetcher.FetchResult
     ) async throws -> (OutlineCache.Payload.Entry, AccessibilityFetcher.FetchResult, CommandAdvisory?) {
         let verification = AliasVerification(target: entry, cached: cached, touchesActivationPoint: touch == .activation)
@@ -541,7 +569,12 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             let size = result.calibration?.uiScreenSize().map {
                 OutlineCache.Payload.Size(width: Int($0.width.rounded()), height: Int($0.height.rounded()))
             }
-            if verification.matchesPoint(snapshot), size.map(isOnScreen) ?? true { return (entry, result, nil) }
+            // Keep the coverage check. A hit on the page alone cannot tell
+            // whether the address bar is already open.
+            if verification.matchesPoint(snapshot), size.map(isOnScreen) ?? true,
+               inspectWebTarget == nil || tree.first?.traits?.contains("WebContent") != true || !SideToolbar.possible(in: cached) {
+                return (entry, result, nil)
+            }
             hit = tree.first
         }
         let live: OutlineCache.Payload
@@ -557,11 +590,15 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             throw AliasVerification.Failure("the screen changed during the live read")
         }
         let match = try verification.resolve(in: live)
-        try OffScreenTargetError.check(
-            match, point: touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y), screen: live.screen)
+        let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
+        try OffScreenTargetError.check(match, point: point, screen: live.screen)
+        if let inspectWebTarget, tree.flatMap({ $0.flattened() }).contains(where: { element in
+            element.traits?.contains("WebContent") == true && element.type == match.role && CoveredTarget.isSame(element, match)
+        }) {
+            inspectWebTarget(SideToolbar(in: tree))
+        }
         // The probe said who is at the old centre. That is about this tap only
         // when it goes to the same point.
-        let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
         guard point == (entry.x, entry.y) else { return (match, result, nil) }
         return (match, result, try CoveredTarget.check(match, hit: hit, in: tree))
     }
