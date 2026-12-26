@@ -72,6 +72,10 @@ TAP_DIR="$(brew --repository)/Library/Taps/sim-use-release-test/homebrew-dryrun"
 FORMULA_PATH="$TAP_DIR/Formula/$FORMULA_NAME.rb"
 INSTALLED_KEG="$(brew --cellar)/$FORMULA_NAME/$VERSION"
 INSTALLED_BIN="$INSTALLED_KEG/libexec/sim-use"
+INSTALLED_HELPER="$INSTALLED_KEG/libexec/sim-use-device-input"
+INSTALLED_BINARIES=("$INSTALLED_BIN")
+# The formula installs the helper only on Apple silicon.
+[[ "$(uname -m)" != arm64 ]] || INSTALLED_BINARIES+=("$INSTALLED_HELPER")
 
 [[ ! -e "$TAP_DIR" ]] || fail "Verification tap already exists: $TAP_DIR"
 [[ -z "$(brew list --versions "$FORMULA_NAME" 2>/dev/null || true)" ]] \
@@ -106,13 +110,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-tar -xzf "$ARCHIVE" -C "$SOURCE_DIR" sim-use SimUse_SimUse.bundle SimUse_AndroidBackend.bundle
+tar -xzf "$ARCHIVE" -C "$SOURCE_DIR" sim-use sim-use-device-input SimUse_SimUse.bundle SimUse_AndroidBackend.bundle
 SOURCE_APK="$(find "$SOURCE_DIR/SimUse_AndroidBackend.bundle" -type f -name sim-use-device-bridge.apk)"
 [[ -f "$SOURCE_APK" ]] || fail "Archive must contain exactly one Android bridge APK"
 APK_PATH="${SOURCE_APK#"$SOURCE_DIR/"}"
 INSTALLED_APK="$INSTALLED_KEG/libexec/$APK_PATH"
 ARCHIVE_APK_SHA="$(shasum -a 256 "$SOURCE_APK" | awk '{print $1}')"
-ARCHIVE_BINARY_SHA="$(shasum -a 256 "$SOURCE_DIR/sim-use" | awk '{print $1}')"
 ARCHIVE_SHA256="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
 if [[ -z "$DOWNLOAD_URL" ]]; then
   DOWNLOAD_URL="$(ruby -ruri -e 'puts "file://" + URI::DEFAULT_PARSER.escape(ARGV.fetch(0))' "$ARCHIVE")"
@@ -143,7 +146,10 @@ fi
 log "Installing $TAP_REF/$FORMULA_NAME without linking"
 INSTALL_ATTEMPTED=true
 brew install --formula --skip-link "$TAP_REF/$FORMULA_NAME"
-[[ -x "$INSTALLED_BIN" ]] || fail "Installed binary is missing: $INSTALLED_BIN"
+for binary in "${INSTALLED_BINARIES[@]}"; do
+  [[ -x "$binary" ]] || fail "Installed binary is missing: $binary"
+done
+[[ "$(uname -m)" == arm64 || ! -e "$INSTALLED_HELPER" ]] || fail "The helper must not be installed on Intel: $INSTALLED_HELPER"
 [[ -f "$INSTALLED_APK" ]] || fail "Installed APK is missing: $INSTALLED_APK"
 [[ "$(shasum -a 256 "$INSTALLED_APK" | awk '{print $1}')" == "$ARCHIVE_APK_SHA" ]] \
   || fail "Installed APK differs from the archive"
@@ -154,39 +160,46 @@ for bundle in SimUse_SimUse.bundle SimUse_AndroidBackend.bundle; do
 done
 ok "Both resource bundles are unchanged"
 
-codesign --verify --deep --strict --all-architectures "$INSTALLED_BIN"
-SIG_INFO="$(codesign -dvv "$INSTALLED_BIN" 2>&1)"
-if [[ "$REQUIRE_DEVELOPER_ID" == "true" ]]; then
-  [[ "$(shasum -a 256 "$INSTALLED_BIN" | awk '{print $1}')" == "$ARCHIVE_BINARY_SHA" ]] \
-    || fail "Installed binary differs from the notarized archive"
-  grep -q "^TeamIdentifier=$EXPECTED_TEAM_ID$" <<< "$SIG_INFO" \
-    || fail "Installed binary lost the expected Developer ID team"
-  grep -q '^Authority=Developer ID Application:' <<< "$SIG_INFO" \
-    || fail "Installed binary lost its Developer ID certificate"
-  codesign --verify --strict --all-architectures --check-notarization "$INSTALLED_BIN"
-  ok "Developer ID signature, notarization and binary bytes preserved ($EXPECTED_TEAM_ID)"
-else
-  printf '%s\n' "$SIG_INFO" | grep -E 'Signature|Identifier|Authority' || true
-fi
-
-if [[ "$REQUIRE_SPCTL_ACCEPT" == "true" ]]; then
-  spctl_out="$(spctl -a -vv "$INSTALLED_BIN" 2>&1 || true)"
-  # A flat CLI can be valid without being an app. Newer macOS versions omit
-  # spctl's origin line, so check the identity and notary record with codesign.
-  if grep -q 'the code is valid' <<< "$spctl_out" \
-    && grep -q "^TeamIdentifier=$EXPECTED_TEAM_ID$" <<< "$SIG_INFO" \
-    && grep -q '^Authority=Developer ID Application:' <<< "$SIG_INFO"; then
-    codesign --verify --strict --all-architectures --check-notarization "$INSTALLED_BIN"
-    ok "Gatekeeper confirms valid CLI code from $EXPECTED_TEAM_ID"
-  elif grep -Eq '(^|: )accepted$' <<< "$spctl_out"; then
-    ok "Gatekeeper accepted the binary"
+for binary in "${INSTALLED_BINARIES[@]}"; do
+  codesign --verify --deep --strict --all-architectures "$binary"
+  SIG_INFO="$(codesign -dvv "$binary" 2>&1)"
+  if [[ "$REQUIRE_DEVELOPER_ID" == "true" ]]; then
+    cmp -s "$binary" "$SOURCE_DIR/$(basename "$binary")" \
+      || fail "Installed binary differs from the notarized archive: $binary"
+    grep -q "^TeamIdentifier=$EXPECTED_TEAM_ID$" <<< "$SIG_INFO" \
+      || fail "Installed binary lost the expected Developer ID team: $binary"
+    grep -q '^Authority=Developer ID Application:' <<< "$SIG_INFO" \
+      || fail "Installed binary lost its Developer ID certificate: $binary"
+    codesign --verify --strict --all-architectures --check-notarization "$binary"
+    ok "$(basename "$binary"): Developer ID signature, notarization and bytes preserved ($EXPECTED_TEAM_ID)"
   else
-    printf '%s\n' "$spctl_out" >&2
-    fail "Gatekeeper did not confirm this binary; no ad-hoc fallback was attempted"
+    printf '%s\n' "$SIG_INFO" | grep -E 'Signature|Identifier|Authority' || true
   fi
-fi
+  if [[ "$REQUIRE_SPCTL_ACCEPT" == "true" ]]; then
+    spctl_out="$(spctl -a -vv "$binary" 2>&1 || true)"
+    # A flat CLI can be valid without being an app. Newer macOS versions omit
+    # spctl's origin line, so check the identity and notary record with codesign.
+    if grep -q 'the code is valid' <<< "$spctl_out" \
+      && grep -q "^TeamIdentifier=$EXPECTED_TEAM_ID$" <<< "$SIG_INFO" \
+      && grep -q '^Authority=Developer ID Application:' <<< "$SIG_INFO"; then
+      codesign --verify --strict --all-architectures --check-notarization "$binary"
+      ok "Gatekeeper confirms valid CLI code from $EXPECTED_TEAM_ID"
+    elif grep -Eq '(^|: )accepted$' <<< "$spctl_out"; then
+      ok "Gatekeeper accepted $(basename "$binary")"
+    else
+      printf '%s\n' "$spctl_out" >&2
+      fail "Gatekeeper did not confirm this binary; no ad-hoc fallback was attempted"
+    fi
+  fi
+done
 
 "$INSTALLED_BIN" --version
+if [[ "$(uname -m)" == arm64 ]]; then
+  "$INSTALLED_HELPER" "$VERSION" version
+  if "$INSTALLED_HELPER" 0.0.0-other version; then
+    fail "sim-use-device-input accepted a different sim-use version"
+  fi
+fi
 "$INSTALLED_BIN" init --print >/dev/null
 "$INSTALLED_BIN" devices --no-physical-ios --json >/dev/null
 # --force permits testing an unlinked keg; it does not skip test assertions.

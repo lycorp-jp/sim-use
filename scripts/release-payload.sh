@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 
 # The FB* frameworks are statically linked into the sim-use binary since the
-# idb bump, so the release payload is the executable plus the two SwiftPM
-# resource bundles — no Frameworks/ directory ships.
+# idb bump, so the release payload is sim-use, sim-use-device-input and the two
+# SwiftPM resource bundles — no Frameworks/ directory ships.
 copy_release_payload() {
   local source_dir="$1"
   local destination_dir="$2"
 
   if [[ ! -f "${source_dir}/sim-use" ]]; then
     echo "❌ Error: sim-use executable missing from ${source_dir}" >&2
+    exit 1
+  fi
+
+  if [[ ! -f "${source_dir}/sim-use-device-input" ]]; then
+    echo "❌ Error: sim-use-device-input executable missing from ${source_dir}" >&2
     exit 1
   fi
 
@@ -33,7 +38,7 @@ copy_release_payload() {
 
   rm -rf "$destination_dir"
   mkdir -p "$destination_dir"
-  cp "$source_dir/sim-use" "$destination_dir/"
+  cp "$source_dir/sim-use" "$source_dir/sim-use-device-input" "$destination_dir/"
   cp -R "$source_dir/SimUse_SimUse.bundle" "$destination_dir/"
   cp -R "$source_dir/SimUse_AndroidBackend.bundle" "$destination_dir/"
 }

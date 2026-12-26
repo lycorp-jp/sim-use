@@ -63,6 +63,7 @@ if [[ "$NOTARIZED" != "true" ]]; then
   POST_INSTALL_BLOCK='
   def post_install
     system "codesign", "--force", "--sign", "-", "--timestamp=none", libexec/"sim-use"
+    system "codesign", "--force", "--sign", "-", "--timestamp=none", libexec/"sim-use-device-input" if Hardware::CPU.arm?
   end
 '
 fi
@@ -80,11 +81,14 @@ class ${FORMULA_CLASS} < Formula
 
   def install
     libexec.install "sim-use", "SimUse_SimUse.bundle", "SimUse_AndroidBackend.bundle"
+    # Input for physical devices needs Apple silicon.
+    libexec.install "sim-use-device-input" if Hardware::CPU.arm?
     bin.write_exec_script libexec/"sim-use"
   end
 ${POST_INSTALL_BLOCK}
   test do
     assert_match version.to_s, shell_output("#{bin}/sim-use --version")
+    system libexec/"sim-use-device-input", version.to_s, "version" if Hardware::CPU.arm?
   end
 end
 EOF

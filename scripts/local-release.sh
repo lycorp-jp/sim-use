@@ -331,9 +331,9 @@ else
   SIM_USE_SKILL_RELEASE="$skill_release" SIM_USE_VERSION="$VERSION" scripts/build.sh executable
 fi
 
-# Code-sign the binary when an identity is supplied. The FB* code is
-# statically linked, so the executable is the only Mach-O Apple notary
-# inspects.
+# Code-sign the binaries when an identity is supplied. The FB* code is
+# statically linked, so the two executables are the only Mach-O files that
+# Apple notary inspects.
 if [[ -n "$SIGN_IDENTITY" ]]; then
   log "Code signing executable with identity: ${SIGN_IDENTITY}"
   SIM_USE_CODESIGN_IDENTITY="$SIGN_IDENTITY" scripts/build.sh sign-executable
@@ -432,14 +432,15 @@ trap 'rm -rf "$SMOKE_DIR"' EXIT
 tar -xzf "$ARCHIVE_PATH" -C "$SMOKE_DIR"
 if [[ "$NOTARIZE" == "true" ]]; then
   log "Smoke-testing archive (Developer ID-signed, no ad-hoc resign)..."
-  codesign --verify --deep --strict "$SMOKE_DIR/sim-use" \
+  codesign --verify --deep --strict "$SMOKE_DIR/sim-use" "$SMOKE_DIR/sim-use-device-input" \
     || fail "Tarball binary failed codesign --verify."
 else
   log "Smoke-testing archive (with ad-hoc re-sign, matching brew post_install)..."
-  codesign --force --sign - --timestamp=none "$SMOKE_DIR/sim-use" >/dev/null 2>&1
+  codesign --force --sign - --timestamp=none "$SMOKE_DIR/sim-use" "$SMOKE_DIR/sim-use-device-input" >/dev/null 2>&1
 fi
 "$SMOKE_DIR/sim-use" --version >/dev/null
 "$SMOKE_DIR/sim-use" init --print | grep -q "name: sim-use"
+[[ "$(uname -m)" != arm64 ]] || "$SMOKE_DIR/sim-use-device-input" "$VERSION" version >/dev/null
 ok "Archive smoke test passed"
 
 # 8b. Brew install dress rehearsal (optional). Installs the just-built

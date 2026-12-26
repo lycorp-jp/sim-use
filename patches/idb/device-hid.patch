@@ -1,0 +1,109 @@
+diff --git a/FBDeviceHID/DeviceHIDDisplaySnapshot.swift b/FBDeviceHID/DeviceHIDDisplaySnapshot.swift
+index da4309f0d..11423abbe 100644
+--- a/FBDeviceHID/DeviceHIDDisplaySnapshot.swift
++++ b/FBDeviceHID/DeviceHIDDisplaySnapshot.swift
+@@ -49,7 +49,9 @@ struct DeviceHIDDisplaySnapshot: Sendable {
+     guard displays.count <= 64, Set(displays.map(\.identifier)).count == displays.count,
+       primary.count == 1, let display = primary.first, display.identifier > 0, display.integrated
+     else { throw DeviceHIDError.preparationFailed("Expected complete, unique display metadata with one primary integrated display") }
+-    guard display.bounds.origin == .zero, display.nativeOrientation == "rot0"
++    // Only the measured panels: an upright iPhone, and an iPad whose panel is mounted sideways.
++    let sideways = display.nativeOrientation == "rot270"
++    guard display.bounds.origin == .zero, display.nativeOrientation == "rot0" || sideways
+     else { throw DeviceHIDError.preparationFailed("Physical touch requires an unrotated native display basis") }
+     _ = try display.rotation()
+     try validatePosture()
+@@ -57,7 +59,7 @@ struct DeviceHIDDisplaySnapshot: Sendable {
+     let height = display.bounds.size.height
+     let scale = display.pointScale
+     guard width.isFinite, height.isFinite, scale.isFinite,
+-      width >= 1, height >= width, width.rounded() == width, height.rounded() == height,
++      min(width, height) >= 1, sideways ? width >= height : height >= width, width.rounded() == width, height.rounded() == height,
+       scale > 0, (width / scale).isFinite, (height / scale).isFinite,
+       width / scale >= 1, height / scale >= 1, display.nativeSize == display.bounds.size
+     else { throw DeviceHIDError.preparationFailed("Expected matching pixel bounds/native size and a positive point scale") }
+diff --git a/FBDeviceHID/DeviceHIDPreparation.swift b/FBDeviceHID/DeviceHIDPreparation.swift
+index a4b5b17ad..114036044 100644
+--- a/FBDeviceHID/DeviceHIDPreparation.swift
++++ b/FBDeviceHID/DeviceHIDPreparation.swift
+@@ -205,6 +205,7 @@ enum DeviceHIDPreparation {
+     let height: Double
+     let scale: Double
+     let rotation: DeviceHIDDisplaySnapshot.Rotation
++    let sideways: Bool
+ 
+     func normalize(_ point: CGPoint) throws -> CGPoint {
+       let x = Double(point.x)
+@@ -214,6 +215,17 @@ enum DeviceHIDPreparation {
+       guard x.isFinite, y.isFinite, x >= 0, y >= 0, x <= pointWidth, y <= pointHeight else {
+         throw DeviceHIDError.preparationFailed("Touch coordinates must be inside the oriented display's point bounds")
+       }
++      if sideways {
++        // The bounds of this panel are landscape, but its digitizer is portrait.
++        let across = x / pointWidth
++        let down = y / pointHeight
++        switch rotation {
++        case .upright: return CGPoint(x: 1 - down, y: across)
++        case .upsideDown: return CGPoint(x: down, y: 1 - across)
++        case .clockwise: return CGPoint(x: across, y: down)
++        case .counterclockwise: return CGPoint(x: 1 - across, y: 1 - down)
++        }
++      }
+       switch rotation {
+       case .upright: return CGPoint(x: x * scale / width, y: y * scale / height)
+       case .upsideDown: return CGPoint(x: 1 - x * scale / width, y: 1 - y * scale / height)
+@@ -247,7 +259,11 @@ enum DeviceHIDPreparation {
+       orientation: displayOrientation(displays.result.orientation.currentDeviceOrientation),
+       nonFlatOrientation: displayOrientation(displays.result.orientation.currentDeviceNonFlatOrientation))
+     let primary = try snapshot.primaryDisplay()
+-    return Geometry(identifier: identifier, snapshot: snapshot, width: primary.bounds.size.width, height: primary.bounds.size.height, scale: primary.pointScale, rotation: try primary.rotation())
++    let sideways = primary.nativeOrientation == "rot270"
++    guard sideways == (details.result.properties.hardware.deviceType == "iPad") else {
++      throw DeviceHIDError.preparationFailed("Touch is not verified for this panel orientation on this device type")
++    }
++    return Geometry(identifier: identifier, snapshot: snapshot, width: primary.bounds.size.width, height: primary.bounds.size.height, scale: primary.pointScale, rotation: try primary.rotation(), sideways: sideways)
+   }
+ 
+   private static func displayOrientation(_ value: String) -> DeviceHIDDisplaySnapshot.Orientation {
+@@ -269,8 +285,8 @@ enum DeviceHIDPreparation {
+     let identifier = details.result.identifier
+     try details.info.validate(command: "details", udid: udid, identifier: identifier)
+     let hardware = details.result.properties.hardware
+-    guard hardware.reality == "physical", hardware.deviceType == "iPhone", hardware.platform == "iOS" else {
+-      throw DeviceHIDError.preparationFailed("Input requires metadata for a physical iPhone")
++    guard hardware.reality == "physical", ["iPhone", "iPad"].contains(hardware.deviceType), hardware.platform == "iOS" else {
++      throw DeviceHIDError.preparationFailed("Input requires metadata for a physical iPhone or iPad")
+     }
+     return identifier
+   }
+diff --git a/FBDeviceHID/DeviceHIDRuntime.swift b/FBDeviceHID/DeviceHIDRuntime.swift
+index 6694335d6..8b55827ec 100644
+--- a/FBDeviceHID/DeviceHIDRuntime.swift
++++ b/FBDeviceHID/DeviceHIDRuntime.swift
+@@ -11,7 +11,7 @@ import Foundation
+ internal import IDBConcurrency
+ 
+ /// Contains no CoreDevice types: all private metadata use follows this gate.
+-enum DeviceHIDRuntime {
++public enum DeviceHIDRuntime {
+   struct Image: Sendable {
+     let name: String
+     let symbols: [String]
+@@ -85,7 +85,7 @@ enum DeviceHIDRuntime {
+     }
+   }
+ 
+-  static let minimumVersion = "651.13.5"
++  public static let minimumVersion = "651.13.5"
+   // Named weak references only; metadata reached through them needs no separate exported name.
+   // Ownership names the defining image, which may differ from the re-exporting linked image.
+   static let images: [Image] = [
+@@ -238,7 +238,7 @@ enum DeviceHIDRuntime {
+   }
+ 
+   /// Synchronous file/dyld work; the command invokes it on its native-work queue.
+-  static func check(keyboard: Bool = false) throws {
++  public static func check(keyboard: Bool = false) throws {
+     #if arch(arm64)
+     let arm64 = true
+     #else

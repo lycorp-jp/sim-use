@@ -4,6 +4,8 @@ library FBSimulatorServices
 library ShimulatorIdleSyncCore
 library ShimulatorProtocol
 scheme FBDeviceControl
+scheme FBDeviceHID
+library IDBConcurrency
 library FBControlCore
 objc FBControlCoreObjC
 library FBKeyboardCore
@@ -14,6 +16,7 @@ library FBXCTestCore
 library SimulatorIPC
 weak-link CoreSimulator
 weak-link AccessibilityPlatformTranslation
+helper-weak-link CoreDevice
 headers AXRuntime
 headers CoreSimDeviceIO
 headers CoreSimulatorUtilities

@@ -107,6 +107,22 @@ bundle_resource_root() {
   fi
 }
 
+verify_unique_rpaths() {
+  local executable="$1" rpath norm dup_rpaths
+  local -a raw_rpaths normalized_rpaths
+  mapfile -t raw_rpaths < <(otool -arch arm64 -l "$executable" 2>/dev/null | awk '/LC_RPATH/{r=1} r==1 && /path/{print $2; r=0}')
+  for rpath in "${raw_rpaths[@]}"; do
+    norm="$rpath"
+    norm="${norm//@loader_path/__EXE__}"
+    norm="${norm//@executable_path/__EXE__}"
+    normalized_rpaths+=("$norm")
+  done
+  dup_rpaths="$(printf '%s\n' "${normalized_rpaths[@]}" | sort | uniq -d | tr '\n' ' ')"
+  if [[ -n "${dup_rpaths// /}" ]]; then
+    fail "$(basename "$executable") has duplicate rpaths (post-normalisation): ${dup_rpaths%% }. Homebrew's relocate pass will strip duplicates and ad-hoc resign, destroying any Developer ID + notary signature. Fix scripts/build.sh::sanitize_rpaths so the emitted set is unique after @loader_path/@executable_path collapse."
+  fi
+}
+
 verify_stage() {
   local stage_dir="$1"
   local android_bundle
@@ -115,6 +131,7 @@ verify_stage() {
 
   [[ -d "$stage_dir" ]] || fail "Stage directory not found: $stage_dir"
   [[ -x "$stage_dir/sim-use" ]] || fail "Stage is missing executable sim-use"
+  [[ -x "$stage_dir/sim-use-device-input" ]] || fail "Stage is missing executable sim-use-device-input"
   [[ -d "$stage_dir/SimUse_SimUse.bundle" ]] || fail "Stage is missing SimUse_SimUse.bundle"
 
   # Viewer SPA contract. SwiftPM's `.copy("Resources/viewer")` in
@@ -159,6 +176,12 @@ verify_stage() {
 
   verify_arch "$stage_dir/sim-use" "arm64"
   verify_arch "$stage_dir/sim-use" "x86_64"
+  # Input for physical devices needs Apple silicon, so this one has one slice.
+  verify_arch "$stage_dir/sim-use-device-input" "arm64"
+  # CoreDevice in sim-use would double the start time of every command.
+  if otool -arch arm64 -L "$stage_dir/sim-use" | grep -q CoreDevice; then
+    fail "sim-use links CoreDevice. Only sim-use-device-input can link it."
+  fi
 
   # Reject any executable whose rpath set contains duplicates (after
   # normalising @loader_path == @executable_path for the main binary, the
@@ -168,20 +191,9 @@ verify_stage() {
   # spent the previous stage attaching. Catching the duplicate at the
   # stage step turns a silent "user-installed sim-use is ad-hoc" footgun
   # into a loud build-time failure with the canonical fix
-  # (`scripts/build.sh::build_sim_use_executable` rpath block).
-  local -a raw_rpaths normalized_rpaths
-  local rpath norm dup_rpaths
-  mapfile -t raw_rpaths < <(otool -arch arm64 -l "$stage_dir/sim-use" 2>/dev/null | awk '/LC_RPATH/{r=1} r==1 && /path/{print $2; r=0}')
-  for rpath in "${raw_rpaths[@]}"; do
-    norm="$rpath"
-    norm="${norm//@loader_path/__EXE__}"
-    norm="${norm//@executable_path/__EXE__}"
-    normalized_rpaths+=("$norm")
-  done
-  dup_rpaths="$(printf '%s\n' "${normalized_rpaths[@]}" | sort | uniq -d | tr '\n' ' ')"
-  if [[ -n "${dup_rpaths// /}" ]]; then
-    fail "Executable has duplicate rpaths (post-normalisation): ${dup_rpaths%% }. Homebrew's relocate pass will strip duplicates and ad-hoc resign, destroying any Developer ID + notary signature. Fix the rpath block in scripts/build.sh::build_sim_use_executable so the emitted set is unique after @loader_path/@executable_path collapse."
-  fi
+  # (`scripts/build.sh::sanitize_rpaths`).
+  verify_unique_rpaths "$stage_dir/sim-use"
+  verify_unique_rpaths "$stage_dir/sim-use-device-input"
 
   echo "✅ Verified staged payload contract and architectures (incl. Android bridge APK ${apk_bytes} bytes, Viewer ${viewer_asset_count} assets)"
 }
@@ -213,7 +225,12 @@ smoke_test_stage() {
   local stage_dir="$1"
 
   verify_stage "$stage_dir"
-  "$stage_dir/sim-use" --version >/dev/null
+  local version
+  version="$("$stage_dir/sim-use" --version)"
+  if [[ "$(uname -m)" == arm64 ]]; then
+    "$stage_dir/sim-use-device-input" "$version" version >/dev/null \
+      || fail "sim-use-device-input is not from the same build as sim-use $version"
+  fi
   "$stage_dir/sim-use" init --print | grep -q "name: sim-use"
   echo "✅ Smoke-tested staged payload"
 }

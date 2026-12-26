@@ -174,7 +174,7 @@ scripts/release-artifacts.sh verify-stage --stage-dir "$STAGE_DIR"
 # lipo + install_name_tool invalidate the compiler's ad-hoc signature;
 # re-sign before linking it into PATH.
 log "Ad-hoc codesigning staged payload..."
-codesign --force --sign - --timestamp=none "$STAGE_DIR/sim-use" >/dev/null 2>&1
+codesign --force --sign - --timestamp=none "$STAGE_DIR/sim-use" "$STAGE_DIR/sim-use-device-input" >/dev/null 2>&1
 ok "Staged payload codesigned (ad-hoc)"
 
 # 8. Smoke-test before replacing PATH binary.

@@ -289,6 +289,7 @@ SWIFT_MODULES=()
 OBJC_MODULES=()
 PRIVATE_HEADER_MODULES=()
 WEAK_LIBRARIES=()
+HELPER_LIBRARIES=()
 while read -r policy name extra || [[ -n "$policy" ]]; do
   if [[ ! "$name" =~ ^[A-Za-z0-9_]+$ || -n "$extra" ]]; then
     echo "Invalid idb input: $policy $name $extra" >&2
@@ -301,6 +302,8 @@ while read -r policy name extra || [[ -n "$policy" ]]; do
     objc) LIBRARIES+=("$name"); OBJC_MODULES+=("$name") ;;
     headers) PRIVATE_HEADER_MODULES+=("$name") ;;
     weak-link) PRIVATE_HEADER_MODULES+=("$name"); WEAK_LIBRARIES+=("$name") ;;
+    # A link stub without a module. Only sim-use-device-input links it.
+    helper-weak-link) HELPER_LIBRARIES+=("$name") ;;
     *) echo "Unknown idb linkage policy: $policy" >&2; exit 1 ;;
   esac
 done < "$IDB_INPUTS"
@@ -321,6 +324,11 @@ function install_private_headers() {
       exit 1
     fi
     cp -R "${source_dir}/${module}" "${dest_dir}/"
+  done
+  for module in "${HELPER_LIBRARIES[@]}"; do
+    require_input "${source_dir}/${module}/${module}.tbd"
+    mkdir -p "${dest_dir}/${module}"
+    cp "${source_dir}/${module}/${module}.tbd" "${dest_dir}/${module}/"
   done
   print_success "PrivateHeaders modules staged to ${dest_dir}"
 }
@@ -364,7 +372,7 @@ function build_sim_use_executable() {
   swift package clean
 
   print_info "Building arm64 executable..."
-  swift build --configuration "${build_config}" --arch arm64
+  swift build --configuration "${build_config}" --arch arm64 --product sim-use
   arm64_bin_path="$(swift_build_bin_path "$build_config" "arm64")/sim-use"
   if [[ ! -f "${arm64_bin_path}" ]]; then
     echo "❌ Error: arm64 sim-use executable not found at ${arm64_bin_path}"
@@ -373,7 +381,7 @@ function build_sim_use_executable() {
   cp "${arm64_bin_path}" "${arm64_executable}"
 
   print_info "Building x86_64 executable..."
-  swift build --configuration "${build_config}" --arch x86_64
+  swift build --configuration "${build_config}" --arch x86_64 --product sim-use
   x64_bin_path="$(swift_build_bin_path "$build_config" "x86_64")/sim-use"
   if [[ ! -f "${x64_bin_path}" ]]; then
     echo "❌ Error: x86_64 sim-use executable not found at ${x64_bin_path}"
@@ -391,21 +399,35 @@ function build_sim_use_executable() {
   verify_macho_has_arch "${executable_dest}" "x86_64"
   print_success "sim-use executable installed to ${executable_dest}"
 
-  # The FB* frameworks are linked statically, so the binary carries no
-  # @rpath framework loads. The remaining rpath work is Homebrew hygiene:
-  # keg_relocate.rb ad-hoc resigns the binary (destroying the Developer ID
-  # + notary signature) the moment it finds two rpaths resolving to the
-  # same path, and `@loader_path` == `@executable_path` for a main binary.
-  # Keep the minimal set SwiftPM needs (`/usr/lib/swift` fallback +
-  # `@loader_path`), drop the duplicate, and strip any Xcode toolchain
-  # rpaths that would also trigger relocation.
-  print_info "Sanitizing executable rpaths..."
+  print_info "Building sim-use-device-input (Apple silicon only)..."
+  local helper_dest="${output_base_dir}/sim-use-device-input"
+  swift build --configuration "${build_config}" --arch arm64 --product sim-use-device-input
+  cp "$(swift_build_bin_path "$build_config" "arm64")/sim-use-device-input" "${helper_dest}"
+  # Half of the program is local symbols.
+  strip -x "${helper_dest}"
+  verify_macho_has_arch "${helper_dest}" "arm64"
+  print_success "sim-use-device-input installed to ${helper_dest}"
 
-  install_name_tool -delete_rpath "@executable_path" "${executable_dest}" 2>/dev/null || true
-  remove_xcode_rpaths "${executable_dest}"
+  sanitize_rpaths "${executable_dest}"
+  sanitize_rpaths "${helper_dest}"
+}
 
-  print_info "Verifying rpath configuration..."
-  local rpath_output=$(otool -l "${executable_dest}" | grep -A2 LC_RPATH | grep path | awk '{print $2}')
+# The FB* frameworks are linked statically, so the binaries carry no
+# @rpath framework loads. The remaining rpath work is Homebrew hygiene:
+# keg_relocate.rb ad-hoc resigns a binary (destroying the Developer ID
+# + notary signature) the moment it finds two rpaths resolving to the
+# same path, and `@loader_path` == `@executable_path` for a main binary.
+# Keep the minimal set SwiftPM needs (`/usr/lib/swift` fallback +
+# `@loader_path`), drop the duplicate, and strip any Xcode toolchain
+# rpaths that would also trigger relocation.
+function sanitize_rpaths() {
+  local executable="$1"
+  print_info "Sanitizing rpaths of ${executable}..."
+  install_name_tool -delete_rpath "@executable_path" "${executable}" 2>/dev/null || true
+  remove_xcode_rpaths "${executable}"
+
+  local rpath_output
+  rpath_output=$(otool -l "${executable}" | grep -A2 LC_RPATH | grep path | awk '{print $2}' || true)
   if [[ -n "$rpath_output" ]]; then
     print_success "Executable rpath configuration verified:"
     echo "$rpath_output" | while read -r path; do
@@ -468,7 +490,7 @@ function verify_xcframework_inputs() {
   for name in "${PRIVATE_HEADER_MODULES[@]}"; do
     require_input "$base/PrivateHeaders/$name/module.modulemap"
   done
-  for name in "${WEAK_LIBRARIES[@]}"; do
+  for name in "${WEAK_LIBRARIES[@]}" "${HELPER_LIBRARIES[@]}"; do
     require_input "$base/PrivateHeaders/$name/$name.tbd"
   done
   if ! archive_list | cmp -s - "$xc/libraries.txt"; then
@@ -510,50 +532,37 @@ function verify_release_architectures() {
       verify_macho_has_arch "$base/XCFrameworks/lib$name.a" "$arch"
     done
   done
+  verify_macho_has_arch "$base/sim-use-device-input" arm64
   print_success "Release artifacts include arm64 and x86_64 slices"
 }
 
-# Function to sign the sim-use executable with Developer ID
+# Sign both executables with Developer ID and the hardened runtime.
 # $1: Base output directory
-function sign_sim_use_executable() {
-  local output_base_dir="$1"
-  local executable_path="${output_base_dir}/sim-use"
-
-  if [ -f "$executable_path" ]; then
-    print_info "Signing sim-use executable: ${executable_path}"
-
-    # Sign with Developer ID and runtime hardening
-    codesign_with_retry --force \
+function sign_executables() {
+  local output_base_dir="$1" name executable_path
+  for name in sim-use sim-use-device-input; do
+    executable_path="${output_base_dir}/${name}"
+    if [[ ! -f "$executable_path" ]]; then
+      print_warning "${name} executable not found: $executable_path"
+      continue
+    fi
+    print_info "Signing ${executable_path}"
+    if ! codesign_with_retry --force \
       --sign "${CODESIGN_IDENTITY}" \
       --options runtime \
       --entitlements scripts/entitlements.plist \
       --timestamp \
-      "$executable_path"
-
-    if [ $? -eq 0 ]; then
-      print_success "sim-use executable signed successfully"
-
-      # Verify the signature with strictest verification
-      print_info "Performing strict verification for sim-use executable..."
-      codesign -vvv "$executable_path"
-
-      if [ $? -eq 0 ]; then
-        print_success "sim-use executable signature verification passed"
-
-        # Display signature details
-        print_info "sim-use executable signature details:"
-        codesign -dv "$executable_path" 2>&1 | grep -E "(Identifier|TeamIdentifier|Authority)" || true
-      else
-        echo "❌ Error: sim-use executable signature verification failed"
-        exit 1
-      fi
-    else
-      echo "❌ Error: Failed to sign sim-use executable"
+      "$executable_path"; then
+      echo "❌ Error: Failed to sign ${name}"
       exit 1
     fi
-  else
-    print_warning "sim-use executable not found: $executable_path"
-  fi
+    if ! codesign -vvv "$executable_path"; then
+      echo "❌ Error: ${name} signature verification failed"
+      exit 1
+    fi
+    print_success "${name} signed and verified"
+    codesign -dv "$executable_path" 2>&1 | grep -E "(Identifier|TeamIdentifier|Authority)" || true
+  done
 }
 
 # Function to print usage information
@@ -582,10 +591,10 @@ Commands:
     Stage the static libraries and modules in the XCFrameworks cache.
 
   executable
-    Build the sim-use executable using Swift Package Manager.
+    Build sim-use and sim-use-device-input using Swift Package Manager.
 
   sign-executable
-    Code sign the sim-use executable with Developer ID.
+    Code sign both executables with Developer ID.
 
   verify-xcframeworks
     Verify the Xcode build, idb inputs, modules and both architecture slices.
@@ -688,8 +697,8 @@ function cmd_executable() {
 }
 
 function cmd_sign_executable() {
-  print_section "🔒" "Signing sim-use Executable"
-  sign_sim_use_executable "${BUILD_OUTPUT_DIR}"
+  print_section "🔒" "Signing Executables"
+  sign_executables "${BUILD_OUTPUT_DIR}"
 }
 
 function cmd_verify_xcframeworks() {

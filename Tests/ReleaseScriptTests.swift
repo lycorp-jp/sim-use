@@ -14,6 +14,7 @@ struct ReleaseScriptTests {
         #expect(!result.output.contains("codesign"))
         #expect(result.output.contains("SimUse_AndroidBackend.bundle"))
         #expect(!result.output.contains("\"Frameworks\""))
+        #expect(result.output.contains("libexec.install \"sim-use-device-input\" if Hardware::CPU.arm?"))
     }
 
     @Test("legacy formulas retain ad-hoc signing")
@@ -22,6 +23,7 @@ struct ReleaseScriptTests {
         #expect(result.exitCode == 0, "\(result.output)")
         #expect(result.output.contains("def post_install"))
         #expect(result.output.contains("\"--sign\", \"-\""))
+        #expect(result.output.contains("libexec/\"sim-use-device-input\" if Hardware::CPU.arm?"))
     }
 
     @Test("the release driver selects signing and skill maintenance independently", arguments: [
@@ -125,26 +127,48 @@ struct ReleaseScriptTests {
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("stage/release.json").path))
     }
 
+    struct InstallCase: CustomTestStringConvertible {
+        var notarized = true
+        var mutated: String?
+        var assessment = "skip"
+        var arch = "arm64"
+        var helper = "same build"
+        var error: String?
+        var testDescription: String {
+            "\(arch), notarized: \(notarized), changed: \(mutated ?? "none"), assessment: \(assessment), helper: \(helper)"
+        }
+    }
+
     @Test("install verification preserves the selected signing mode", arguments: [
-        (notarized: true, mutated: false, assessment: "skip"),
-        (notarized: false, mutated: false, assessment: "skip"),
-        (notarized: true, mutated: true, assessment: "skip"),
-        (notarized: true, mutated: false, assessment: "valid-cli"),
-        (notarized: true, mutated: false, assessment: "accepted"),
-        (notarized: true, mutated: false, assessment: "rejected"),
+        InstallCase(),
+        InstallCase(notarized: false),
+        InstallCase(mutated: "sim-use", error: "Installed binary differs from the notarized archive"),
+        InstallCase(mutated: "sim-use-device-input", error: "Installed binary differs from the notarized archive"),
+        InstallCase(assessment: "valid-cli"),
+        InstallCase(assessment: "accepted"),
+        InstallCase(assessment: "rejected", error: "no ad-hoc fallback was attempted"),
+        // Intel: the formula leaves the helper out, and the rest must still pass.
+        InstallCase(arch: "x86_64", helper: "missing"),
+        InstallCase(notarized: false, arch: "x86_64", helper: "missing"),
+        InstallCase(arch: "x86_64", error: "must not be installed on Intel"),
+        InstallCase(helper: "missing", error: "Installed binary is missing"),
+        InstallCase(helper: "accepts any version", error: "accepted a different sim-use version"),
     ])
-    func installVerification(_ testCase: (notarized: Bool, mutated: Bool, assessment: String)) async throws {
+    func installVerification(_ testCase: InstallCase) async throws {
         let notarized = testCase.notarized
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         try copyScript("verify-brew-install.sh", to: root)
         try copyScript("generate-homebrew-formula.sh", to: root)
         try write("#!/bin/bash\nprintf '0.16.0\\n'\n", to: "payload/sim-use", in: root, executable: true)
+        let check = testCase.helper == "accepts any version" ? "" : #"[[ "$1" == 0.16.0 ]]"#
+        try write("#!/bin/bash\n\(check)\n", to: "payload/sim-use-device-input", in: root, executable: true)
+        try write("#!/bin/bash\nprintf '\(testCase.arch)\\n'\n", to: "bin/uname", in: root, executable: true)
         let resourcePath = notarized ? "Contents/Resources/Resources" : "Resources"
         try write("apk fixture", to: "payload/SimUse_AndroidBackend.bundle/\(resourcePath)/sim-use-device-bridge.apk", in: root)
         try write("skill fixture", to: "payload/SimUse_SimUse.bundle/Contents/Resources/skills/sim-use/SKILL.md", in: root)
         let archive = root.appendingPathComponent("fixture.tar.gz")
-        _ = try await CommandRunner.run("tar -czf \(quote(archive.path)) -C \(quote(root.appendingPathComponent("payload").path)) sim-use SimUse_SimUse.bundle SimUse_AndroidBackend.bundle")
+        _ = try await CommandRunner.run("tar -czf \(quote(archive.path)) -C \(quote(root.appendingPathComponent("payload").path)) sim-use sim-use-device-input SimUse_SimUse.bundle SimUse_AndroidBackend.bundle")
         try write(#"""
         #!/bin/bash
         set -euo pipefail
@@ -158,9 +182,10 @@ struct ReleaseScriptTests {
                 target="$FIXTURE_ROOT/cellar/sim-use-dryrun/0.16.0/libexec"
                 mkdir -p "$target"
                 tar -xzf "$FIXTURE_ROOT/fixture.tar.gz" -C "$target"
-                if [[ "${MUTATE_INSTALL:-0}" == "1" ]]; then
-                    printf '\n# changed\n' >> "$target/sim-use"
+                if [[ -n "$MUTATE_INSTALL" ]]; then
+                    printf '\n# changed\n' >> "$target/$MUTATE_INSTALL"
                 fi
+                if [[ "$HELPER" == "missing" ]]; then rm "$target/sim-use-device-input"; fi
                 ;;
         esac
         """#, to: "bin/brew", in: root, executable: true)
@@ -182,18 +207,16 @@ struct ReleaseScriptTests {
             : ""
         if testCase.assessment != "skip" { mode += " --require-spctl-accept" }
         var environment = fixtureEnvironment(root)
-        environment["MUTATE_INSTALL"] = testCase.mutated ? "1" : "0"
+        environment["MUTATE_INSTALL"] = testCase.mutated ?? ""
+        environment["HELPER"] = testCase.helper
         environment["ASSESSMENT"] = testCase.assessment
         let result = try await CommandRunner.run(
             "bash \(quote(root.appendingPathComponent("scripts/verify-brew-install.sh").path)) --archive \(quote(archive.path)) --version 0.16.0\(mode)",
             environment: environment, allowFailure: true
         )
-        if testCase.mutated {
+        if let error = testCase.error {
             #expect(result.exitCode != 0)
-            #expect(result.output.contains("Installed binary differs from the notarized archive"))
-        } else if testCase.assessment == "rejected" {
-            #expect(result.exitCode != 0)
-            #expect(result.output.contains("no ad-hoc fallback was attempted"))
+            #expect(result.output.contains(error), "\(result.output)")
         } else {
             #expect(result.exitCode == 0, "\(result.output)")
         }
@@ -207,7 +230,7 @@ struct ReleaseScriptTests {
         let commands = try String(contentsOf: root.appendingPathComponent("brew-args"), encoding: .utf8)
         #expect(commands.contains("install --formula --skip-link"))
         #expect(!commands.contains("uninstall --force"))
-        if !testCase.mutated && testCase.assessment != "rejected" {
+        if testCase.error == nil {
             #expect(commands.contains("test --force"))
         }
     }
@@ -239,8 +262,15 @@ struct ReleaseScriptTests {
 
     private let coreArchive = "XCFrameworks/libFBControlCore.a"
 
-    @Test("a path cannot supply a missing slice in the release executable")
-    func missingExecutableSlice() async throws {
+    @Test("the stage has both executables, with their own architectures", arguments: [
+        (defect: "none", error: nil as String?),
+        // The path of the stage contains both names, so it cannot supply a missing slice.
+        (defect: "sim-use without x86_64", error: "Missing architecture 'x86_64'"),
+        (defect: "no helper", error: "missing executable sim-use-device-input"),
+        (defect: "helper without arm64", error: "Missing architecture 'arm64'"),
+        (defect: "sim-use links CoreDevice", error: "sim-use links CoreDevice"),
+    ])
+    func stagedExecutables(_ testCase: (defect: String, error: String?)) async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let stage = root.appendingPathComponent("arm64 x86_64")
@@ -248,15 +278,37 @@ struct ReleaseScriptTests {
         try write("asset", to: "SimUse_SimUse.bundle/viewer/assets/main.js", in: stage)
         try write("PK" + String(repeating: "0", count: 100_000),
                   to: "SimUse_AndroidBackend.bundle/Resources/sim-use-device-bridge.apk", in: stage)
-        let binary = quote(stage.appendingPathComponent("sim-use").path)
-        _ = try await CommandRunner.run(
-            "lipo build_products/\(coreArchive) -thin arm64 -output \(binary) && chmod +x \(binary)"
-        )
+        try write("int main(void) { return 0; }", to: "main.c", in: root)
+        try write("""
+        --- !tapi-tbd
+        tbd-version: 4
+        targets: [ arm64-macos ]
+        install-name: '/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/CoreDevice'
+        exports:
+          - targets: [ arm64-macos ]
+            symbols: [ _fixture ]
+        ...
+
+        """, to: "CoreDevice.tbd", in: root)
+        let mainFlags = switch testCase.defect {
+        case "sim-use without x86_64": "-arch arm64"
+        case "sim-use links CoreDevice": "-arch arm64 -arch x86_64 -Xarch_arm64 -Wl,-needed_library,CoreDevice.tbd"
+        default: "-arch arm64 -arch x86_64"
+        }
+        let helper = testCase.defect == "no helper" ? "" : """
+        clang \(testCase.defect == "helper without arm64" ? "-arch x86_64" : "-arch arm64") main.c -o \(quote(stage.path))/sim-use-device-input
+        """
+        _ = try await CommandRunner.run("""
+        set -e
+        cd \(quote(root.path))
+        clang \(mainFlags) main.c -o \(quote(stage.path))/sim-use
+        \(helper)
+        """)
         let result = try await CommandRunner.run(
             "scripts/release-artifacts.sh verify-stage --stage-dir \(quote(stage.path))", allowFailure: true
         )
-        #expect(result.exitCode != 0)
-        #expect(result.output.contains("Missing architecture 'x86_64'"), "\(result.output)")
+        #expect(result.exitCode == (testCase.error == nil ? 0 : 1), "\(result.output)")
+        if let error = testCase.error { #expect(result.output.contains(error), "\(result.output)") }
     }
 
     // Mirror idb_build_identity with a fixture revision. A cache from before
@@ -284,7 +336,7 @@ struct ReleaseScriptTests {
     }
 
     @Test("verify the inputs SwiftPM consumes, including both module slices", arguments: [
-        "archive", "libraries.txt", "deployment target", "x86_64-apple-macos.swiftmodule", "module.modulemap", "FBObjCExceptionGuard.h", "CoreSimulator.tbd", "stamp"
+        "archive", "libraries.txt", "deployment target", "x86_64-apple-macos.swiftmodule", "module.modulemap", "FBObjCExceptionGuard.h", "CoreSimulator.tbd", "CoreDevice.tbd", "stamp"
     ])
     func incompleteInputs(_ missing: String) async throws {
         let root = try makeRoot()
@@ -304,8 +356,8 @@ struct ReleaseScriptTests {
             expected = missing == "archive" ? "Missing architecture 'x86_64'" : "macOS 14.0"
         case "module.modulemap", "FBObjCExceptionGuard.h":
             target = root.appendingPathComponent("XCFrameworks/FBControlCoreObjC/\(missing)")
-        case "CoreSimulator.tbd":
-            target = root.appendingPathComponent("PrivateHeaders/CoreSimulator/\(missing)")
+        case "CoreSimulator.tbd", "CoreDevice.tbd":
+            target = root.appendingPathComponent("PrivateHeaders/\(missing.dropLast(4))/\(missing)")
         default:
             target = root.appendingPathComponent("XCFrameworks/FBControlCore.swiftmodule/\(missing)")
         }
@@ -357,6 +409,8 @@ struct ReleaseScriptTests {
             } else if fields[0] == "scheme" || fields[0] == "library" {
                 try write("archive", to: "\(products)/lib\(fields[1]).a", in: root)
                 try write("module", to: "\(products)/\(fields[1]).swiftmodule/test", in: root)
+            } else if fields[0] == "helper-weak-link" {
+                try write("stub", to: "checkout/PrivateHeaders/\(fields[1])/\(fields[1]).tbd", in: root)
             } else {
                 try write("new header", to: "checkout/PrivateHeaders/\(fields[1])/module.modulemap", in: root)
             }
