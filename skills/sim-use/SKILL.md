@@ -49,7 +49,7 @@ On iOS Simulator, tap the `StatusBar` number to scroll to the top where supporte
 |---|---|
 | Open an app | `sim-use launch com.example.app` prints the first screen; `--restart` for a new process |
 | Stop, install | `sim-use terminate com.example.app`, `sim-use install MyApp.app` (or `.apk`). Not `simctl` or `adb`: their stop looks like a crash |
-| Scroll down the page | `sim-use scroll down`. On Android, `ui` ends with `More below` when it knows that there is more |
+| Scroll down the page | `sim-use scroll down`. `ui` ends with `More below` when it knows that there is more |
 | Find a row | `sim-use scroll down --until "Option 28"` or `scroll up --until-id sheet-row-13` |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500` |
 | Type ASCII | `sim-use type 'hello'` |

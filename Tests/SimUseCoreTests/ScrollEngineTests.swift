@@ -23,24 +23,31 @@ private final class ScrollFixture {
     var changing = false
     var pages = [["First"], ["Second"], ["Goal"]]
     var region = ScrollRegion()
-    /// The list of each row.
+    /// The list of each row, or 0.
     var lists: [Int] = []
     var listsAfterSwipe: [Int]?
+    var hidesKeyboard = false
+    var bar: Outline.Entry?
     var barAfterSwipe: Outline.Entry?
     /// Lists that are not in one column make the area to scroll ambiguous.
     var twoColumns = false
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
+    static func bar(_ role: String, x: Int, y: Int, region: String = "Content", height: Int = 20, resourceId: String? = nil) -> Outline.Entry {
+        .init(aliases: .init(at: 9), role: role, label: "Goal", frame: .init(x: x, y: y, width: 60, height: height),
+              region: .init(kind: region), states: [], resourceId: resourceId)
+    }
+
     func screen(_ names: [String], deep: String? = nil) -> ScrollScreen {
         let lists = sent > 0 ? listsAfterSwipe ?? lists : lists
         var entries = names.enumerated().map { index, name in
-            Outline.Entry(aliases: .init(at: index + 1, list: lists.indices.contains(index) ? .init(scope: lists[index], index: 1)
+            Outline.Entry(aliases: .init(at: index + 1, list: lists.indices.contains(index) ? lists[index] == 0 ? nil : .init(scope: lists[index], index: 1)
                                              : hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
                           frame: .init(x: twoColumns && index % 2 == 1 ? 210 : 10, y: index * 50 + 100, width: 100, height: 40),
                           region: .init(kind: "Content"), states: [], uniqueId: name, deep: name == deep ? true : nil)
         }
-        if sent > 0, let barAfterSwipe { entries.append(barAfterSwipe) }
+        if let bar = sent > 0 ? barAfterSwipe ?? bar : bar { entries.append(bar) }
         if hasCover {
             entries.append(.init(aliases: .init(at: entries.count + 1), role: "Button", label: "Toolbar",
                                  frame: .init(x: coverX, y: 265, width: 50, height: 20),
@@ -49,6 +56,8 @@ private final class ScrollFixture {
         let outline = Outline(text: "screen", entries: entries, screen: .init(x: 0, y: 0, width: 400, height: 800), appLabel: "Test")
         let payload = OutlineCache.makePayload(outline: outline, udid: udid,
                                                appPackage: changeApp && sent > 0 ? "other" : "test")
+        var region = region
+        if hidesKeyboard, sent > 0 { region.keyboard = nil }
         return ScrollScreen(outline: outline, payload: payload, region: region)
     }
 
@@ -121,6 +130,7 @@ struct ScrollEngineTests {
         let result = try await fixture.run(["down", "--until", "Goal"])
         #expect(result.scrolls == scrolls)
         #expect(fixture.sent == scrolls)
+        #expect(result.matches.map(\.outsideList) == [scrolls == 0 ? true : nil])
     }
 
     /// The first screen has one list, so its toolbar does not count. A second list changes nothing.
@@ -172,12 +182,128 @@ struct ScrollEngineTests {
         #expect(fixture.sent == 0)
     }
 
-    @Test func aTargetOutsideAClearListDoesNotCount() async throws {
+    @Test func aTargetThatScrollsBelowTheOnlyListCounts() async throws {
         let fixture = ScrollFixture()
-        fixture.lists = [1, 1]
-        fixture.pages = [["First", "Second", "Goal"], ["Third", "Goal"]]
+        fixture.lists = [1, 1, 1]
+        fixture.listsAfterSwipe = [1, 1]
+        fixture.pages = [["A", "B", "C"], ["B", "C", "Goal"]]
         let result = try await fixture.run(["down", "--until", "Goal"])
         #expect(result.scrolls == 1)
+        #expect(result.matches.map(\.outsideList) == [nil])
+    }
+
+    /// A swipe on a short list that does not scroll can tap the row where it starts.
+    @Test func aVisibleTargetOutsideTheOnlyListNeedsNoSwipe() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1]
+        fixture.pages = [["First", "Second", "Goal"]]
+        let arguments = ["down", "--until", "Goal"]
+        let result = try await fixture.run(arguments)
+        #expect(fixture.sent == 0)
+        #expect(result.matches.map(\.outsideList) == [true])
+        #expect(try result.output(for: .parse(arguments)).stdout.hasPrefix(#"Found @3 Button "Goal" outside the list after 0 scrolls down."#))
+        let json = { String(decoding: try JSONEncoder().encode($0 as ScrollResult), as: UTF8.self) }
+        #expect(try json(result).contains(#""outsideList":true"#))
+        fixture.lists = [1, 1, 1]
+        #expect(try await !json(fixture.run(arguments)).contains("outsideList"))
+    }
+
+    /// The first page has a title "Goal" above the list. A row with the same name is visible, or comes later.
+    @Test(arguments: ["visible", "later", "later, --in"])
+    func aRowWithTheNameOfTheTitle(_ row: String) async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [0, 1, 1]
+        fixture.pages = [["Goal", "A", row == "visible" ? "Goal" : "B"], ["A", "B", "Goal"]]
+        let result = try await fixture.run(["down", "--until", "Goal"] + (row == "later, --in" ? ["--in", "0,145,200,200"] : []))
+        #expect(result.scrolls == (row == "later, --in" ? 1 : 0))
+        #expect(result.matches.map(\.frame.y) == [row == "later" ? 100 : 200])
+        #expect(result.matches.map(\.outsideList) == [row == "later" ? true : nil])
+    }
+
+    /// The bar is there from the start or comes later. After the swipe, the full frame of a row that is cut off covers it.
+    @Test(arguments: ["NavBar", "Toolbar", "TabBar", "a tab", "beside the rows", "a container"], [false, true])
+    func aBarOutsideTheOnlyListDoesNotCount(_ bar: String, comesLater: Bool) async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1, 1]
+        fixture.listsAfterSwipe = [1, 1, 1, 1]
+        fixture.pages = [["A", "B", "C"], ["B", "C", "D", "E"]]
+        let entry = ScrollFixture.bar(bar == "a tab" ? "RadioButton" : "Button", x: bar == "beside the rows" ? 200 : 20, y: 265,
+                                      region: ["NavBar", "Toolbar", "TabBar"].contains(bar) ? bar : "Group")
+        if comesLater { fixture.barAfterSwipe = entry } else { fixture.bar = entry }
+        if bar == "a container" { fixture.region.containers = [CGRect(x: 0, y: 100, width: 200, height: 150)] }
+        let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(["down", "--until", "Goal"]) }
+        #expect(error?.errorDescription?.hasPrefix("scroll_end") == true)
+        #expect(fixture.sent == 2)
+    }
+
+    @Test func aTabBelowJoinedListsDoesNotCountOnTheFirstScreen() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 2, 1, 2]
+        fixture.pages = [["A", "B", "C", "D"]]
+        fixture.bar = ScrollFixture.bar("RadioButton", x: 20, y: 400, region: "Group")
+        let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(["down", "--until", "Goal"]) }
+        #expect(error?.errorDescription?.hasPrefix("scroll_no_movement") == true)
+    }
+
+    /// The last row can have a label or a switch of another list at the same height.
+    @Test func aVisibleRowAtTheEndOfJoinedListsNeedsNoSwipe() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 2, 1, 2]
+        fixture.pages = [["A", "B", "C", "Goal"]]
+        fixture.hasCover = true
+        fixture.coverX = 50
+        fixture.region.checkEdgeBands = true
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 0)
+        #expect(result.matches.map(\.outsideList) == [nil])
+    }
+
+    /// A segment of a control between two rows has the role of a tab.
+    @Test func aSegmentBetweenTheRowsCounts() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1]
+        fixture.pages = [["A", "B"]]
+        fixture.bar = ScrollFixture.bar("RadioButton", x: 20, y: 142, region: "Content", height: 6)
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 0)
+        #expect(result.matches.map(\.outsideList) == [nil])
+    }
+
+    /// The new row has the frame and the label of the old one. Without a list, the whole screen is searched as before.
+    @Test(arguments: [[], [1, 1]])
+    func anotherResourceIDIsAnotherElement(lists: [Int]) async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = lists
+        fixture.pages = [["A", "B"], ["B", "C"]]
+        fixture.bar = ScrollFixture.bar("Button", x: 20, y: 200, resourceId: "open_a")
+        fixture.barAfterSwipe = ScrollFixture.bar("Button", x: 20, y: 200, resourceId: "open_b")
+        let result = try await fixture.run(["down", "--until-id", "open_b"])
+        #expect(result.scrolls == 1)
+        #expect(result.matches.count == 1)
+    }
+
+    /// The rules for bars and for elements around the rows need rows.
+    @Test(arguments: ["RadioButton", "Button"], [0, 1])
+    func aPageWithoutAListIsSearchedAsAWhole(_ role: String, scrolls: Int) async throws {
+        let fixture = ScrollFixture()
+        fixture.pages = [["A", "B"], ["B", "C"]]
+        let bar = ScrollFixture.bar(role, x: 20, y: 400, region: role == "Button" ? "Toolbar" : "Group")
+        if scrolls == 0 { fixture.bar = bar } else { fixture.barAfterSwipe = bar }
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == scrolls)
+        #expect(result.matches.map(\.outsideList) == [nil])
+    }
+
+    /// The first swipe hides the keyboard, but the list has nowhere to move.
+    @Test func aRowBehindTheKeyboardCountsWhenTheKeyboardGoes() async throws {
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1, 1, 1]
+        fixture.pages = [["A", "B", "C", "Goal"]]
+        fixture.region.keyboard = CGRect(x: 0, y: 240, width: 400, height: 560)
+        fixture.hidesKeyboard = true
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == 1)
+        #expect(result.matches.map(\.outsideList) == [nil])
     }
 
     @Test func publishesOnlyFinalNumbers() async throws {

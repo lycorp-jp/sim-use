@@ -57,6 +57,16 @@ package struct IOSSimScrollCommand: SimUseExecutableCommand {
             })
     }
 
+    enum AreaKind { case container, panel }
+
+    static func areaKind(_ node: AccessibilityElement) -> AreaKind? {
+        switch node.type {
+        case "ScrollArea", "ScrollView", "Table", "CollectionView", "WebArea": .container
+        case "Sheet", "Popover", "Alert": .panel
+        default: nil
+        }
+    }
+
     static func scrollRegion(in roots: [AccessibilityElement]) -> ScrollRegion {
         var result = ScrollRegion()
         result.checkEdgeBands = true
@@ -67,12 +77,10 @@ package struct IOSSimScrollCommand: SimUseExecutableCommand {
             stack.append(contentsOf: node.children ?? [])
             let rect = node.frame.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? .null
             if node.traits?.contains("AutoCorrectCandidate") == true { suggestions = suggestions.union(rect) }
-            switch node.type {
-            case "ScrollArea", "ScrollView", "Table", "CollectionView", "WebArea":
-                if !rect.isEmpty { result.containers.append(rect) }
-            case "Sheet", "Popover", "Alert": result.panels.append(rect)
-            case "Keyboard": result.keyboard = rect
-            default: break
+            switch areaKind(node) {
+            case .container: if !rect.isEmpty { result.containers.append(rect) }
+            case .panel: result.panels.append(rect)
+            case nil: if node.type == "Keyboard" { result.keyboard = rect }
             }
         }
         // "More suggestions" is at the end of the row and has no trait.

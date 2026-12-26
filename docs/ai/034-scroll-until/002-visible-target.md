@@ -1,5 +1,7 @@
 # 034/002 — A visible target needs no clear list
 
+> 2026-12-26 — [004](004-around-the-list.md) replaces the rule for one clear list.
+
 On a settings page whose sections look like separate lists, `scroll down
 --until` failed with `scroll_region`, although the target was on the screen.
 [ScrollEngine](../../../Sources/SimUseCore/ScrollEngine.swift) chose the area

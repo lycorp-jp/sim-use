@@ -53,3 +53,5 @@ platforms, including a scrolled sheet and a long page.
 
 - [Implementation and device results](001-action.md)
 - [A visible target needs no clear list](002-visible-target.md)
+- [Lists in one column are one area](003-joined-lists.md)
+- [A target around the rows of a list](004-around-the-list.md)

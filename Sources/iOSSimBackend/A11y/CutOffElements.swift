@@ -31,6 +31,12 @@ enum CutOffElements {
         let identifier: String?
     }
 
+    struct HiddenBelow: Equatable {
+        let frame: CGRect
+        /// The visible element before it in reading order, when its frame is known.
+        let previous: CGRect?
+    }
+
     private enum Verdict { case reached, cutOff, notChecked, outside }
 
     static func leafCount(of nodes: [[String: Any]]) -> Int {
@@ -45,11 +51,15 @@ enum CutOffElements {
     /// The checks start where visible and other elements meet in `all`, and stop at the first
     /// element outside `display`. So a long list costs no more than a short one. An element that
     /// touches `keyboard` is not checked.
+    ///
+    /// `hiddenBelow` gets each hidden element that comes after a visible one in `all` and is lower on the
+    /// screen or below it. It only has frames that are read anyway, so this costs no request.
     static func find<ID: Hashable>(
         all: [ID], visible: Set<ID>, display: CGRect, keyboard: CGRect? = nil,
         roots: [[String: Any]] = [],
         frame: (ID) throws -> CGRect?,
-        hitTest: (CGPoint) throws -> ID?
+        hitTest: (CGPoint) throws -> ID?,
+        hiddenBelow: (HiddenBelow) -> Void = { _ in }
     ) throws -> [Int] {
         try Task.checkCancellation()
         var verdicts: [Int: Verdict] = [:]
@@ -66,8 +76,9 @@ enum CutOffElements {
 
         func judge(_ index: Int, column: Column? = nil) throws -> Verdict {
             try Task.checkCancellation()
-            guard let frame = try frame(all[index]), !frame.isEmpty, frame.intersects(display) else { return .outside }
+            guard let frame = try frame(all[index]), !frame.isEmpty else { return .outside }
             frames[index] = frame
+            guard frame.intersects(display) else { return .outside }
             if let column, !column.contains(frame, at: index) { return .notChecked }
             let centre = CGPoint(x: frame.midX, y: frame.midY)
             guard display.contains(centre), keyboard?.intersects(frame) != true else { return .notChecked }
@@ -81,9 +92,17 @@ enum CutOffElements {
             let (hidden, step) = isVisible[index] ? (index + 1, 1) : (index, -1)
             var next = hidden
             while all.indices.contains(next), !isVisible[next], let found = try verdict(at: next), found != .outside { next += step }
-            guard let first = verdicts[hidden], first == .cutOff || first == .reached else { continue }
+            guard let first = verdicts[hidden] else { continue }
+            if step == 1, let frame = frames[hidden], frame.midY >= display.maxY {
+                hiddenBelow(HiddenBelow(frame: frame, previous: frames[hidden - 1]))
+            }
+            guard first == .cutOff || first == .reached else { continue }
             next = hidden - step
             while all.indices.contains(next), isVisible[next], try verdict(at: next) == .cutOff { next -= step }
+            if step == 1, let outer = frames[hidden], outer.midY < display.maxY,
+               let inner = frames[hidden - 1], outer.midY >= inner.maxY {
+                hiddenBelow(HiddenBelow(frame: outer, previous: inner))
+            }
 
             guard step == -1, verdicts[next] == .reached,
                   let outer = frames[hidden], let inner = frames[hidden + 1],
