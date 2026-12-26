@@ -11,9 +11,10 @@ struct Init: SimUseExecutableCommand {
         abstract: "Install sim-use skill files for detected AI clients.",
         discussion: """
         Installs the bundled `sim-use` skill markdown into the appropriate
-        client config directory (Claude Code, AGENTS-style clients, or a
-        custom --dest path). New releases refresh unchanged user copies
-        automatically. Custom destinations and linked directories stay manual.
+        client directory. Auto-detection checks ~/.claude and ~/.agents only.
+        Use --client codex for ~/.codex/skills or --dest for a custom path.
+        New releases refresh unchanged user copies automatically.
+        Custom destinations and linked directories stay manual.
 
         This command operates on the *host* — it does not interact with any
         simulator or device, and intentionally accepts no --udid. If you
@@ -30,6 +31,9 @@ struct Init: SimUseExecutableCommand {
         case auto
         case claude
         case agents
+        case codex
+
+        static let automatic: [Client] = [.claude, .agents]
     }
 
     enum ExecutionResult: Codable {
@@ -38,7 +42,7 @@ struct Init: SimUseExecutableCommand {
         case uninstalled(entries: [String])
     }
 
-    @Option(help: "Target client: auto, claude, or agents. Defaults to auto-detect.")
+    @Option(help: "Target client: auto, claude, agents, or codex. Codex requires explicit selection.")
     var client: Client = .auto
 
     @Option(help: "Custom destination skills directory (overrides --client).")
@@ -232,50 +236,23 @@ struct Init: SimUseExecutableCommand {
     }
 
     private static func detectClients() -> [ClientInfo] {
-        Client.allCases
-            .filter { $0 != .auto }
-            .compactMap { try? clientInfoIfDetected(for: $0) }
-    }
-
-    private static func clientInfoIfDetected(for client: Client) throws -> ClientInfo? {
-        let homeDirectory = homeDirectoryPath()
-        let clientRootPath: String
-
-        switch client {
-        case .claude:
-            clientRootPath = homeDirectory + "/.claude"
-        case .agents:
-            clientRootPath = homeDirectory + "/.agents"
-        case .auto:
-            return nil
+        Client.automatic.compactMap { client in
+            let root = homeDirectoryPath() + "/." + client.rawValue
+            guard FileManager.default.fileExists(atPath: root) else { return nil }
+            return try? clientInfo(for: client)
         }
-
-        guard FileManager.default.fileExists(atPath: clientRootPath) else {
-            return nil
-        }
-
-        return try clientInfo(for: client)
     }
 
     private static func clientInfo(for client: Client) throws -> ClientInfo {
-        let homeDirectory = homeDirectoryPath()
-
+        let name: String
         switch client {
-        case .claude:
-            return ClientInfo(
-                id: .claude,
-                name: "Claude Code",
-                skillsDirectory: URL(fileURLWithPath: homeDirectory).appendingPathComponent(".claude/skills", isDirectory: true)
-            )
-        case .agents:
-            return ClientInfo(
-                id: .agents,
-                name: "Agents Skills",
-                skillsDirectory: URL(fileURLWithPath: homeDirectory).appendingPathComponent(".agents/skills", isDirectory: true)
-            )
-        case .auto:
-            throw CLIError(errorDescription: "Auto is not a concrete client target.")
+        case .claude: name = "Claude Code"
+        case .agents: name = "Agents Skills"
+        case .codex: name = "Codex"
+        case .auto: throw CLIError(errorDescription: "Auto is not a concrete client target.")
         }
+        let home = URL(fileURLWithPath: homeDirectoryPath(), isDirectory: true)
+        return ClientInfo(id: client, name: name, skillsDirectory: home.appendingPathComponent(".\(client.rawValue)/skills", isDirectory: true))
     }
 
     private static func homeDirectoryPath() -> String {

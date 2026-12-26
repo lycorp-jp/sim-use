@@ -232,14 +232,20 @@ To install the bundled agent skill into your AI client's skill directory:
 ```bash
 sim-use init                        # auto-detect installed clients
 sim-use init --client claude        # non-interactive
+sim-use init --client codex         # ~/.codex/skills/sim-use (explicit only)
 sim-use init --dest .agents/skills  # project copy, updated manually
 sim-use init --print                # print skill content without installing
 sim-use init --uninstall --client claude
 ```
 
+Auto-detection checks only `~/.claude` and `~/.agents`. For a custom Codex
+home, use `sim-use init --dest "$CODEX_HOME/skills"` and update it manually.
+
 On macOS, a newer stable release refreshes unchanged copies in
 `~/.claude/skills/sim-use` and `~/.agents/skills/sim-use` on the first
-ordinary command. The CLI records each installation in
+ordinary command. It also refreshes unchanged copies installed with
+`--client codex`, but does not adopt existing manual copies in `~/.codex`.
+The CLI records each installation in
 `~/.sim-use/skills.json`. Keep this file and `skills.lock` local to this machine.
 It recognizes exact copies from releases v0.9.0 through v0.16.1. Python bytecode
 does not count as a local edit. Removing a copy keeps it uninstalled.
@@ -247,8 +253,7 @@ does not count as a local edit. Removing a copy keeps it uninstalled.
 The CLI leaves custom destinations, links below the home directory and local
 edits alone. An interactive terminal shows a reminder at most once per location
 and release. To replace a local copy, review and back up your changes first,
-then run `sim-use init --client claude --force` or
-`sim-use init --client agents --force`. Manage linked copies at their source.
+then run `sim-use init --client <client> --force` with `claude`, `agents` or `codex`. Manage linked copies at their source.
 
 Development builds and prereleases skip automatic updates. The CLI never
 downgrades a registered copy. Use `sim-use init --print` to inspect the

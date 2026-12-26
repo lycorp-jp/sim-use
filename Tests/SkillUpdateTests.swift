@@ -4,6 +4,27 @@ import Testing
 @testable import SimUse
 
 struct SkillUpdateTests {
+    @Test func onlyExplicitCodexInstallsReceiveUpdates() throws {
+        let f = try Fixture()
+        let target = f.root.appendingPathComponent(".codex/skills/sim-use")
+        let file = target.appendingPathComponent("SKILL.md")
+        try f.write("old", at: target)
+        let digest = try SkillTree(target).digest
+        try f.install()
+        try f.write("new", at: f.source)
+        try f.update("1.0.0", legacy: [digest: "0.9.0"])
+        #expect(try f.text() == "new")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "old")
+        try f.updater("1.0.0").install(at: target, custom: false, force: true)
+        try f.write("next", at: f.source)
+        try f.update("1.1.0")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "next")
+        try f.write("mine", at: target)
+        try f.update("1.2.0")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "mine")
+        #expect(f.hints.contains { $0.contains("--client codex --force") })
+    }
+
     @Test func upgradeAndNeverDowngrade() throws {
         let f = try Fixture()
         try f.install()
