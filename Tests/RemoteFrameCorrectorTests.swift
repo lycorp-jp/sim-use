@@ -114,12 +114,12 @@ private final class FakePage {
     private(set) var published: [CGRect] = []
     /// Added to each reported frame, as in a scene with its own space.
     var reportedOffset: CGFloat = 0
-    private var probes = 0
-    var extraProbes: Int { probes - (flatLinks ? 1 : Self.points.count) }
+    private(set) var probePoints: [CGPoint] = []
+    var extraProbes: Int { probePoints.count - (flatLinks ? 1 : Self.points.count) }
 
     private func hit(_ point: CGPoint) -> [String: Any]? {
-        if movingProbes.contains(probes) { links = links.map { $0.offsetBy(dx: 0, dy: -0.01) } }
-        probes += 1
+        if movingProbes.contains(probePoints.count) { links = links.map { $0.offsetBy(dx: 0, dy: -0.01) } }
+        probePoints.append(point)
         if missingEdge, point.x < 24 || point.x > FakeScreen.display.width - 24 {
             guard coveredEdge else { return nil }
             return FakeScreen.node(.init(pid: 3, label: "cover", area: .zero, frame: FakeScreen.display))
@@ -146,7 +146,7 @@ private final class FakePage {
         let points = flatLinks ? Array(Self.points.prefix(1)) : Self.points
         var root = try #require((FakeScreen().tree as? [[String: Any]])?.first)
         if flatLinks { root["children"] = flat }
-        probes = 0
+        probePoints = []
         let result = try await RemoteFrameCorrector.recover(in: [root] as NSArray, display: FakeScreen.display, probe: { self.hit($0) }) { _, probe in
             self.reads += 1
             var nodes = flat
@@ -295,27 +295,62 @@ struct RemoteFrameCorrectorTests {
 
     @Test("Wide links cannot hide a horizontal offset of the remote scene", arguments: [40, 80])
     func horizontalOffset(narrowWidth: Int) async throws {
-        let screen = FakeScreen()
-        let root = CGRect(x: 0, y: 0, width: 340, height: 874)
-        screen.controls = [.init(pid: 2, label: "page", area: root.offsetBy(dx: 30, dy: 0), frame: root, role: "AXGroup")]
-        for (index, width) in [narrowWidth, 100, 100].enumerated() {
-            let frame = CGRect(x: 0, y: (index + 1) * 100, width: width, height: 20)
-            screen.controls.append(.init(pid: 2, label: "Link \(index)", area: frame.offsetBy(dx: 30, dy: 0), frame: frame, role: "AXLink"))
+        try await checkScene(dx: 30, dy: 0, widths: [narrowWidth, 100, 100], sampleRoot: true)
+    }
+
+    @Test("A link sampled inside both frames must not hide an offset")
+    func overlap() async throws {
+        try await checkScene(dx: 30, dy: 0, widths: [80, 100, 100, 40])
+    }
+
+    @Test("A shifted page is corrected or loses its frames", arguments: [-30, -8, -4, 0, 4, 8, 30], [-14, -5, 0, 5, 14])
+    func shiftedLinks(dx: Int, dy: Int) async throws {
+        guard dx != 0 || dy != 0 else { return }
+        for widths in [[80, 100, 100], [40, 100, 100], [96, 140, 124, 40]] {
+            try await checkScene(dx: dx, dy: dy, widths: widths, requireCorrection: false)
         }
+    }
+
+    private func checkScene(dx: Int, dy: Int, widths: [Int], sampleRoot: Bool = false, requireCorrection: Bool = true) async throws {
+        let screen = FakeScreen()
+        let root = CGRect(x: dx < 0 ? 62 : 0, y: dy == 0 ? 0 : 40, width: 340, height: dy == 0 ? 874 : 794)
+        func moved(_ frame: CGRect) -> CGRect { frame.offsetBy(dx: CGFloat(dx), dy: CGFloat(dy)) }
+        screen.controls = [.init(pid: 2, label: "page", area: moved(root), frame: root, role: "AXGroup")]
+        var points: [CGPoint] = []
+        for (index, width) in widths.enumerated() {
+            let frame = CGRect(x: dx < 0 ? 402 - width : 0, y: (index + 1) * 100, width: width, height: 20)
+            screen.controls.append(.init(pid: 2, label: "Link \(index)", area: moved(frame), frame: frame, role: "AXLink"))
+            // Sample the fourth link in the overlap, the others outside the reported frame.
+            let x: Int
+            if dx == 0 { x = width / 2 }
+            else if index == 3 { x = (width + abs(dx)) / 2 }
+            else { x = width + min(abs(dx) - 1, index == 0 ? 15 : 12) }
+            let y = 110 + index * 100 + dy + (abs(dy) == 5 ? dy.signum() * 8 : 0)
+            let point = CGPoint(x: dx < 0 ? 402 - x : x, y: y)
+            points.insert(point, at: index == 3 ? 0 : points.count)
+        }
+        // Without a direct hit on the scene root, only the offset search sees it.
+        if sampleRoot { points.insert(CGPoint(x: 200, y: 450), at: 0) }
         let result = try await RemoteFrameCorrector.recover(in: FakeScreen().tree, display: FakeScreen.display, probe: { point in
             guard var hit = screen.hit(point) else { return nil }
             if hit["role"] as? String == "AXLink" { hit["traits"] = ["WebContent", "Link"] }
             return hit
         }) { _, probe in
             var hits: [[String: Any]] = []
-            for (x, y) in [(200, 450), (narrowWidth + 15, 110), (112, 210), (112, 310)] {
-                if let hit = try await probe(CGPoint(x: x, y: y)) { hits.append(hit) }
-            }
+            for point in points { hits.append(try #require(try await probe(point))) }
             return hits as NSArray
         }
         let hits = try #require(result.tree as? [[String: Any]])
+        if !requireCorrection, result.advisory?.kind == .remoteFramesUnknown {
+            #expect(hits.allSatisfy { $0["frame"] == nil })
+            return
+        }
         #expect(result.advisory == nil)
-        #expect(hits.dropFirst().compactMap { CollapsedChildrenRecovery.rect(of: $0)?.minX } == [30, 30, 30])
+        let expected = screen.controls.dropFirst().map(\.area).sorted { $0.minY < $1.minY }
+        let actual = hits.dropFirst(sampleRoot ? 1 : 0).compactMap(CollapsedChildrenRecovery.rect).sorted { $0.minY < $1.minY }
+        #expect(actual.count == expected.count)
+        // The display limits are one point inside the screen.
+        #expect(zip(actual, expected).allSatisfy { abs($0.minX - $1.minX) <= 1 && abs($0.minY - $1.minY) <= 1 })
     }
 
     @Test("A failed centre check rules out the inset even when other links fit", arguments: [0, 2])
@@ -338,8 +373,14 @@ struct RemoteFrameCorrectorTests {
         page.missingEdge = true
         #expect(try await page.read() == nil)
         #expect(!page.published.isEmpty)
-        // The first check and its movement check, then at most five groups of three probes.
-        #expect(page.extraProbes <= 3 + 5 * 3)
+        // The offset search must reach the display edge before the first inset.
+        let edge = try #require(page.probePoints.firstIndex { $0.x == 1 })
+        let centres = page.links.map { CGPoint(x: $0.midX, y: $0.midY) }
+        let inset = try #require(page.probePoints.firstIndex { centres.contains($0) })
+        #expect(edge < inset)
+        #expect(page.probePoints.count - inset <= 1 + 4 * 3)
+        // At most 19 grid probes, 34 for the frame and offset, and 13 for the inset.
+        #expect(page.probePoints.count <= 66)
 
         page.reportedOffset = 18
         #expect(try await page.read() == .remoteFramesUnknown)

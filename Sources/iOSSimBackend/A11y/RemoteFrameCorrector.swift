@@ -177,15 +177,14 @@ final class RemoteFrameCorrector {
 
     private func place(_ pid: Int) async -> Placement {
         // A small element shows a small error, so it is the best one to check.
-        let wrong = (samples[pid] ?? []).filter { !Self.contains($0.frame, $0.point) }
+        let initial = samples[pid] ?? []
+        let wrong = initial.filter { !Self.contains($0.frame, $0.point) }
         guard let start = wrong.min(by: { Self.area($0.frame) < Self.area($1.frame) }) else { return .correct }
         // An element can accept touches outside its frame.
         let first = await fit(start, of: pid)
         if first == .match { return .correct }
         if canReadAgain, await hasMoved(start) { return .moved }
-        if first == .missingEdge {
-            if await checkEdgeLinks(wrong, than: start, of: pid) { return .correct }
-        } else {
+        if first != .missingEdge {
             switch await checkOthers(wrong, than: start, of: pid) {
             case .fit: return .correct
             case .moved: return .moved
@@ -193,7 +192,14 @@ final class RemoteFrameCorrector {
             }
         }
 
-        guard let found = await findOffset(of: pid, from: start.point) else { return await failure(of: pid, start: start) }
+        guard let found = await findOffset(of: pid, from: start.point) else {
+            let fallback = await failure(of: pid, start: start)
+            // Even all the centres together cannot rule out a horizontal offset.
+            // Only reconsider frames that the search could not place at all.
+            if first == .missingEdge, case .unknown = fallback,
+               await checkEdgeLinks(initial, than: start, of: pid) { return .correct }
+            return fallback
+        }
         let offset = found.offset
         if max(abs(offset.dx), abs(offset.dy)) <= Self.tolerance { return .correct }
         let isPlaced = if found.isCertain {
@@ -265,9 +271,9 @@ final class RemoteFrameCorrector {
         return frame
     }
 
-    // A scene root can prove an offset even when every wide link still covers
-    // its reported centre. Leave mixed scenes to the original offset search.
-    private func checkEdgeLinks(_ wrong: [Sample], than first: Sample, of pid: Int) async -> Bool {
+    // A non-link found during the search can be a scene root. Exclude mixed
+    // scenes, but only use the original grid and flat tree as candidates.
+    private func checkEdgeLinks(_ initial: [Sample], than first: Sample, of pid: Int) async -> Bool {
         let flat = (app?["children"] as? [[String: Any]] ?? []).filter { Self.pid(of: $0) == pid }
         guard (samples[pid] ?? []).allSatisfy({ $0.hit["role"] as? String == "AXLink" }),
               flat.allSatisfy({ $0["role"] as? String == "AXLink" }),
@@ -278,7 +284,7 @@ final class RemoteFrameCorrector {
         // the first link against the five-element budget (docs/ai/039).
         var seen = Set([firstKey])
         // The narrowest links are most sensitive to a horizontal offset.
-        let links = (flat + wrong.map(\.hit)).compactMap { node -> ([String: Any], CGRect)? in
+        let links = (flat + initial.map(\.hit)).compactMap { node -> ([String: Any], CGRect)? in
             guard let frame = edgeLink(node, of: pid), display.contains(frame) else { return nil }
             return (node, frame)
         }

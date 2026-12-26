@@ -13,13 +13,9 @@ its frame. Moving the page content 50 points to the right made all five
 corner checks pass and all 13 links appear. Waiting or changing the depth
 of the read did not help.
 
-Keep the first check and the offset search. In the existing vote across
-other elements, a missing object at the display edge is not the same as
-a different object covering the link. For a web link at that edge, check
-inside the link horizontally and keep the top and bottom heights. Require
-multiple distinct matches, including identity and frame. Do not raise the
-probe limit. If useful frames are still lost, show the warning about those
-frames instead of the general note about remote content.
+Do not use an empty corner to skip the offset search. Only reconsider a
+missing frame if the search found no offset. If useful frames are still lost,
+show the warning about those frames instead of the general recovery note.
 
 ## Small margins and the probe budget
 
@@ -39,34 +35,53 @@ A wide link can contain its reported centre even with a real horizontal offset.
 In a scene shifted 30 points to the right, the centres of two 100-point links
 still hit them. The centre of a 40-point link misses. If that link is 80 points
 wide, all three centres hit. In both cases the scene root shows the offset.
-When the samples or the flat tree include a non-link from the same process,
-leave the correction to the ordinary offset search.
+The grid can miss the root, and a grid point inside both the true and reported
+frames can hide a misplaced narrow link. The offset search must run even when
+all of the centres match. If it finds an offset that it cannot confirm, do not
+use the inset check to override its decision.
 
-Otherwise, check the centre of the first link, then up to four distinct links,
+When the ordinary fallback would remove the frames, exclude mixed scenes.
+A non-link from the same process, even one found during the search, can be
+the scene root. Take candidates from the initial grid and the flat tree, not
+from the extra points used to find the edges. Include hits inside a reported
+frame. Check the centre of the first link, then up to four other distinct links,
 narrowest first. Check the centre and both original heights on each of those
 links. Every hit must match the process, role, label, identifier and frame.
-Any miss sends the read to the offset search. Require at least two other links.
+Require at least two other links. A miss leaves the frames unknown.
+
 This replaces the vote on five other elements, with at most 1 + 4 × 3 point
-queries instead of 5 × 3. The grid limit is unchanged. A successful read can
-also query visible web controls, so count those requests too.
+queries instead of 5 × 3. The grid limit is unchanged. The unit fixture checks
+both this bound and the total: 65 probes on the left, 66 on the right, including
+19 grid probes and the offset search. A successful read can also query visible
+web controls, so count those requests too.
 
 ## Results
 
-With the same page on iOS 27.2, alternate the original CLI and the change
-without moving the page. On the cover in landscape with the toolbar on the
-right, the first read went from 0 links to 13, with 68 to 52 point queries.
-On the inner display it went from 0 to 20, with 92 to 68 point queries. A tap
-by label on the second link produced one touch and one click on each display.
-On the cover, margins of 4 and 21 px also gave 0 links before the change
-and 13 after. With no margin, the total number of requests went from 70 to
-76 on the cover and from 94 to 99 on the inner display.
+In a separate comparison with the original corrector, 105 sets of frames
+matched: 34 nonzero offsets with three layouts each, and three regression
+cases. With the inset check before the offset search, 17 cases were wrong.
 
-After a swipe, an iPhone 17 Pro in portrait also lost the links on some reads.
-Before the offset guard, four alternating reads with the page at rest gave
-0, 24, 0 and 24 links. Each original read had 17 link labels but no frames.
-After the guard, both builds returned the same number of links on five paired
-swipes with no margin. The original build did not lose the links on those
-swipes, so the comparison did not reproduce the earlier failure.
+On iOS 27.2, compare the original CLI, the version that checks the inset
+first, and the version that searches for an offset first. Do not move the
+page between reads. With the toolbar on the right and no page margin:
+
+| Display | Links | Point queries | Total requests |
+| --- | --- | --- | --- |
+| Cover | 0 → 13 → 13 | 68 → 52 → 85 | 70 → 76 → 109 |
+| Inner | 0 → 20 → 20 | 92 → 68 → 112 | 94 → 99 → 143 |
+
+On the cover, margins of 4 and 21 px also gave 0 links before the change
+and 13 after. A tap by label on the second link produced one touch and one
+click on each display.
+
+The three builds made the same number of tree, point and other requests on
+the cover with margins of 22 px (2/45/22) and 50 px (2/7/22), and on the
+native Playground tap screen (1/16/3). In the paired reads, only those that
+restored missing links cost more than the original build.
+
+On the iPhone 17 Pro in portrait, an earlier version recovered the links
+after a swipe once. The original build did not lose them again in the
+comparison after the first offset revision.
 
 For short numeric links at the edge, neither build could verify the frames.
 The read now reports the missing frames instead of the general note about
