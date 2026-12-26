@@ -21,14 +21,22 @@ struct PortraitAxesAlert {
 
     /// Nil on every other screen. Only when the texts stand upright, sends one
     /// hit-test, or asks for the orientation if the root has the portrait size.
+    ///
+    /// `known` is the calibration of a display whose orientation CoreDevice gives,
+    /// such as the open iPhone Duo (docs/ai/060). Its panel then replaces `native`.
     static func find(
         in roots: [Node],
         native: NativePortraitSize?,
+        known: OrientationCalibration? = nil,
         probe: OrientationCalibrator.HitTestProbe,
         authoritative: AuthoritativeOrientation? = nil
     ) async -> PortraitAxesAlert? {
-        guard let native, roots.count == 1, roots[0]["role"] as? String == "AXApplication",
-              let display = OrientationCalibrator.frameRect(of: roots[0])
+        // On a portrait screen the frames of an alert are correct.
+        guard known?.orientation.swapsDimensions != false, let native = known == nil ? native : known?.native,
+              roots.count == 1, roots[0]["role"] as? String == "AXApplication",
+              // The root of an alert on the open Duo has the size of the other screen.
+              let display = known == nil ? OrientationCalibrator.frameRect(of: roots[0])
+                  : CGRect(x: 0, y: 0, width: native.height, height: native.width)
         else { return nil }
         let scale = OrientationCalibrator.uiPointScale(native: native, uiScreenSize: (width: Double(display.width), height: Double(display.height)))
         let canvas = native.uiMetric(scale)
@@ -74,7 +82,7 @@ struct PortraitAxesAlert {
 
         // A hit at the raw centre proves the portrait axes only when a landscape
         // frame at the same place would not get that touch too.
-        let landscapes: [DisplayOrientation] = [.landscapeRight, .landscapeLeft]
+        let landscapes: [DisplayOrientation] = known.map { [$0.orientation] } ?? [.landscapeRight, .landscapeLeft]
         guard let target = buttons.first(where: { button in
             landscapes.allSatisfy {
                 !button.frame.insetBy(dx: -1, dy: -1).contains($0.framebufferToUI(center(button.frame), native: canvas))
@@ -84,6 +92,13 @@ struct PortraitAxesAlert {
             let hitFrame = OrientationCalibrator.frameRect(of: hit),
             hitFrame.insetBy(dx: -1, dy: -1).contains(target.frame), target.frame.insetBy(dx: -1, dy: -1).contains(hitFrame)
         else { return nil }
+
+        if let known {
+            return PortraitAxesAlert(
+                calibration: OrientationCalibration(orientation: known.orientation, native: native, uiScale: scale, probesUsed: 1, advisory: nil),
+                canvas: canvas, elements: elements
+            )
+        }
 
         // The text of an alert is above its buttons. Buttons can be side by side,
         // so their own order says nothing.
