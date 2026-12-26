@@ -469,3 +469,35 @@ struct ScrollEngineTests {
         #expect(fixture.sent == (reason == "scroll_timeout" ? 0 : reason == "scroll_end" ? 3 : 1))
     }
 }
+
+extension ScrollEngineTests {
+    @Test(arguments: [false, true])
+    func aShortListOfButtons(_ protect: Bool) async throws {
+        let fixture = ScrollFixture()
+        if protect { fixture.region.controlRoles = ["Button"] }
+        fixture.pages = [["One", "Two"]]
+        let visible = try await fixture.run(["down", "--until", "Two"])
+        #expect(visible.scrolls == 0)
+        let args = ["down", "--in", "10,100,100,90"]
+        if protect {
+            let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(args) }
+            #expect(error?.errorDescription?.hasPrefix("scroll_region") == true)
+            #expect(fixture.sent == 0)
+        } else {
+            _ = try await fixture.run(args)
+            #expect(fixture.sent == 1)
+            #expect(fixture.lastDistance == 45)
+        }
+    }
+
+    @Test func aSearchChecksEachNewStart() async throws {
+        let fixture = ScrollFixture()
+        fixture.region.controlRoles = ["Button"]
+        fixture.pages = [["One"], ["A", "B"]]
+        let error = await #expect(throws: ScrollFailure.self) {
+            try await fixture.run(["down", "--until", "Missing", "--in", "10,100,100,90"])
+        }
+        #expect(error?.errorDescription?.hasPrefix("scroll_region") == true)
+        #expect(fixture.sent == 1)
+    }
+}

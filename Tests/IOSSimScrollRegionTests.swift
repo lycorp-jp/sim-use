@@ -17,6 +17,7 @@ struct IOSSimScrollRegionTests {
         let roots = try JSONDecoder().decode([AccessibilityElement].self, from: Data(json.utf8))
         let region = IOSSimScrollCommand.scrollRegion(in: roots)
         #expect(region.checkColumns)
+        #expect(region.controlRoles.isSuperset(of: ["Button", "Link", "Cell", "CheckBox", "Slider"]))
         // 50 points more on each side, for "More suggestions".
         #expect(region.suggestions == [CGRect(x: 50, y: 610, width: 510, height: 44)])
         #expect(IOSSimScrollCommand.scrollRegion(in: []).suggestions.isEmpty)

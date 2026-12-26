@@ -342,3 +342,33 @@ struct ScrollColumnTests {
         #expect(fixture.swipes.map(\.x) == [CGFloat(fixture.width) * (reason == "sideways" ? 0.75 : 0.5)])
     }
 }
+
+extension ScrollColumnTests {
+    @Test func controlClearanceOnSavedPages() throws {
+        var unchanged = 0
+        var extended: [Int] = []
+        var refused: [Int] = []
+        for (index, page) in try Page.all().enumerated() {
+            var region = page.region
+            region.controlRoles = ["Button", "Link", "RadioButton", "TextField", "TextArea", "PopUpButton", "Slider"]
+            let outline = page.outline
+            guard let area = try? region.choose(in: outline, direction: .down, requested: nil).area else { continue }
+            let stroke = try ScrollRegion.stroke(in: area, direction: .down, rows: region.joinedRows(in: outline))
+            do {
+                let (start, end) = try region.plannedStroke(
+                    in: area, direction: .down, rows: region.joinedRows(in: outline), outline: outline)
+                #expect(start == stroke.0 && area.contains(end) && start.y > end.y, "page \(index)")
+                if end == stroke.1 { unchanged += 1 } else { extended.append(index) }
+                for row in outline.entries where region.controlRoles.contains(row.role) && row.frame.scrollRect.contains(start) {
+                    #expect(row.frame.scrollRect.minY - end.y >= 80, "page \(index)")
+                }
+            } catch let error as ScrollFailure {
+                #expect(error.errorDescription?.hasPrefix("scroll_region") == true)
+                refused.append(index)
+            }
+        }
+        #expect(unchanged == 163)
+        #expect(extended == [78, 101])
+        #expect(refused == [1, 24, 52, 66, 70, 94, 117, 120, 133, 148])
+    }
+}
