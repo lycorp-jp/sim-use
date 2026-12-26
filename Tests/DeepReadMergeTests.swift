@@ -160,6 +160,22 @@ struct DeepReadMergeTests {
         #expect(labels(merged) == labels(base))
     }
 
+    /// Only the deeper tree can have a row instead of the switch. In a second normal tree, it is another screen.
+    @Test("a row is not a switch when two normal trees are compared")
+    func rowInSecondNormalTree() async {
+        func item(_ role: String, _ label: String, _ id: String, _ y: Double) -> [String: Any] {
+            var raw = role == "AXGroup" ? node(role, label, 20, y - 12, 360, 52) : node(role, label, 36, y, 328, 28)
+            raw["AXUniqueId"] = id
+            return raw
+        }
+        let old = [item("AXHeading", "Alerts", "", 60), item("AXCheckBox", "Sound", "sound", 120), item("AXCheckBox", "Banner", "banner", 180)]
+        let link = node("AXLink", "Learn more", 20, 500, 100, 20)
+        let added = await merge(app(old), app(old + [link]), screen: old + [link]).outcome.added
+        #expect(added.map(\.label) == ["Learn more"])
+        let new = [item("AXHeading", "Summary", "", 60), item("AXGroup", "", "sound", 120), item("AXGroup", "", "banner", 180)]
+        #expect(DeepRead.hasScreenChanged(adding: added, from: app(old), to: app(new), display: display))
+    }
+
     @Test("a confirmed element that the probes also found is in the tree one time")
     func confirmedBeforeTheProbes() async {
         let title = node("AXStaticText", "Title", 20, 20, 100, 20), save = node("AXButton", "Save", 20, 100, 40, 40)

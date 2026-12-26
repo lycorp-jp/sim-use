@@ -109,7 +109,8 @@ Two trees are of the same screen when at least half of the named elements of the
 normal one are in the other. On iOS 26.5, the deeper tree of a Settings page can
 have the row of each switch and not the switch. Such a row counts as the switch
 when it has the same identifier, is around it and has the same centre. This is
-only for the question whether the screen changed. It adds nothing to the result.
+only for the comparison of steps 1 and 2. The two normal trees of steps 1 and 4
+both have the switch. It adds nothing to the result.
 
 When the screen changed in step 4, the result is the tree of step 4: it shows
 the newer screen.
