@@ -55,6 +55,10 @@ The line is right when the content moved. Commit `b834313`.
 | iPhone 17 Pro, iOS 26.5, 24 screens | 47 | 42 | 21 | 0 |
 | iPhone 17 Pro, iOS 27.2, 20 screens | 46 | 40 | 18 | 0 |
 | iPad mini, iOS 26.5, 21 screens | 23 | 19 | 21 | 0 |
+| iPhone Duo, iOS 27.2, open, portrait, 10 screens | 13 | 10 | 10 | 0 |
+| iPhone Duo, iOS 27.2, open, landscape, 10 screens | 20 | 12 | 10 | 0 |
 
 Lists with a tab bar, a floating search field or a toolbar at the lower edge were
 read at 3 to 6 positions on each device. There was no line at the end of any.
+
+On the Duo, 9 of the 11 missing lines are on screens with two lists side by side.
