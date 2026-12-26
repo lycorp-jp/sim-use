@@ -49,6 +49,14 @@ satisfy an unrelated pending request (#99). `PooledTransport` pipelines
 requests; past about 1.4x, the daemon serialises, so more in-flight requests or
 more connections give no more speed (#93).
 
+On macOS, `shutdown` of a Unix domain socket can miss a thread that is just
+entering a blocking `read`: 20 times in 2150 tries of a C program that aims at
+this moment. The thread then sleeps until the peer closes, and `finish()` waits
+for it. So the reader of `DTXConnection` uses `recv` with `MSG_DONTWAIT`, waits
+with `poll` for at most 100 ms, and then looks whether the connection is closed.
+The same program did not hang in 1.07 million tries of this. `shutdown` still
+ends the wait at once in the normal case.
+
 **Session** (`DeviceSession.withClient`). Each call opens a session, does the
 work, and always calls `AXAuditClient.finish()`. A session that skips the
 teardown leaves the device answering every element query with nothing, which
