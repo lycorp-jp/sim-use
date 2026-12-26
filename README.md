@@ -376,7 +376,7 @@ A trailing LF sends Return on iOS and becomes part of the text sent to an Androi
 
 On iOS Simulators, `type` sends key presses and cannot tell whether a field received them. Run `sim-use ui` first: the field that receives the text has the `focused` tag.
 
-The key presses are those of a hardware keyboard. If the simulator shows its software keyboard, `type`, `ios key-combo` and the `type` and `key-combo` steps of `ios batch` connect the hardware keyboard first (Simulator's I/O > Keyboard > Connect Hardware Keyboard) and leave it connected, so the software keyboard hides. Without that, iOS takes Shift as the on-screen Shift key and capitals and symbols come out wrong.
+The key presses are those of a hardware keyboard. If the simulator shows its software keyboard, `type`, `ios key-combo` and the `type` and `key-combo` steps of `ios batch` connect the hardware keyboard first (Simulator's I/O > Keyboard > Connect Hardware Keyboard) and leave it connected, so the software keyboard hides. Without that, iOS takes Shift as the on-screen Shift key and capitals and symbols come out wrong. Known limit: on iOS 27.2, some apps can crash because of a UIKit problem when the hardware keyboard connects while the software keyboard is on the screen.
 
 On iOS Simulators, `type` sends one key press per character through whatever keyboard the simulator has active. With an input method that composes text (pinyin, kana), the keys go into the composition and the result is not the text you passed; use `paste` there.
 
@@ -742,7 +742,7 @@ The `--json` envelope carries the raw accessibility tree under `data.raw` by def
 
 **Web pages (iOS simulator).** Another process owns the elements of a web page, so `ui` finds them with hit-tests, and then adds the small controls that these missed from a list that iOS keeps. A missed text can still be absent. `--max-probes 0` turns off both.
 
-**Panels (iOS simulator).** `ui` does not list a row that a panel cuts off or that is behind a bar, because a tap at its centre arrives at something else. A note gives the number of these elements; scroll the panel to show them. On a screen with a web page this check does not run. `--max-probes 0` turns it off.
+**Panels (iOS simulator).** `ui` does not list an element that a panel cuts off or that is behind another control, such as a row behind a floating tab bar, because a tap on it arrives at something else. A note gives the number of these elements; scroll the panel to show them. A tap by label or id on such an element is refused and says so. On a screen with a web page this check does not run. `--max-probes 0` turns it off.
 
 The outline uses region banding (`[Top]` / `[Content]` / `[Bottom]` / declared `Group` regions; on an iPhone Duo, `[Trailing  x>=N]` / `[Leading  x<=N]` for the vertical bar of an iOS 27.1 SDK app) and `@N` / `#N` / `#N@M` / `#<id>` alias addressing. When the device is rotated, the `App:` header carries an orientation tag (e.g. `(landscape-right)`) and the `--json` envelope an `orientation` field.
 

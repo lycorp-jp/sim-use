@@ -245,7 +245,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         // the one that gets the tap, so the delay is over before it is read,
         // and a selector takes the read that found its target.
         var before: WaitSnapshot?
-        var rootsProvider: AccessibilityPoller.CalibratedRootsProvider?
+        var screenProvider: AccessibilityPoller.ScreenProvider?
         if expectation != nil, let watch {
             try await delayIfRequested()
             var findsTargetLive = !targeting.hasExplicitCoordinates
@@ -255,11 +255,11 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             if !findsTargetLive {
                 before = try await watch.readBefore(logger: logger)
             } else {
-                rootsProvider = { _ in
+                screenProvider = { _ in
                     let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
                         for: device.resolved, logger: logger, includeRaw: false, deepRead: deepReadMode)
                     before = watch.snapshot(report: fetched.deepRead, outline: IOSSimDescribeUICommand.render(fetched, udid: device.resolved).outline)
-                    return (try AccessibilityFetcher.roots(of: fetched), fetched.calibration)
+                    return try AccessibilityPoller.ScreenRead(fetched)
                 }
             }
         }
@@ -304,7 +304,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                         pollInterval: timing.pollInterval,
                         elementType: targeting.elementType,
                         frameFilter: frameFilter,
-                        rootsProvider: rootsProvider,
+                        screenProvider: screenProvider,
                         deepRead: deepReadMode,
                         touch: touch,
                         logger: logger
@@ -361,7 +361,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     pollInterval: timing.pollInterval,
                     elementType: targeting.elementType,
                     frameFilter: frameFilter,
-                    rootsProvider: rootsProvider,
+                    screenProvider: screenProvider,
                     deepRead: deepReadMode,
                     touch: touch,
                     logger: logger

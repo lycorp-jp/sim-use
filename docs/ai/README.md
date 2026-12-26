@@ -79,7 +79,7 @@ docs/ai/NNN-<slug>/
 | 045 | [safari-collapsed-bar](045-safari-collapsed-bar/000-investigation.md) | 2026-12-26 | Leave out the web elements that the collapsed address bar of Safari covers, and those under the collapsed toolbar of `SFSafariViewController`. |
 | 046 | [launch-front-app](046-launch-front-app/000-investigation.md) | 2026-12-25 | Wait for the launched app to come to the front before its first screen is read. |
 | 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |
-| 048 | [covered-targets](048-covered-targets/000-plan.md) | 2026-12-25 | Refuse a numbered tap that another control in front would get. |
+| 048 | [covered-targets](048-covered-targets/000-plan.md) | 2026-12-25 | Refuse a numbered tap that another control in front would get, and do not list such elements. |
 | 050 | [keyboard-wait](050-keyboard-wait/000-plan.md) | 2026-12-25 | Include keyboard reads in the wait after connecting a hardware keyboard. |
 | 051 | [sheet-toolbar](051-sheet-toolbar/000-investigation.md) | 2026-12-25 | Recover missing buttons and the title in a sheet toolbar (#187). |
 | 052 | [scroll-columns](052-scroll-columns/000-plan.md) | 2026-12-26 | On a wide page with panes side by side, `scroll` swipes the pane that repeats, or asks which one. |

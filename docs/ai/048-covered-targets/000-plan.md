@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Step 1 implemented, in review; step 2 planned |
+| **Status** | Step 1 merged; step 2 implemented, in review |
 | **Anchor date** | 2026-12-25 |
 
 ## Background
@@ -50,9 +50,13 @@ target. A large grid cell can contain one tab of a tab bar, but not the bar.
   controls with the same name, gets no hit-test and so no check.
 - A floating button with no group, fully inside a large card, looks like a
   button of that card. The tap is sent with the note.
-- Text or a plain group in front of the target is not seen as a cover.
+- Text or a plain group in front of the target is not seen as a cover. The
+  contact details behind the open sidebar of Contacts on an iPad stay listed.
+- `ios batch` says "No accessibility element matched" for a covered element.
+- The read checks at most eight elements, and none on a screen with a web page.
 - Android has no hit-test in this path and does not have this check.
 
 ## Amendments
 
-None.
+- [Step 1: numbered taps](001-numbered-taps.md)
+- [Step 2: the outline](002-outline.md)

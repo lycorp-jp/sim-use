@@ -44,6 +44,8 @@ public struct AccessibilityFetcher {
         public let displayTag: String?
         /// Nil for a point query.
         public let deepRead: DeepReadReport?
+        /// The elements that the tree had and a tap cannot reach. They are not in `data`.
+        let leftOut: [AccessibilityElement]
 
         /// The active Resize Mode session, when `routing` is one.
         public var resizableSession: ResizableAppSession? {
@@ -59,6 +61,21 @@ public struct AccessibilityFetcher {
             displayTag: String? = nil,
             deepRead: DeepReadReport? = nil
         ) {
+            self.init(
+                data: data, calibration: calibration, advisory: advisory, routing: routing,
+                displayTag: displayTag, deepRead: deepRead, leftOut: [])
+        }
+
+        init(
+            data: Data,
+            calibration: OrientationCalibration?,
+            advisory: CommandAdvisory?,
+            routing: RoutingDisplay,
+            displayTag: String?,
+            deepRead: DeepReadReport?,
+            leftOut: [AccessibilityElement]
+        ) {
+            self.leftOut = leftOut
             self.data = data
             self.calibration = calibration
             self.advisory = advisory
@@ -371,6 +388,7 @@ public struct AccessibilityFetcher {
 
         // The list of all elements takes seconds on a long web page.
         var cutOffAdvisory: CommandAdvisory?
+        var leftOut: [AccessibilityElement] = []
         if maxProbes > 0, alert == nil, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
             let remaining = try await CutOffElements.leaveOut(of: roots, logger: logger) {
@@ -379,8 +397,11 @@ public struct AccessibilityFetcher {
                     displayId: routing.accessibilityDisplayID, calibration: calibration)
             }
             tree = remaining.roots as NSArray
-            cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
-            perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
+            cutOffAdvisory = CutOffElements.advisory(count: remaining.removed.count)
+            if !remaining.removed.isEmpty {
+                leftOut = (try? JSONDecoder().decode([AccessibilityElement].self, from: serializeAccessibilityInfo(remaining.removed as NSArray))) ?? []
+            }
+            perf.note("cut off found=\(remaining.found) removed=\(remaining.removed.count)")
             perf.stage("cut off elements")
         }
         var barAdvisory: CommandAdvisory?
@@ -409,7 +430,7 @@ public struct AccessibilityFetcher {
         perf.finish()
         return FetchResult(
             data: data, calibration: calibration, advisory: advisory, routing: routing,
-            displayTag: displayTag, deepRead: deepReport
+            displayTag: displayTag, deepRead: deepReport, leftOut: leftOut
         )
     }
 
@@ -460,18 +481,27 @@ public struct AccessibilityFetcher {
             guard !visible.isEmpty else { return [] }
             let all = try list(CutOffElements.allElementsAttribute)
             let elements = Dictionary(all.map { (ID($0), $0) }, uniquingKeysWith: { first, _ in first })
-            var read: [ID: CutOffElements.Element] = [:]
+            func read(_ element: AXPTranslationObject) throws -> CutOffElements.Element? {
+                guard let values = try client.values([.frame, .label, .identifier], of: element),
+                      let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
+                return .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
+            }
+            func hitTest(_ point: CGPoint) throws -> AXPTranslationObject? {
+                try client.hitTest(calibration.probeCGPoint(point), display: displayId)
+            }
+            var known: [ID: CutOffElements.Element] = [:]
+            let keyboard = CutOffElements.keyboardArea(in: roots)
             let found = try CutOffElements.find(
-                all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
+                all: all.map(ID.init), visible: visible, display: display, keyboard: keyboard,
                 roots: roots,
                 frame: { id in
-                    guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
-                          let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
-                    read[id] = .init(frame: frame, label: values[.label] as? String, identifier: values[.identifier] as? String)
-                    return frame
+                    known[id] = try elements[id].flatMap(read)
+                    return known[id]?.frame
                 },
-                hitTest: { try client.hitTest(calibration.probeCGPoint($0), display: displayId).map(ID.init) })
-            return found.compactMap { read[ID(all[$0])] }
+                hitTest: { try hitTest($0).map(ID.init) })
+            let cutOff = found.compactMap { known[ID(all[$0])] }
+            let suspects = CoveredElements.suspects(in: roots, except: cutOff, display: display, keyboard: keyboard)
+            return cutOff + (try CoveredElements.confirm(suspects) { try hitTest($0).flatMap(read) })
         }
     }
 
