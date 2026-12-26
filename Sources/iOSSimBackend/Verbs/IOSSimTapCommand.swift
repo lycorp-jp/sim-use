@@ -531,10 +531,17 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         // observation may authorize following a target to another position.
         // With a deep read, because only that one can find a second element
         // with the same name.
+        // A probe has no root element, so it cannot tell where the screen ends.
+        func isOnScreen(_ size: OutlineCache.Payload.Size) -> Bool {
+            (try? OffScreenTargetError.check(entry, point: (entry.x, entry.y), screen: size)) != nil
+        }
         var hit: AccessibilityElement?
-        if verification.shouldProbe,
+        if verification.shouldProbe, isOnScreen(cached.screen),
            let (snapshot, result, tree) = try? await observe(AccessibilityPoint(x: Double(entry.x), y: Double(entry.y))) {
-            if verification.matchesPoint(snapshot) { return (entry, result, nil) }
+            let size = result.calibration?.uiScreenSize().map {
+                OutlineCache.Payload.Size(width: Int($0.width.rounded()), height: Int($0.height.rounded()))
+            }
+            if verification.matchesPoint(snapshot), size.map(isOnScreen) ?? true { return (entry, result, nil) }
             hit = tree.first
         }
         let live: OutlineCache.Payload
@@ -550,6 +557,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             throw AliasVerification.Failure("the screen changed during the live read")
         }
         let match = try verification.resolve(in: live)
+        try OffScreenTargetError.check(
+            match, point: touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y), screen: live.screen)
         // The probe said who is at the old centre. That is about this tap only
         // when it goes to the same point.
         let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)

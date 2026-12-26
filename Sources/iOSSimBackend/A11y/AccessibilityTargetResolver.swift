@@ -17,6 +17,17 @@ public enum AccessibilityQuery {
             return nil
         }
     }
+
+    /// The option of `tap` that gives this query, and the one of `scroll`.
+    var options: (tap: String, scroll: String, value: String) {
+        switch self {
+        case .id(let value): ("--id", "--until-id", value)
+        case .label(let value): ("--label", "--until", value)
+        case .value(let value): ("--value", "--until-value", value)
+        case .labelContains(let value): ("--label-contains", "--until-label-contains", value)
+        case .labelRegex(let pattern): ("--label-regex", "--until-label-regex", pattern)
+        }
+    }
 }
 
 public enum ElementResolutionError: LocalizedError, HintProviding {
@@ -40,6 +51,8 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
     case multipleMatches(count: Int, kind: String, value: String, hasUniqueIDs: Bool, candidates: [String])
     /// The read found the element, and also that a tap on it goes to something else.
     case outOfReach(kind: String, value: String)
+    /// The tap point of the element is outside the screen.
+    case offScreen(AccessibilityQuery, OffScreenTarget)
     case invalidFrame(reason: String)
     case invalidPattern(kind: String, pattern: String, reason: String)
 
@@ -76,6 +89,8 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
                 + "Use coordinates (tap -x/-y) only if you can verify the target's position."
         case .outOfReach(let kind, let value):
             return "The element for \(kind) '\(value)' is behind another control, or outside the visible part of its panel. A tap would go to something else."
+        case .offScreen(let query, let place):
+            return place.message(for: "The element for \(query.options.tap) '\(query.options.value)'")
         case .invalidFrame(let reason):
             return "\(reason) \(tip)"
         case .invalidPattern(let kind, let pattern, let reason):
@@ -93,6 +108,7 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
         switch self {
         case .notFound: "not found"
         case .outOfReach: "out of reach"
+        case .offScreen: "outside the screen"
         default: "ambiguous"
         }
     }
@@ -104,10 +120,11 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
     /// screen transition overlaps old and new content — waiting lets the
     /// ambiguity clear. A stable ambiguity still surfaces as
     /// `multipleMatches` (with its disambiguation hint) once the wait
-    /// window expires. An element that is `outOfReach` can come into view.
+    /// window expires. An element that is `outOfReach` or `offScreen` can come
+    /// into view.
     public var isRetryableDuringWait: Bool {
         switch self {
-        case .notFound, .multipleMatches, .outOfReach: return true
+        case .notFound, .multipleMatches, .outOfReach, .offScreen: return true
         case .invalidFrame, .invalidPattern: return false
         }
     }
@@ -126,6 +143,8 @@ public enum ElementResolutionError: LocalizedError, HintProviding {
             return Self.formatHint(prefix: "pattern=\(kind) '\(value)'", label: "matches", entries: candidates, total: count)
         case .outOfReach:
             return "Scroll it into view, for example with `sim-use scroll down`, or close what is in front of it. Then run the command again."
+        case .offScreen(let query, let place):
+            return place.hint(until: (query.options.scroll, query.options.value))
         case .invalidFrame, .invalidPattern:
             return nil
         }
@@ -315,6 +334,7 @@ public struct AccessibilityTargetResolver {
         public let x: Double
         public let y: Double
         public let advisory: CommandAdvisory?
+        let frame: AccessibilityElement.Frame
     }
 
     /// Where a resolved element is touched.
@@ -367,7 +387,7 @@ public struct AccessibilityTargetResolver {
         let advisory = query.tapAdvisoryQuery.flatMap {
             FullScreenTapAdvisory.advisory(matched: frame, roots: roots, query: $0)
         }
-        return ResolvedTarget(x: centerX, y: centerY, advisory: advisory)
+        return ResolvedTarget(x: centerX, y: centerY, advisory: advisory, frame: frame)
     }
 
     private static func matchElement(

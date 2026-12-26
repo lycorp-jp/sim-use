@@ -339,7 +339,13 @@ conditions apply to the same element. When several lists compete, give
 `--in x,y,width,height` in the visual coordinates of `ui` (iOS Simulator
 points or Android pixels). Both the swipe and the matched centres stay inside.
 When several lists compete, a target that is already visible is found without
-`--in`, in any of them. With one list, only that list is searched.
+`--in`, in any of them.
+
+With one list, a target above or below its rows counts too, such as a link in a
+footer or a button on a form. When it is on the first screen, nothing is sent and
+the output says `outside the list` (`outsideList` in JSON), because a row that is
+not visible yet can have the same name. To find such a row, add `--in` with the
+area of the list, or `--element-type`. Bars and tabs do not count.
 
 A page such as Settings › Accessibility mixes links, switches and headings, and
 `ui` numbers each kind as its own list. When these lists are in one column,
@@ -774,7 +780,7 @@ With `--json`, a failure is one line on stdout too: `{"ok":false,"error":"…","
 
 **Panels (iOS simulator).** `ui` does not list an element that a panel cuts off or that is behind another control, such as a row behind a floating tab bar, because a tap on it arrives at something else. A note gives the number of these elements; scroll the panel to show them. A tap by label or id on such an element is refused and says so. On a screen with a web page this check does not run. `--max-probes 0` turns it off.
 
-**More content (Android).** When a list or page has content below the screen, the last line is ``More below: `sim-use scroll down`.`` It adds `--in x,y,width,height` when more than one area can scroll. `--json` has `data.moreBelow: true`. No such line is not proof of the end: `ui` says nothing when the app gives no reliable sign, for example in a grid, or for a native list when the bridge on the device is from an older version.
+**More content.** When a list or page has content below the screen, the last line is ``More below: `sim-use scroll down`.`` On Android it adds `--in x,y,width,height` when more than one area can scroll. `--json` has `data.moreBelow: true`. No such line is not proof of the end: `ui` says nothing when the app gives no reliable sign, for example in a grid on Android, or for a native list when the Android bridge on the device is from an older version. On an iOS Simulator, web pages, the home screen and screens with an alert or a keyboard never have the line. Physical iOS devices do not have it.
 
 The outline uses region banding (`[Top]` / `[Content]` / `[Bottom]` / declared `Group` regions; on an iPhone Duo, `[Trailing  x>=N]` / `[Leading  x<=N]` for the vertical bar of an iOS 27.1 SDK app) and `@N` / `#N` / `#N@M` / `#<id>` alias addressing. When the device is rotated, the `App:` header carries an orientation tag (e.g. `(landscape-right)`) and the `--json` envelope an `orientation` field.
 

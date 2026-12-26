@@ -124,7 +124,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         /// What the read did about the deeper tree of a test client. Only on
         /// iOS simulators, and not with `--point`.
         public let deepRead: DeepReadReport?
-        /// Android only: see `DescribeUIResult.moreBelow`.
+        /// See `DescribeUIResult.moreBelow`.
         public let moreBelow: Bool?
         /// Degraded-calibration warning (guessed orientation). Excluded
         /// from the encoded `data` payload via `CodingKeys` — the
@@ -264,9 +264,12 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         // `entries` cover every other consumer.
         let tree: JSONValue? = includeRaw ? try JSONValue.decode(from: jsonData) : nil
 
+        var roots: [AccessibilityElement] = []
         let (outline, appPackage, pid) = Self.render(
             fetchResult, udid: device.resolved, compactStatusBar: compactStatusBar
-        )
+        ) { roots = $0 }
+        let moreBelow = parsedPoint != nil ? nil : IOSSimMoreBelow.hint(
+            roots: roots, hiddenBelow: fetchResult.hiddenBelow, outline: outline, appPackage: appPackage)
         let orientation = fetchResult.calibration?.orientation
         let routing = fetchResult.routing
         var snapshotId: String?
@@ -295,7 +298,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         return ExecutionResult(
             platform: "ios",
             raw: tree,
-            outline: outline.text,
+            outline: outline.text + (moreBelow.map { "\n\($0)\n" } ?? ""),
             entries: outline.entries,
             lists: outline.lists,
             screen: outline.screen,
@@ -305,6 +308,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             orientation: orientation?.rawValue,
             display: routing.info,
             deepRead: fetchResult.deepRead,
+            moreBelow: moreBelow == nil ? nil : true,
             // Degraded calibration (guessed orientation) and remote-content
             // recovery (issue #64) must both reach the caller: the outline
             // may be a guess-mapped or cross-process-recovered view rather
