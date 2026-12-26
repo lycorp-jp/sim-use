@@ -20,15 +20,26 @@ public struct AccessibilityPoller {
         let roots: [AccessibilityElement]
         let calibration: OrientationCalibration?
         let leftOut: [AccessibilityElement]
+        /// The size of the interface when the root element can have another one.
+        let interfaceSize: (width: Double, height: Double)?
 
-        init(roots: [AccessibilityElement], calibration: OrientationCalibration?, leftOut: [AccessibilityElement] = []) {
+        init(
+            roots: [AccessibilityElement], calibration: OrientationCalibration?, leftOut: [AccessibilityElement] = [],
+            interfaceSize: (width: Double, height: Double)? = nil
+        ) {
             self.roots = roots
             self.calibration = calibration
             self.leftOut = leftOut
+            self.interfaceSize = interfaceSize
         }
 
         @MainActor init(_ result: AccessibilityFetcher.FetchResult) throws {
-            self.init(roots: try AccessibilityFetcher.roots(of: result), calibration: result.calibration, leftOut: result.leftOut)
+            var interfaceSize: (width: Double, height: Double)?
+            // As in the outline: a rotated secondary display keeps its panel-portrait root frame.
+            if case .secondary = result.routing { interfaceSize = result.calibration?.uiScreenSize() }
+            self.init(
+                roots: try AccessibilityFetcher.roots(of: result), calibration: result.calibration, leftOut: result.leftOut,
+                interfaceSize: interfaceSize)
         }
     }
     typealias ScreenProvider = @MainActor (_ forceRefresh: Bool) async throws -> ScreenRead
@@ -122,7 +133,7 @@ public struct AccessibilityPoller {
             screenProvider: rootsProvider.map { provider in
                 { force in
                     let (roots, calibration) = try await provider(force)
-                    return ScreenRead(roots: roots, calibration: calibration)
+                    return ScreenRead(roots: roots, calibration: calibration, interfaceSize: turnedSize(of: roots, calibration))
                 }
             },
             deepRead: deepRead,
@@ -168,7 +179,9 @@ public struct AccessibilityPoller {
                 }
             }
             do {
-                return ResolvedHIDTarget(target: try target(in: screen.roots), calibration: screen.calibration)
+                let found = try target(in: screen.roots)
+                if let place = offScreen(found, in: screen) { throw ElementResolutionError.offScreen(query, place) }
+                return ResolvedHIDTarget(target: found, calibration: screen.calibration)
             } catch ElementResolutionError.notFound(let kind, let value, _, _, _) where isLeftOut() {
                 throw ElementResolutionError.outOfReach(kind: kind, value: value)
             }
@@ -195,5 +208,28 @@ public struct AccessibilityPoller {
 
             throw lastError
         }
+    }
+
+    /// The display is not known in a batch. On a rotated secondary display,
+    /// the calibration has the size of the root element with its sides swapped.
+    static func turnedSize(
+        of roots: [AccessibilityElement], _ calibration: OrientationCalibration?
+    ) -> (width: Double, height: Double)? {
+        let root = OutlineFormatter.screenFrame(of: roots)
+        guard let size = calibration?.uiScreenSize(), root.width != root.height,
+              abs(size.width - Double(root.height)) <= 1, abs(size.height - Double(root.width)) <= 1 else { return nil }
+        return size
+    }
+
+    private static func offScreen(
+        _ target: AccessibilityTargetResolver.ResolvedTarget, in screen: ScreenRead
+    ) -> OffScreenTarget? {
+        let frame = target.frame
+        return OffScreenTarget(
+            point: (target.x, target.y),
+            frame: Outline.Frame(
+                x: Int(frame.x.rounded()), y: Int(frame.y.rounded()),
+                width: Int(frame.width.rounded()), height: Int(frame.height.rounded())),
+            screen: OutlineFormatter.screenFrame(of: screen.roots, screenSize: screen.interfaceSize))
     }
 }
