@@ -152,9 +152,17 @@ public enum DaemonClient {
         if requestReachedDaemon(error) {
             return .surface(DaemonClientError.ambiguousExecution(underlying: error))
         }
-        // Everything else is a pre-delivery transport failure (connect or
-        // write) — the command never ran, so respawning is safe.
-        return .respawn
+        // Respawn only when the error proves that the command never ran.
+        // Any other error, such as an `ActionFailure`, can be the answer
+        // of the daemon.
+        return failedBeforeDelivery(error) ? .respawn : .surface(error)
+    }
+
+    /// True for a pre-delivery transport failure (connect or write).
+    private static func failedBeforeDelivery(_ error: Error) -> Bool {
+        if error is DaemonSocketError { return true }
+        if case .transportFailure("write", _, _)? = error as? DaemonClientError { return true }
+        return false
     }
 
     /// Map a spawn-path failure for surfacing: same rules as the fast
@@ -452,6 +460,7 @@ public enum DaemonClient {
             public let error: String?
             public let kind: DaemonErrorKind?
             public let hint: String?
+            public let sent: Bool?
         }
         let peek: Peek
         do {
@@ -460,6 +469,9 @@ public enum DaemonClient {
             throw DaemonClientError.malformedResponse(underlying: error)
         }
         if peek.ok { return response }
+        if let sent = peek.sent {
+            throw ActionFailure(message: peek.error ?? "", hint: peek.hint, sent: sent)
+        }
         throw DaemonClientError.remote(
             message: peek.error ?? "daemon returned ok=false with no error",
             kind: peek.kind ?? .other,

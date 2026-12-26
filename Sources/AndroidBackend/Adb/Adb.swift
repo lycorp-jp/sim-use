@@ -152,12 +152,14 @@ public struct Adb: Sendable {
     }
 
     @discardableResult
-    public func install(serial: String, apkPath: String, reinstall: Bool = true, grantPermissions: Bool = true) throws -> RunResult {
+    public func install(serial: String, apkPath: String, reinstall: Bool = true, grantPermissions: Bool = true, allowTestOnly: Bool = false, timeout: TimeInterval = 60) throws -> RunResult {
         var args = ["-s", serial, "install"]
         if reinstall { args.append("-r") }
         if grantPermissions { args.append("-g") }
+        // Android Studio marks the builds that it runs as test-only.
+        if allowTestOnly { args.append("-t") }
         args.append(apkPath)
-        return try run(args: args, timeout: max(defaultTimeout, 60))
+        return try run(args: args, timeout: max(defaultTimeout, timeout))
     }
 
     @discardableResult
@@ -180,6 +182,9 @@ public struct Adb: Sendable {
     }
 
     // MARK: - Core runner
+
+    /// The exit code in the error when adb did not answer in time.
+    static let timeoutExitCode: Int32 = -1
 
     @discardableResult
     public func run(args: [String], timeout: TimeInterval? = nil) throws -> RunResult {
@@ -245,7 +250,7 @@ public struct Adb: Sendable {
             collectedErr.finish()
             throw BridgeError.adbFailure(
                 command: args.joined(separator: " "),
-                exitCode: -1,
+                exitCode: Self.timeoutExitCode,
                 stderr: "timed out after \(effectiveTimeout)s"
             )
         }

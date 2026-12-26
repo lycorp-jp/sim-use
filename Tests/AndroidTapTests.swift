@@ -81,4 +81,35 @@ struct AndroidTapTests {
         let plain = try await AndroidE2E.run("tap '#menu_text_input' --no-wait")
         #expect(!plain.output.contains("sent,"))
     }
+
+    // How many taps were sent is counted by the app.
+    @Test("a named result is confirmed or refused, and the tap is sent once at most")
+    func expectedResult() async throws {
+        try await AndroidE2E.launch(screen: "tap-test")
+        let before = try #require(try await AndroidE2E.describeUI().label(resourceId: "tap_count"))
+        let after = before.replacingOccurrences(of: "0", with: "1")
+
+        let refused = try await AndroidE2E.run("tap '#tap_test_area' --expect '\(before)' --json", allowFailure: true)
+        #expect(refused.exitCode == 1)
+        #expect(refused.output.contains("\"sent\":false"), "Output: \(refused.output)")
+
+        let confirmed = try await AndroidE2E.run("tap '#tap_test_area' --expect '\(after)' --expect-gone '\(before)'")
+        #expect(confirmed.output.contains("\"\(after)\" appeared after "), "Output: \(confirmed.output)")
+        #expect(confirmed.output.contains("\"\(before)\" went away after "), "Output: \(confirmed.output)")
+
+        let missing = try await AndroidE2E.run(
+            "tap '#tap_test_area' --expect 'Order placed' --expect-timeout 1 --json", allowFailure: true)
+        #expect(missing.exitCode == 1)
+        #expect(missing.output.contains("\"sent\":true"), "Output: \(missing.output)")
+        #expect(AndroidE2E.trailingInt(try await AndroidE2E.describeUI().label(resourceId: "tap_count")) == 2)
+    }
+
+    @Test("a page change is confirmed when the element of the old page is gone, also in the android namespace")
+    func expectedPageChange() async throws {
+        try await AndroidE2E.launch(screen: "menu")
+        let label = try #require(try await AndroidE2E.describeUI().label(resourceId: "menu_text_input"))
+        let result = try await AndroidE2E.run("android tap '#menu_text_input' --expect-gone '\(label)'")
+        #expect(result.output.contains("went away after "), "Output: \(result.output)")
+        #expect(try await AndroidE2E.describeUI().entry(resourceId: "focus_button") != nil)
+    }
 }

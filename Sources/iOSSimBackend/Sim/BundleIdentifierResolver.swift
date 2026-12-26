@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import CompanionUtilities
+import Darwin
 import FBSimulatorControl
 import Foundation
 import SimUseCore
@@ -7,23 +7,55 @@ import SimUseCore
 /// Resolves the `CFBundleIdentifier` of a simulator's frontmost app.
 ///
 /// Strategy: read the AX-root element's `pid` (every AX node carries
-/// `pid` per the FBSimulatorControl serializer), then look the pid up
-/// against `xcrun simctl spawn <udid> launchctl list`. Each row is
-/// `<pid> <status> UIKitApplication:<bundleId>[xxxx][xxxx]` for hosted
-/// apps; we extract the bundle id from the label.
+/// `pid` per the FBSimulatorControl serializer), then read the
+/// Info.plist of the app that the process runs. When that gives no id,
+/// look the pid up against `xcrun simctl spawn <udid> launchctl list`.
+/// Each row is `<pid> <status> UIKitApplication:<bundleId>[xxxx][xxxx]`
+/// for hosted apps; we extract the bundle id from the label.
 ///
-/// Returns empty string when the AX root has no pid, when simctl is
-/// unreachable, or when the pid isn't a UIKitApplication. `describe-ui`
+/// Returns empty string when the AX root has no pid, or when neither
+/// way gives an id: simctl is unreachable, or the pid isn't a
+/// UIKitApplication. `describe-ui`
 /// treats appPackage as hint-grade, not authoritative — failing to
 /// resolve is non-fatal.
 public enum BundleIdentifierResolver {
 
-    /// Production resolver. Pulls pid from the root element and shells
-    /// out to simctl.
+    /// Production resolver. Pulls pid from the root element.
     public static func resolve(udid: String, rootElement: AccessibilityElement?) -> String {
         guard let pid = rootElement?.pid, pid > 0 else { return "" }
-        guard let output = try? runLaunchctlList(udid: udid) else { return "" }
+        return foregroundBundleId(
+            pid: pid, executablePath: executablePath(pid:), launchctlList: { try runLaunchctlList(udid: udid) }
+        )
+    }
+
+    static func foregroundBundleId(
+        pid: Int,
+        executablePath: (Int) -> String?,
+        launchctlList: () throws -> String
+    ) -> String {
+        if let id = executablePath(pid).flatMap(bundleId(ofAppWithExecutable:)) { return id }
+        guard let output = try? launchctlList() else { return "" }
         return parseForeground(launchctlOutput: output, pid: pid) ?? ""
+    }
+
+    /// A simulator process is a process of the host, so its path is known
+    /// without `simctl`, which takes about 0.35 s to start.
+    static func executablePath(pid: Int) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard let pid = Int32(exactly: pid), proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
+    /// Nil when the executable is not directly in an `.app`, such as that
+    /// of a daemon or an app extension.
+    private static func bundleId(ofAppWithExecutable path: String) -> String? {
+        let app = URL(fileURLWithPath: path).deletingLastPathComponent()
+        guard app.pathExtension == "app",
+              let data = try? Data(contentsOf: app.appendingPathComponent("Info.plist")),
+              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let id = info["CFBundleIdentifier"] as? String, !id.isEmpty
+        else { return nil }
+        return id
     }
 
     /// Foreground resolver that reuses a liveness snapshot when it already
@@ -96,10 +128,10 @@ public enum BundleIdentifierResolver {
     public static func daemonSnapshot(udid: String) async -> AppSnapshot? {
         await probe {
             let set = try await getSimulatorSet(
-                deviceSetPath: nil, logger: SimUseLogger(), reporter: EmptyEventReporter.shared
+                deviceSetPath: nil, logger: SimUseLogger()
             )
             guard let simulator = set.allSimulators.first(where: { $0.udid == udid }) else { return nil }
-            let output = try await simulator.runRuntimeTool("bin/launchctl", arguments: ["list"])
+            let output = try await simulator.runtimeTools.run("bin/launchctl", arguments: ["list"])
             guard output.exitCode == 0 else { return nil }
             return String(data: output.stdout, encoding: .utf8)
         }

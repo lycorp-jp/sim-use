@@ -557,3 +557,4 @@ send-deadline closure).
 ## Amendments
 
 - Updated 2026-12-25: [Static idb inputs and upgrade checks](001-static-inputs.md).
+- Updated 2026-12-25: [Static libraries and the macOS deployment target](002-static-libraries.md).

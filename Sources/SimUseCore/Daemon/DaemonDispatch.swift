@@ -34,6 +34,9 @@ public enum DaemonDispatch {
     /// accepting requests.
     public static var platformStaleCleanup: ((String) -> Void)?
 
+    /// Android can have a different default launcher on each device.
+    public static var homePackage: (@Sendable () -> String?)?
+
     public struct Snapshot {
         public let pid: pid_t
         public let startTime: Date
@@ -176,7 +179,8 @@ public enum DaemonDispatch {
         let advisory = await processAdvisory(for: executable)
         do {
             let data = try await executable.executeAsDaemonResponse(
-                id: request.id, processAdvisory: advisory, stats: request.stats ? OperationStats() : nil
+                id: request.id, processAdvisory: advisory, stats: request.stats ? OperationStats() : nil,
+                homePackage: homePackage
             )
             return Outcome(responseData: data, shouldStopDaemon: false)
         } catch {
@@ -196,7 +200,8 @@ public enum DaemonDispatch {
                 id: request.id,
                 error: error.localizedDescription,
                 kind: kind,
-                hint: (error as? HintProviding)?.hint
+                hint: (error as? HintProviding)?.hint,
+                sent: (error as? ActionFailure)?.sent
             )
         }
     }
@@ -320,9 +325,10 @@ public enum DaemonDispatch {
         id: String?,
         error: String,
         kind: DaemonErrorKind,
-        hint: String? = nil
+        hint: String? = nil,
+        sent: Bool? = nil
     ) -> Outcome {
-        let envelope = DaemonErrorResponse(id: id, error: error, kind: kind, hint: hint)
+        let envelope = DaemonErrorResponse(id: id, error: error, kind: kind, hint: hint, sent: sent)
         return Outcome(responseData: encode(envelope), shouldStopDaemon: false)
     }
 

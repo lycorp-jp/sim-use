@@ -94,6 +94,58 @@ private final class FakeScreen {
     }
 }
 
+/// A web page that another process draws. WebKit answers a hit-test on an
+/// empty place with the nearest link.
+@MainActor
+private final class FakePage {
+    static let pid = 2
+    static let points = stride(from: 63, through: 800, by: 40).map { CGPoint(x: 240, y: $0) }
+
+    /// One link every 40 points. The first one is under the status bar.
+    var links = (0..<20).map { CGRect(x: 51, y: 34 + $0 * 40, width: $0 == 0 ? 60 : 44 + $0 % 3, height: 20) }
+    var covered: Set<Int> = []
+    /// The page scrolls a little before each of these probes.
+    var movingProbes = 0..<0
+    private(set) var reads = 0
+    private(set) var published: [CGRect] = []
+    /// Added to each reported frame, as in a scene with its own space.
+    var reportedOffset: CGFloat = 0
+    private var probes = 0
+    var extraProbes: Int { probes - Self.points.count }
+
+    private func hit(_ point: CGPoint) -> [String: Any]? {
+        if movingProbes.contains(probes) { links = links.map { $0.offsetBy(dx: 0, dy: -0.01) } }
+        probes += 1
+        if point.y < 62 {
+            return FakeScreen.node(.init(pid: 3, label: "clock", area: .zero, frame: CGRect(x: 0, y: 0, width: 402, height: 62)))
+        }
+        if let index = covered.first(where: { links[$0].contains(point) }) {
+            return FakeScreen.node(.init(pid: Self.pid, label: "floating", area: .zero, frame: links[index].insetBy(dx: -100, dy: -5)))
+        }
+        func distance(_ frame: CGRect) -> CGFloat {
+            max(frame.minY - point.y, 0, point.y - frame.maxY)
+        }
+        let index = links.indices.min { distance(links[$0]) < distance(links[$1]) }!
+        return FakeScreen.node(.init(
+            pid: Self.pid, label: "Link \(index)", area: .zero, frame: links[index].offsetBy(dx: 0, dy: reportedOffset), role: "AXLink"))
+    }
+
+    /// The advisory of one read. Nil when the frames stay.
+    func read() async throws -> CommandAdvisory.Kind? {
+        probes = 0
+        let result = try await RemoteFrameCorrector.recover(in: FakeScreen().tree, display: FakeScreen.display, probe: { self.hit($0) }) { _, probe in
+            self.reads += 1
+            var nodes: [[String: Any]] = []
+            for point in Self.points { if let node = try await probe(point) { nodes.append(node) } }
+            return nodes as NSArray
+        }
+        let nodes = try #require(result.tree as? [[String: Any]])
+        #expect(nodes.allSatisfy { ($0["frame"] == nil) == (result.advisory != nil) })
+        published = nodes.compactMap(CollapsedChildrenRecovery.rect(of:))
+        return result.advisory?.kind
+    }
+}
+
 @Suite("Remote frame correction")
 @MainActor
 struct RemoteFrameCorrectorTests {
@@ -193,6 +245,82 @@ struct RemoteFrameCorrectorTests {
         #expect(try await screen.probes == plainProbes(screen) + 2)
     }
 
+    @Test("A scrolled web page keeps its frames when its smallest link is under the status bar")
+    func webLinkUnderStatusBar() async throws {
+        let page = FakePage()
+        // The link at the top is the smallest one, and a hit-test at its frame finds the clock.
+        page.links[0].size.width = 40
+        #expect(try await page.read() == nil)
+        #expect(page.extraProbes == 1 + 1 + 3 * 2)
+    }
+
+    @Test("A web page that moves during the read is read once more")
+    func movingWebPage() async throws {
+        let page = FakePage()
+        page.movingProbes = 0..<(FakePage.points.count + 1)
+        #expect(try await page.read() == nil)
+        // One probe fails, one finds the movement, then the read and its check.
+        #expect(page.extraProbes == 2 + FakePage.points.count + 2)
+        #expect(page.published.allSatisfy(page.links.contains), "a frame is from before the movement")
+    }
+
+    @Test("A web page that does not stop has unknown places, and is not read a third time")
+    func endlessMovement() async throws {
+        let page = FakePage()
+        page.movingProbes = 0..<10_000
+        #expect(try await page.read() == .remoteFramesUnknown)
+        #expect(page.reads == 2)
+    }
+
+    @Test("The first web link that fits is enough, for two more probes")
+    func webPageAtRest() async throws {
+        let page = FakePage()
+        #expect(try await page.read() == nil)
+        #expect(page.extraProbes == 2)
+    }
+
+    @Test("One link that fits by chance does not prove that the frames are right")
+    func oneFitIsNotEnough() async throws {
+        let page = FakePage()
+        page.links = Array(page.links.prefix(2))
+        page.links[0].size.width = 40
+        // The clock hides the first link. The second is the nearest one to its
+        // wrong frame, and the middle of that frame is outside the link.
+        page.reportedOffset = 18
+        #expect(try await page.read() == .remoteFramesUnknown)
+    }
+
+    @Test("A point query gives no old frame when the moved element is not found again", arguments: [false, true])
+    func pointQueryLosesMovedElement(found: Bool) async throws {
+        let frame = CGRect(x: 51, y: 100, width: 44, height: 20)
+        func link(_ y: CGFloat) -> [String: Any] {
+            FakeScreen.node(.init(pid: 2, label: "Link", area: .zero, frame: frame.offsetBy(dx: 0, dy: y), role: "AXLink"))
+        }
+        var probes = 0
+        let point = CGPoint(x: 240, y: 110)
+        let result = await RemoteFrameCorrector.correct(link(0), at: point, tree: FakeScreen().tree, display: FakeScreen.display) { _ in
+            probes += 1
+            return probes <= 2 || found ? link(-30) : nil
+        }
+        #expect(CollapsedChildrenRecovery.rect(of: result.hit) == (found ? frame.offsetBy(dx: 0, dy: -30) : nil))
+        #expect((result.advisory?.kind == .remoteFramesUnknown) == !found)
+    }
+
+    @Test("Most of the checked links must fit, and a covered one alone does not count")
+    func coveredWebLinks() async throws {
+        let page = FakePage()
+        page.links[4].size.width = 40
+        page.covered = [4]
+        #expect(try await page.read() == nil)
+        // The frames of all links are wrong by the same distance.
+        page.covered = []
+        page.reportedOffset = 200
+        #expect(try await page.read() == .remoteFramesUnknown)
+        // 14 as before the other links were checked, and at most 3 for each
+        // of these 5 and 1 for the first.
+        #expect(page.extraProbes <= 14 + 5 * 3 + 1)
+    }
+
     @Test("Controls lose their frames when the place of the sheet is unknown")
     func unknownPlace() async throws {
         let screen = FakeScreen()
@@ -202,6 +330,46 @@ struct RemoteFrameCorrectorTests {
         #expect(screen.advisory?.kind == .remoteFramesUnknown)
     }
 
+    /// The signal icon on the inner display of an iPhone Duo in landscape. Its frame is in portrait space.
+    private func readIcon(
+        label: Any = NSNull(), value: Any = NSNull(), role: String = "AXGenericElement", size: CGSize = CGSize(width: 6.7, height: 23.7)
+    ) async throws -> RemoteFrameCorrector.Result {
+        let display = CGRect(x: 0, y: 0, width: 951, height: 669)
+        let app = FakeScreen.node(.init(pid: 1, label: "App", area: display, frame: display, role: "AXApplication"))
+        var icon = FakeScreen.node(.init(pid: 3, label: "", area: .zero, frame: CGRect(origin: CGPoint(x: 91.7, y: 36), size: size), role: role))
+        icon["AXLabel"] = label
+        icon["AXValue"] = value
+        icon["AXUniqueId"] = "STUIStatusBarCombined.cellularPrimary"
+        let area = CGRect(x: 891.3, y: 91.7, width: 23.7, height: 6.7)
+        return try await RemoteFrameCorrector.recover(
+            in: [app] as NSArray, display: display, probe: { area.contains($0) ? icon : app }
+        ) { _, probe in
+            var root = app
+            root["children"] = [try #require(try await probe(CGPoint(x: 913.25, y: 92.75)))]
+            return [root] as NSArray
+        }
+    }
+
+    @Test("A small icon without a name loses its frame without a note")
+    func unnamedIcon() async throws {
+        let result = try await readIcon()
+        let root = try #require((result.tree as? [[String: Any]])?.first)
+        let icon = try #require((root["children"] as? [[String: Any]])?.first)
+        #expect(icon["frame"] == nil)
+        #expect(result.advisory == nil)
+        // The other checks of the read can go on: all frames that are left are right.
+        #expect(!result.hasMovedFrames)
+    }
+
+    @Test("Another element that loses its frame gives the note")
+    func namedElement() async throws {
+        for result in [try await readIcon(label: "Wi-Fi"), try await readIcon(value: "3 bars"), try await readIcon(value: 3), try await readIcon(role: "AXButton"),
+                       try await readIcon(role: "AXGroup"), try await readIcon(size: CGSize(width: 300, height: 20))] {
+            #expect(result.advisory?.kind == .remoteFramesUnknown)
+            #expect(result.hasMovedFrames)
+        }
+    }
+
     @Test("A point query gets the place on the screen")
     func pointQuery() async throws {
         let screen = FakeScreen()
@@ -209,6 +377,30 @@ struct RemoteFrameCorrectorTests {
         let result = try await query(screen)
         #expect(CollapsedChildrenRecovery.rect(of: result.hit) == CGRect(x: 29, y: 731, width: 82, height: 134))
         #expect(result.advisory == nil)
+    }
+
+    @Test("A rounded sheet needs a clear middle to recover its actions", arguments: [false, true])
+    func roundedCorners(covered: Bool) async throws {
+        let screen = FakeScreen()
+        screen.addSheet(at: CGRect(x: 9, y: 426, width: 384, height: 364))
+        // At the query height each edge is inset by 3.5 points. The arrow
+        // search probes four points farther out, beyond even the full width.
+        for x in [0.0, 389.5] {
+            let corner = CGRect(x: x, y: 770, width: 12.5, height: 20)
+            screen.controls.append(.init(pid: FakeScreen.appPid, label: "corner", area: corner, frame: corner))
+        }
+        if covered {
+            let cover = CGRect(x: 195, y: 602, width: 12, height: 12)
+            screen.controls.append(.init(pid: FakeScreen.appPid, label: "cover", area: cover, frame: cover))
+        }
+        let result = try await query(screen)
+        if covered {
+            #expect(result.hit["frame"] == nil)
+            #expect(result.advisory?.kind == .remoteFramesUnknown)
+        } else {
+            #expect(CollapsedChildrenRecovery.rect(of: result.hit) == CGRect(x: 29, y: 656, width: 82, height: 134))
+            #expect(result.advisory == nil)
+        }
     }
 
     @Test("A point query gives no frame when the place of the sheet is unknown")

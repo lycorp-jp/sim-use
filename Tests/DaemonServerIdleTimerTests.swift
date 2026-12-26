@@ -120,18 +120,9 @@ struct DaemonServerIdleTimerTests {
             return .noResponse
         }
 
-        // Send one request off the main actor — the server serves on
-        // the main actor, so a main-actor-blocking readLine here would
-        // deadlock against it.
         let fd = try DaemonSocket.connect(path: paths.socketURL.path)
         defer { Darwin.close(fd) }
-        var request = try JSONEncoder().encode(DaemonRequest(cmd: "slow-probe"))
-        request.append(0x0A)
-        let requestData = request
-        let responseLine: Data? = await Task.detached {
-            guard DaemonSocket.writeAll(fd: fd, data: requestData).ok else { return nil }
-            return DaemonSocket.readLine(fd: fd)
-        }.value
+        let responseLine = try await sendDaemonRequest("slow-probe", on: fd)
 
         guard let line = responseLine else {
             _ = try? await serverTask.value

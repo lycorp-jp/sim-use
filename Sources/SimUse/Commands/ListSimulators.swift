@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import ArgumentParser
 import Foundation
-import CompanionUtilities
 import FBControlCore
 import FBSimulatorControl
 import iOSSimBackend
@@ -33,8 +32,7 @@ struct ListSimulators: SimUseExecutableCommand {
 
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
 
         return ExecutionResult(simulators: simulatorSet.allSimulators.map { $0.description })

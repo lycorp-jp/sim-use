@@ -53,15 +53,6 @@ class Ctx:
             cmd.extend(["--device", self.device])
         return subprocess.run(cmd, capture_output=True, text=True, check=check)
 
-    def run_sim_use_json(self, *args: str) -> Optional[dict]:
-        result = self.run_sim_use(*args, "--json")
-        if result.returncode != 0:
-            return None
-        try:
-            return json.loads(result.stdout)
-        except json.JSONDecodeError:
-            return None
-
 
 def run_checks(checks: list[Check], ctx: Ctx) -> bool:
     all_passed = True
@@ -166,8 +157,20 @@ def autofix_boot_simulator(ctx: Ctx) -> bool:
 
 def check_ui_responds(ctx: Ctx) -> bool:
     ctx.content_warning = None
-    envelope = ctx.run_sim_use_json("ui")
-    if envelope is None or envelope.get("ok") is not True:
+    result = ctx.run_sim_use("ui", "--json")
+    try:
+        envelope = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        envelope = None
+    if not isinstance(envelope, dict):
+        envelope = {}
+    if result.returncode != 0 or envelope.get("ok") is not True:
+        # A failed read can return a JSON error even with a nonzero exit.
+        # Never dump stdout here, as it may contain the screen contents.
+        error = envelope.get("error") or result.stderr.strip() or "Invalid response from sim-use ui"
+        print(f"        ui: {error}")
+        if envelope.get("hint"):
+            print(f"        hint: {envelope['hint']}")
         return False
     data = envelope.get("data")
     if not isinstance(data, dict):
@@ -201,13 +204,10 @@ def print_content_warning(ctx: Ctx) -> None:
 
 
 def autofix_daemon_restart(ctx: Ctx) -> bool:
-    # `daemon stop --all` is mutually exclusive with `--device`, so bypass
-    # run_sim_use (which appends --device when a device is set and would make
-    # the command fail with "Specify either --device <id> or --all").
-    subprocess.run(
-        [ctx.sim_use_bin, "daemon", "stop", "--all"],
-        capture_output=True, text=True,
-    )
+    if not ctx.device:
+        print("        No device ID available. Re-run preflight with --device <id>.")
+        return False
+    ctx.run_sim_use("daemon", "stop")
     return True
 
 
@@ -243,7 +243,6 @@ def shared_checks() -> list[Check]:
             run=check_ui_responds,
             on_fail="auto",
             autofix=autofix_daemon_restart,
-            fix_hint="Try: sim-use daemon stop --all, then retry.",
         ),
     ]
 

@@ -34,6 +34,8 @@ final class RemoteFrameCorrector {
     private enum Placement {
         case correct
         case scene(Scene)
+        /// The element moved after its hit-test, so the frames of this read are old.
+        case moved
         case unknown
     }
 
@@ -53,6 +55,8 @@ final class RemoteFrameCorrector {
 
     /// Edges are found to half a point, so sizes can differ by about one point.
     private static let tolerance: CGFloat = 2
+    /// How many more elements are checked when the first does not fit.
+    private static let otherElements = 5
 
     private let appPid: Int?
     private let display: CGRect
@@ -61,6 +65,8 @@ final class RemoteFrameCorrector {
     private var scenes: [Int: Scene] = [:]
     private var unplaced: Set<Int> = []
     private var verifiedEditor: Sample?
+    /// A page can scroll without end, so the content is read again only once.
+    private var canReadAgain = true
 
     private init(tree: AnyObject, display: CGRect, probe: @escaping PointProbe) {
         appPid = (tree as? [[String: Any]])?.first.flatMap(Self.pid(of:))
@@ -80,7 +86,11 @@ final class RemoteFrameCorrector {
         guard let display else { return Result(tree: try await recovery(tree, probe), advisory: nil) }
         let corrector = RemoteFrameCorrector(tree: tree, display: display, probe: probe)
         var recovered = try await recovery(tree) { try await corrector.probe($0) }
-        await corrector.findScenes()
+        if await corrector.findScenes() == .moved {
+            corrector.startAgain()
+            recovered = try await recovery(tree) { try await corrector.probe($0) }
+            await corrector.findScenes()
+        }
         if !corrector.scenes.isEmpty {
             recovered = try await recovery(corrector.treeWithSceneRoots(tree)) { try await corrector.probe($0) }
         }
@@ -90,7 +100,11 @@ final class RemoteFrameCorrector {
         if verifyWebFocus {
             corrector.verifiedEditor = await corrector.verifyEditor(in: roots)
         }
-        return Result(tree: roots.map(corrector.withoutUnknownFrames) as NSArray, advisory: unknownPlaceAdvisory, hasMovedFrames: true)
+        let tree = roots.map(corrector.withoutUnknownFrames) as NSArray
+        guard roots.contains(where: corrector.losesUsefulFrame) else {
+            return Result(tree: tree, advisory: nil, hasMovedFrames: !corrector.scenes.isEmpty)
+        }
+        return Result(tree: tree, advisory: unknownPlaceAdvisory, hasMovedFrames: true)
     }
 
     /// Corrects the result of one hit-test at `point`.
@@ -103,8 +117,18 @@ final class RemoteFrameCorrector {
     ) async -> (hit: [String: Any], advisory: CommandAdvisory?) {
         guard let display, let pid = pid(of: hit) else { return (hit, nil) }
         let corrector = RemoteFrameCorrector(tree: tree, display: display, probe: probe)
+        var hit = hit
         corrector.record(hit, at: point)
-        await corrector.findScenes()
+        if await corrector.findScenes() == .moved {
+            corrector.startAgain()
+            if let now = try? await probe(point), Self.pid(of: now) == pid {
+                hit = now
+                corrector.record(hit, at: point)
+                await corrector.findScenes()
+            } else {
+                corrector.unplaced.insert(pid)
+            }
+        }
         if let scene = corrector.scenes[pid] { return (moved(hit, by: scene.offset), nil) }
         guard corrector.unplaced.contains(pid) else { return (hit, nil) }
         return (corrector.withoutUnknownFrames(hit), unknownPlaceAdvisory)
@@ -127,14 +151,26 @@ final class RemoteFrameCorrector {
 
     // MARK: - Scenes
 
-    private func findScenes() async {
+    private enum Search { case done, moved }
+
+    @discardableResult
+    private func findScenes() async -> Search {
         for pid in samples.keys.sorted() {
             switch await place(pid) {
             case .correct: break
             case .scene(let scene): scenes[pid] = scene
+            case .moved: return .moved
             case .unknown: unplaced.insert(pid)
             }
         }
+        return .done
+    }
+
+    private func startAgain() {
+        samples = [:]
+        scenes = [:]
+        unplaced = []
+        canReadAgain = false
     }
 
     private func place(_ pid: Int) async -> Placement {
@@ -143,6 +179,12 @@ final class RemoteFrameCorrector {
         guard let start = wrong.min(by: { Self.area($0.frame) < Self.area($1.frame) }) else { return .correct }
         // An element can accept touches outside its frame.
         if await fills(start, start.frame) { return .correct }
+        if canReadAgain, await hasMoved(start) { return .moved }
+        switch await checkOthers(wrong, than: start, of: pid) {
+        case .fit: return .correct
+        case .moved: return .moved
+        case .doNotFit: break
+        }
 
         guard let found = await findOffset(of: pid, from: start.point) else { return await failure(of: pid, start: start) }
         let offset = found.offset
@@ -154,6 +196,48 @@ final class RemoteFrameCorrector {
         }
         guard isPlaced else { return await failure(of: pid, start: start) }
         return .scene(Scene(offset: offset, root: Self.moved(found.root.hit, by: offset)))
+    }
+
+    private enum Others { case fit, doNotFit, moved }
+
+    /// Whether the reported frames are right although `first` does not fill
+    /// its frame. One element does not prove an error: the status bar or
+    /// another element can cover it.
+    private func checkOthers(_ wrong: [Sample], than first: Sample, of pid: Int) async -> Others {
+        // Only at heights where the process was hit: a web page continues below the bars.
+        let heights = (samples[pid] ?? []).map(\.point.y)
+        guard let top = heights.min(), let bottom = heights.max() else { return .doNotFit }
+        var seen: Set<String?> = [CollapsedChildrenRecovery.identityKey(for: first.hit)]
+        let others = wrong.sorted { Self.area($0.frame) < Self.area($1.frame) }.filter {
+            (top...bottom).contains($0.frame.midY) && seen.insert(CollapsedChildrenRecovery.identityKey(for: $0.hit)).inserted
+        }.prefix(Self.otherElements)
+
+        var fitting = 0, failing = 0
+        for other in others {
+            guard let fits = await fit(other, of: pid) else { continue }
+            if !fits, canReadAgain, await hasMoved(other) { return .moved }
+            if fits { fitting += 1 } else { failing += 1 }
+            if max(fitting, failing) > Self.otherElements / 2 { break }
+        }
+        // WebKit finds the nearest element, so one can fit a wrong frame by chance.
+        return fitting >= 2 && fitting > failing ? .fit : .doNotFit
+    }
+
+    /// Whether the same point still finds the element, but with another frame.
+    private func hasMoved(_ sample: Sample) async -> Bool {
+        guard let hit = try? await rawProbe(sample.point), let frame = CollapsedChildrenRecovery.rect(of: hit) else { return false }
+        return Self.pid(of: hit) == Self.pid(of: sample.hit) && hit["role"] as? String == sample.hit["role"] as? String
+            && hit["AXLabel"] as? String == sample.hit["AXLabel"] as? String && frame != sample.frame
+    }
+
+    /// Whether the element fills its frame. Nil when another process is
+    /// there, which shows nothing about the frame.
+    private func fit(_ sample: Sample, of pid: Int) async -> Bool? {
+        for point in Self.corners(of: sample.frame) {
+            guard let hit = try? await rawProbe(point), Self.pid(of: hit) == pid else { return nil }
+            guard CollapsedChildrenRecovery.identityKey(for: hit) == CollapsedChildrenRecovery.identityKey(for: sample.hit) else { return false }
+        }
+        return true
     }
 
     /// The elements of a process without its root. The root contains most
@@ -191,9 +275,15 @@ final class RemoteFrameCorrector {
     /// Whether hit-tests at two opposite corners of `frame` find the element.
     /// They show a wrong place in each direction, also for a large element.
     private func fills(_ sample: Sample, _ frame: CGRect) async -> Bool {
-        let inner = frame.insetBy(dx: min(Self.tolerance, frame.width / 4), dy: min(Self.tolerance, frame.height / 4))
-        guard await finds(sample, at: CGPoint(x: inner.minX, y: inner.minY)) else { return false }
-        return await finds(sample, at: CGPoint(x: inner.maxX, y: inner.maxY))
+        for point in Self.corners(of: frame) {
+            guard await finds(sample, at: point) else { return false }
+        }
+        return true
+    }
+
+    private static func corners(of frame: CGRect) -> [CGPoint] {
+        let inner = frame.insetBy(dx: min(tolerance, frame.width / 4), dy: min(tolerance, frame.height / 4))
+        return [CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.maxY)]
     }
 
     private func finds(_ sample: Sample, at point: CGPoint) async -> Bool {
@@ -212,13 +302,38 @@ final class RemoteFrameCorrector {
             abs(sample.frame.width - (right - left)) + abs(sample.frame.height - (bottom - top))
         }
         guard let root = (samples[pid] ?? []).min(by: { sizeDifference($0) < sizeDifference($1) }),
-              let dx = await offset(
-                  of: pid, edges: (left, right), limits: (limits.minX, limits.maxX), own: (root.frame.minX, root.frame.maxX),
-                  across: (top, bottom), point: { CGPoint(x: $0, y: $1) }),
+              let dx = await horizontalOffset(
+                  of: pid, bounds: CGRect(x: left, y: top, width: right - left, height: bottom - top),
+                  limits: limits, root: root.frame),
               let dy = await offset(
                   of: pid, edges: (top, bottom), limits: (limits.minY, limits.maxY), own: (root.frame.minY, root.frame.maxY),
                   across: (left, right), point: { CGPoint(x: $1, y: $0) }) else { return nil }
         return (root, CGVector(dx: dx.value, dy: dy.value), dx.isCertain && dy.isCertain)
+    }
+
+    private func horizontalOffset(
+        of pid: Int, bounds: CGRect, limits: CGRect, root: CGRect
+    ) async -> (value: CGFloat, isCertain: Bool)? {
+        if let dx = await offset(
+            of: pid, edges: (bounds.minX, bounds.maxX), limits: (limits.minX, limits.maxX),
+            own: (root.minX, root.maxX), across: (bounds.minY, bounds.maxY),
+            point: { CGPoint(x: $0, y: $1) }) {
+            return dx
+        }
+
+        // The first line can cross both rounded corners of a share sheet.
+        // Try one line through the middle. A wider line alone cannot rule out a cover.
+        guard root.width - bounds.width > Self.tolerance else { return nil }
+
+        // Extra edge probes must not change the vote in failure(of:start:).
+        let original = samples
+        defer { samples = original }
+        guard await isHit(pid, at: Self.middle(of: bounds)) else { return nil }
+        let left = await edge(of: pid, from: bounds.midX, to: limits.minX) { CGPoint(x: $0, y: bounds.midY) }
+        let right = await edge(of: pid, from: bounds.midX, to: limits.maxX) { CGPoint(x: $0, y: bounds.midY) }
+        guard left <= bounds.minX + Self.tolerance, right >= bounds.maxX - Self.tolerance,
+              abs(right - left - root.width) <= Self.tolerance else { return nil }
+        return ((left - root.minX).rounded(), true)
     }
 
     /// The last coordinate between `inside` and `limit` that hits the process.
@@ -343,10 +458,28 @@ final class RemoteFrameCorrector {
         frame.width * frame.height
     }
 
+    private func isUnplaced(_ node: [String: Any]) -> Bool {
+        guard let pid = Self.pid(of: node), unplaced.contains(pid) else { return false }
+        return verifiedEditor.map { Self.matchesEditor($0.hit, node) } != true
+    }
+
+    /// Whether `withoutUnknownFrames` takes away more than small icons without a name, such as
+    /// those of the status bar. Nobody looks for them, so their loss needs no note.
+    private func losesUsefulFrame(_ node: [String: Any]) -> Bool {
+        if isUnplaced(node), !Self.isUnnamedIcon(node) { return true }
+        return (node["children"] as? [[String: Any]] ?? []).contains(where: losesUsefulFrame)
+    }
+
+    private static func isUnnamedIcon(_ node: [String: Any]) -> Bool {
+        guard node["role"] as? String == "AXGenericElement", let frame = CollapsedChildrenRecovery.rect(of: node),
+              max(frame.width, frame.height) < 44 else { return false }
+        // A value can be a number.
+        return ["AXLabel", "AXValue"].allSatisfy { node[$0] == nil || node[$0] is NSNull || node[$0] as? String == "" }
+    }
+
     private func withoutUnknownFrames(_ node: [String: Any]) -> [String: Any] {
         var node = node
-        if let pid = Self.pid(of: node), unplaced.contains(pid),
-           verifiedEditor.map({ Self.matchesEditor($0.hit, node) }) != true {
+        if isUnplaced(node) {
             node["AXFrame"] = nil
             node["frame"] = nil
         }

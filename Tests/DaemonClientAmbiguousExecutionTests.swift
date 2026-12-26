@@ -37,6 +37,16 @@ struct DaemonClientFastPathClassificationTests {
         }
     }
 
+    @Test("an error of an unknown type does not prove that the command did not run → surface")
+    func unknownErrorDoesNotRespawn() {
+        struct Unknown: Error {}
+        guard case .surface(let surfaced) = DaemonClient.classifyFastPathFailure(Unknown()) else {
+            Issue.record("expected .surface")
+            return
+        }
+        #expect(surfaced is Unknown)
+    }
+
     @Test("empty response is post-delivery → surface ambiguousExecution")
     func emptyResponseIsAmbiguous() {
         #expect(DaemonClient.requestReachedDaemon(DaemonClientError.emptyResponse) == true)

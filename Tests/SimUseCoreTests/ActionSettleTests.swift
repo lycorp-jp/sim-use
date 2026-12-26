@@ -49,6 +49,36 @@ private final class Stage: @unchecked Sendable {
     }
 }
 
+/// A launch: `apps` has the app in front at a time, and `screen` shows what it has.
+private struct Launch {
+    let stage: Stage
+    let wait: LaunchedAppWait
+
+    init(isRunning: @escaping () -> Bool = { true }, front app: @escaping (TimeInterval) -> String) {
+        stage = Stage { app($0) == "home" ? Self.home : [entry(app($0), at: 1, y: 300)] }
+        wait = LaunchedAppWait(isRunning: isRunning)
+        self.app = app
+    }
+    private let app: (TimeInterval) -> String
+    static let home = [entry("Files", at: 1), entry("Maps", at: 2, y: 100)]
+
+    func observe() async -> ActionSettle.Result {
+        var settings = quick
+        settings.wholeScreen = true
+        return await ActionSettle.observe(
+            baseline: Self.home.map(OutlineDiff.Item.init), settings: settings,
+            now: { stage.time - wait.waited }, sleep: { stage.time += $0 },
+            fetch: { _ in
+                try await wait.read(now: { stage.time }, sleep: { stage.time += $0 }) {
+                    stage.reads += 1
+                    let app = app(stage.time), entries = stage.screen(stage.time)
+                    stage.time += 0.1
+                    return .init(screen: WaitSnapshot(appLabel: app, entries: entries), front: app, isLaunchedApp: app == "new", isSystemAlert: app == "alert")
+                }
+            })
+    }
+}
+
 private func entry(_ label: String, role: String = "Button", at: Int, y: Int = 0, value: String? = nil, deep: Bool? = nil) -> Outline.Entry {
     Outline.Entry(
         aliases: Outline.Aliases(at: at), role: role, label: label,
@@ -419,6 +449,46 @@ struct ActionSettleTests {
         return OutlineCache.makePayload(outline: outline, udid: "u", appPackage: app)
     }
 
+    @Test("Home reminders use the last stable read even when the command publishes no aliases")
+    func homeWithoutAliases() async throws {
+        let home = try temporaryHome()
+        let front = payload(Launch.home, app: "com.apple.springboard")
+        let context = ProcessReminder()
+        let exit = ProcessEvent(kind: .disappeared, bundleId: "app.one", pid: 11, confidence: .high)
+        let pending = ProcessAdvisory(events: [], pending: [exit])
+        func showsReminder(_ result: ActionSettle.Result) -> Bool {
+            let observation = ProcessReminder.$current.withValue(context) {
+                ActionSettle.conclude(result, baseline: .read(udid: "u", home: home), payload: front,
+                                      screen: "SCREEN", udid: "u", home: home)
+            }
+            #expect(!observation.aliasesUsable && observation.screen == nil)
+            return !context.visible(pending, result: observation, homePackage: { nil }).isEmpty
+        }
+
+        let stage = Stage { _ in Launch.home }
+        let first = await stage.observe(baseline: nil, settings: quick)
+        #expect(first.observation.outcome == .noBaseline)
+        #expect(showsReminder(first))
+
+        let before = [entry("Type", at: 1)]
+        try OutlineCache.writePayload(payload(before, app: "app.two"), udid: "u", home: home)
+        var settings = quick
+        settings.withholdText = true
+        let withheld = await stage.observe(baseline: before, settings: settings)
+        #expect(withheld.observation.textWithheld)
+        #expect(showsReminder(withheld))
+
+        // The last successful payload can outlive a failed or incomplete read.
+        stage.failReads = true
+        let failed = await stage.observe(baseline: before, settings: quick)
+        #expect(failed.observation.outcome == .unknown)
+        #expect(!showsReminder(failed))
+        let moving = Stage { time in [entry("Frame \(time)", at: 1)] }
+        let timeout = await moving.observe(baseline: before, settings: quick)
+        #expect(timeout.observation.outcome == .notSettled)
+        #expect(!showsReminder(timeout))
+    }
+
     @Test("without a cache there is no baseline")
     func noCache() throws {
         let baseline = ActionSettle.Baseline.read(udid: "u", home: try temporaryHome())
@@ -482,6 +552,44 @@ struct ActionSettleTests {
         #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [4])
     }
 
+    @Test("a launch gives the whole screen without an earlier read, and with one that is the same")
+    func launchGivesWholeScreen() async throws {
+        let home = try temporaryHome()
+        var launch = quick
+        launch.wholeScreen = true
+        let screen = [entry("Hello", at: 1), entry("Next", at: 2, y: 50)]
+        let text = "App: Fixture\n  @1  Button  \"Hello\"\n  @2  Button  \"Next\""
+
+        var baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        #expect(baseline.items == nil)
+        var result = await Stage { _ in screen }.observe(baseline: nil, highest: baseline.highest, settings: launch)
+        var observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(screen, app: "app.one"), screen: text, udid: "u", home: home)
+        #expect(observation.outcome == .noBaseline)
+        #expect(observation.added == 0)
+        #expect(observation.screen == text)
+        #expect(observation.aliasesUsable)
+        #expect(!observation.text.contains("sim-use ui") && !observation.text.contains("last read"))
+        #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [1, 2])
+
+        baseline = ActionSettle.Baseline.read(udid: "u", home: home)
+        result = await Stage { _ in screen }.observe(baseline: screen, highest: baseline.highest, settings: launch)
+        observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(screen, app: "app.one"), screen: text, udid: "u", home: home)
+        #expect(observation.outcome == .noChange)
+        #expect(observation.screen == text)
+        #expect(!observation.text.contains("sim-use wait"))
+    }
+
+    @Test("a launch whose screen does not come to rest gives no numbers")
+    func launchNotSettled() async {
+        var launch = quick
+        launch.wholeScreen = true
+        let stage = Stage { time in [entry("Frame \(Int(time * 10))", at: 1)] }
+        let result = await stage.observe(baseline: nil, settings: launch)
+        #expect(result.observation.outcome == .notSettled)
+        #expect(!result.observation.aliasesUsable)
+        #expect(result.settled == nil)
+    }
+
     @Test("a button with another identifier at the place of an old one does not get its number")
     func otherButtonAtTheSamePlace() async throws {
         func button(_ label: String, id: String, at: Int) -> Outline.Entry {
@@ -500,6 +608,74 @@ struct ActionSettleTests {
         let observation = ActionSettle.conclude(result, baseline: baseline, payload: payload(after, app: "app.one"), screen: "S", udid: "u", home: home)
         #expect(observation.lines == ["+ @3  Button  \"Delete\"  (0,50 100x40)  #delete", "- was @2  Button  \"Save\""])
         #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [1, 3])
+    }
+
+    @Test("the app before a launch rests in front for some seconds, and its screen is not the first one of the launch")
+    func launchWaitsForItsApp() async {
+        let launch = Launch { $0 < 5 ? "home" : "new" }
+        let result = await launch.observe()
+        #expect(result.settled?.entries.map(\.label) == ["new"])
+        #expect(launch.wait.otherApp == nil)
+        // The wait for the app does not use up the time to come to rest.
+        #expect(launch.wait.skippedReads == launch.stage.reads - result.observation.reads)
+        #expect(launch.wait.waited >= 4 && result.observation.outcome == .changed)
+    }
+
+    @Test("an app that is in front at once costs no read more")
+    func launchInFront() async {
+        let launch = Launch { _ in "new" }
+        _ = await launch.observe()
+        let plain = Stage { _ in [entry("new", at: 1, y: 300)] }
+        _ = await plain.observe(baseline: Launch.home, settings: quick)
+        #expect(launch.stage.reads == plain.reads)
+        #expect(launch.wait.waited == 0)
+    }
+
+    @Test("an alert that comes after the app does not count as another app in front")
+    func launchThenAlert() async {
+        let launch = Launch { $0 < 0.3 ? "new" : "alert" }
+        _ = await launch.observe()
+        #expect(launch.wait.otherApp == nil)
+    }
+
+    @Test("an app that opens a screen of another app is not named as the app in front, until it is back")
+    func launchThenOtherApp() async {
+        let away = Launch { $0 < 0.3 ? "new" : "sign-in" }
+        _ = await away.observe()
+        #expect(away.wait.otherApp == "sign-in")
+
+        let back = Launch { $0 < 0.3 || $0 > 0.6 ? "new" : "sign-in" }
+        let result = await back.observe()
+        #expect(back.wait.otherApp == nil)
+        #expect(result.settled?.entries.map(\.label) == ["new"])
+    }
+
+    @Test("an alert before the app ends the wait, and it is named as the app in front")
+    func launchBehindAlert() async {
+        let launch = Launch { $0 < 1 ? "home" : "alert" }
+        let result = await launch.observe()
+        #expect(launch.wait.otherApp == "alert")
+        #expect(launch.stage.time < 3)
+        #expect(result.settled?.entries.map(\.label) == ["alert"])
+    }
+
+    @Test("an app that never comes to the front ends at the limit, and the output does not say that the screen settled")
+    func launchNotInFront() async {
+        let launch = Launch { _ in "home" }
+        let result = await launch.observe()
+        #expect(launch.wait.otherApp == "home")
+        #expect(launch.stage.time < LaunchedAppWait.defaultLimit + 3)
+        let text = AppControl.LaunchResult(
+            appId: "new", pid: 7, start: .launched, settle: result.observation, otherAppInFront: launch.wait.otherApp).output.stdout
+        #expect(text.contains("home is in front"))
+        #expect(!text.contains("settled") && !text.contains("✓"))
+    }
+
+    @Test("an app that exits ends the wait")
+    func launchExited() async {
+        let launch = Launch(isRunning: { false }) { _ in "home" }
+        _ = await launch.observe()
+        #expect(launch.stage.time < 2)
     }
 
     @Test("another app in front: its whole screen is given, with the numbers of the read")
@@ -525,6 +701,11 @@ struct ActionSettleTests {
         #expect(try OutlineCache.read(udid: "u", home: home).entries.map(\.aliases.at) == [2])
         #expect(observation.text.contains("Another app is in front now (app.one -> app.two)."))
         #expect(observation.text.contains("Every @N above is new"))
+
+        // The same outline in another app keeps the advice, although the screen is given.
+        let same = await Stage { _ in before }.observe(baseline: before, settings: quick)
+        let unchanged = ActionSettle.conclude(same, baseline: baseline, payload: payload(before, app: "app.two"), screen: "S", udid: "u", home: home)
+        #expect(unchanged.outcome == .noChange && unchanged.text.contains("This does not prove that the action had no effect."))
     }
 
     @Test("more changes than the limit: the text is the new screen, and nothing of the old one")

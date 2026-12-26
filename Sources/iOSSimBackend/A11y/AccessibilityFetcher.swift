@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import CompanionUtilities
 import FBControlCore
 import AccessibilityPlatformTranslation
 import FBSimulatorControl
@@ -133,8 +132,7 @@ public struct AccessibilityFetcher {
 
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         perf.stage("getSimulatorSet")
 
@@ -203,7 +201,7 @@ public struct AccessibilityFetcher {
             let topology = await SimulatorDisplayTopologyMonitor.shared.state(for: simulatorUDID).topology
             displayTag = SimulatorDisplayNames(deviceTypeIdentifier: deviceTypeIdentifier, topology: topology).headerTag(for: routing)
         }
-        let probe = makeProbe(displayId: routing.accessibilityDisplayID)
+        var probe = makeProbe(displayId: routing.accessibilityDisplayID)
         let fixedCalibration = routing.fixedCalibration(sceneSize: rootFrame?.size)
         switch routing {
         case .secondary(let display):
@@ -245,7 +243,16 @@ public struct AccessibilityFetcher {
         }
 
         let calibration: OrientationCalibration
-        if let fixedCalibration {
+        let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        )
+        if let alert {
+            logger.info().log("The alert has frames on the portrait axes; the screen is \(alert.calibration.orientation.rawValue)")
+            calibration = alert.calibration
+            info = alert.placed(rawRoots(of: info)) as NSArray
+            let raw = probe
+            probe = { point in try await raw(point).map { alert.placedHit($0, at: point) } }
+        } else if let fixedCalibration {
             let roots = rawRoots(of: info)
             calibration = await OrientationCalibrator.resolveSceneOffset(
                 fixedCalibration,
@@ -271,7 +278,8 @@ public struct AccessibilityFetcher {
             perf.stage("point XPC (routed)")
             var result = hit
             var placeAdvisory: CommandAdvisory?
-            if let node = hit as? [String: Any] {
+            if var node = hit as? [String: Any] {
+                if let alert { node = alert.placedHit(node, at: calibration.probeCGPoint(point.cgPoint)) }
                 let corrected = await RemoteFrameCorrector.correct(
                     node,
                     at: point.cgPoint,
@@ -295,7 +303,8 @@ public struct AccessibilityFetcher {
         let recoveryProbe = calibration.wrappedProbe(probe)
 
         var confirmed: [DeepRead.Node] = []
-        if readsDeep, let display = rawDisplayFrame(in: rawRoots(of: info)) {
+        // The deeper tree has the frames of the app, not the corrected ones.
+        if readsDeep, alert == nil, let display = rawDisplayFrame(in: rawRoots(of: info)) {
             do {
                 let result = try await readDeeperTree(
                     of: target, base: info, display: display, includeRaw: includeRaw, maxProbes: maxProbes, probe: recoveryProbe,
@@ -357,7 +366,7 @@ public struct AccessibilityFetcher {
 
         // The list of all elements takes seconds on a long web page.
         var cutOffAdvisory: CommandAdvisory?
-        if maxProbes > 0, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
+        if maxProbes > 0, alert == nil, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
             let remaining = try await CutOffElements.leaveOut(of: roots, udid: target.udid, logger: logger) {
                 try cutOffElements(
@@ -369,6 +378,17 @@ public struct AccessibilityFetcher {
             perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
         }
+        var barAdvisory: CommandAdvisory?
+        if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
+            let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
+            if remaining.count > 0 {
+                tree = remaining.roots as NSArray
+                barAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+            }
+        }
+        let advisory = CollapsedAddressBar.advisory(
+            barAdvisory, remote: remoteAdvisory, others: [recovered.advisory, webAdvisory, cutOffAdvisory]
+        )
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {
@@ -377,7 +397,7 @@ public struct AccessibilityFetcher {
         }
         perf.finish()
         return FetchResult(
-            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory ?? webAdvisory ?? cutOffAdvisory, routing: routing,
+            data: data, calibration: calibration, advisory: advisory, routing: routing,
             displayTag: displayTag, deepRead: deepReport
         )
     }
@@ -431,6 +451,7 @@ public struct AccessibilityFetcher {
         var read: [ID: CutOffElements.Element] = [:]
         let found = try CutOffElements.find(
             all: all.map(ID.init), visible: visible, display: display, keyboard: CutOffElements.keyboardArea(in: roots),
+            roots: roots,
             frame: { id in
                 guard let element = elements[id], let values = try client.values([.frame, .label, .identifier], of: element),
                       let frame = (values[.frame] as? NSValue)?.rectValue else { return nil }
@@ -569,6 +590,10 @@ public struct AccessibilityFetcher {
     ) async throws -> (roots: [AccessibilityElement], calibration: OrientationCalibration?) {
         let result = try await fetchAccessibilityInfo(
             for: simulatorUDID, logger: logger, verifyWebFocus: verifyWebFocus, includeRaw: false, deepRead: deepRead)
+        return (try roots(of: result), result.calibration)
+    }
+
+    static func roots(of result: FetchResult) throws -> [AccessibilityElement] {
         let decoder = JSONDecoder()
 
         // The root shape is normally an array of elements (nested-format output
@@ -577,11 +602,10 @@ public struct AccessibilityFetcher {
         // root should trigger the fallback; any other decoding error must bubble
         // up so we don't silently hide real bugs in element decoding.
         do {
-            return (try decoder.decode([AccessibilityElement].self, from: result.data), result.calibration)
+            return try decoder.decode([AccessibilityElement].self, from: result.data)
         }
         catch let DecodingError.typeMismatch(_, context) where context.codingPath.isEmpty {
-            let root = try decoder.decode(AccessibilityElement.self, from: result.data)
-            return ([root], result.calibration)
+            return [try decoder.decode(AccessibilityElement.self, from: result.data)]
         }
     }
 
@@ -600,8 +624,7 @@ public struct AccessibilityFetcher {
         let perf = PerfLog.start()
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         guard let target = simulatorSet.allSimulators.first(where: { $0.udid == simulatorUDID }) else {
             throw CLIError(errorDescription: "Simulator with UDID \(simulatorUDID) not found in set.")
@@ -630,7 +653,14 @@ public struct AccessibilityFetcher {
             return raw as? [String: Any]
         }
         defer { perf.finish() }
-        if let fixed = routing.fixedCalibration(sceneSize: rootFrame?.size) {
+        let fixedCalibration = routing.fixedCalibration(sceneSize: rootFrame?.size)
+        let authoritative = CoreDeviceOrientation.provider(udid: simulatorUDID)
+        if let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        ) {
+            return alert.calibration
+        }
+        if let fixed = fixedCalibration {
             let roots = rawRoots(of: info)
             return await OrientationCalibrator.resolveSceneOffset(
                 fixed,
@@ -640,10 +670,7 @@ public struct AccessibilityFetcher {
                 logger: logger
             )
         }
-        return await calibrate(
-            info: info, native: native, probe: probe, logger: logger,
-            authoritative: CoreDeviceOrientation.provider(udid: simulatorUDID)
-        )
+        return await calibrate(info: info, native: native, probe: probe, logger: logger, authoritative: authoritative)
     }
 
     // MARK: - Calibration over the raw tree payload

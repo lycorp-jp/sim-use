@@ -84,18 +84,8 @@ struct DaemonServerCleanupOwnershipTests {
             contents: Data("successor-socket".utf8)
         )
 
-        // Stop the predecessor over the pre-takeover connection. The
-        // blocking write/read must run OFF the main actor: the server
-        // handles requests on the main actor, so a main-actor-blocking
-        // readLine would deadlock the test against the daemon.
-        var request = try JSONEncoder().encode(DaemonRequest(cmd: "_stop"))
-        request.append(0x0A)
-        let stopRequest = request
-        let ack: Data? = await Task.detached {
-            let writeResult = DaemonSocket.writeAll(fd: fd, data: stopRequest)
-            guard writeResult.ok else { return nil }
-            return DaemonSocket.readLine(fd: fd)
-        }.value
+        // Stop the predecessor over the pre-takeover connection.
+        let ack = try await sendDaemonRequest("_stop", on: fd)
         #expect(ack != nil)
 
         _ = try? await task.value
@@ -130,14 +120,7 @@ struct DaemonServerCleanupOwnershipTests {
             contents: Data("stale-socket".utf8)
         )
 
-        var request = try JSONEncoder().encode(DaemonRequest(cmd: "_stop"))
-        request.append(0x0A)
-        let stopRequest = request
-        let ack: Data? = await Task.detached {
-            let writeResult = DaemonSocket.writeAll(fd: fd, data: stopRequest)
-            guard writeResult.ok else { return nil }
-            return DaemonSocket.readLine(fd: fd)
-        }.value
+        let ack = try await sendDaemonRequest("_stop", on: fd)
         #expect(ack != nil)
 
         _ = try? await task.value

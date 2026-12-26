@@ -32,11 +32,11 @@ public enum ButtonType: String, CaseIterable, ExpressibleByArgument {
 
     public var iosHidButton: SimulatorHIDButton? {
         switch self {
-        case .home:       return SimulatorHIDButton(rawValue: 2)
-        case .lock:       return SimulatorHIDButton(rawValue: 3)
-        case .applePay:   return SimulatorHIDButton(rawValue: 1)
-        case .sideButton: return SimulatorHIDButton(rawValue: 4)
-        case .siri:       return SimulatorHIDButton(rawValue: 5)
+        case .home:       return .homeButton
+        case .lock:       return .lock
+        case .applePay:   return .applePay
+        case .sideButton: return .sideButton
+        case .siri:       return .siri
         case .back, .recents: return nil
         }
     }
@@ -87,7 +87,7 @@ public struct IOSSimButtonCommand: SimUseExecutableCommand {
         commandName: "button",
         abstract: "Press a hardware button on the iOS simulator.",
         discussion: """
-        Supported on iOS: home, lock, apple-pay, side-button, siri
+        Supported on iOS: home, lock, apple-pay (Indigo only), side-button, siri
 
         Examples:
           sim-use ios button home --udid SIMULATOR_UDID
@@ -163,7 +163,7 @@ public struct IOSSimButtonCommand: SimUseExecutableCommand {
             let up = SimulatorHIDEvent.button(direction: .up, button: hidButton)
             buttonEvent = SimulatorHIDEvent.composite([down, delayEvent, up])
         } else {
-            buttonEvent = SimulatorHIDEvent.shortButtonPress(hidButton)
+            buttonEvent = .shortButtonPress(hidButton)
         }
 
         try await HIDInteractor.performHIDEvent(buttonEvent, for: device.resolved, logger: logger)

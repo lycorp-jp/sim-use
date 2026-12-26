@@ -63,6 +63,71 @@ struct CutOffElementsTests {
         #expect(found == [0, 1, 3])
     }
 
+    @Test("a bar covers the next row inward even when the outer row answers its own hit-test")
+    func acrossBar() throws {
+        let panel = FakePanel(count: 5, firstY: 100, open: 200...1000, visible: 2...4)
+        let bar: [String: Any] = [
+            "role": "AXGroup", "children": [node("Cancel", y: 170)],
+            "frame": ["x": 0.0, "y": 162.0, "width": 300.0, "height": 58.0],
+        ]
+        func clipped() throws -> [Int] {
+            try CutOffElements.find(
+                all: Array(panel.rows.indices), visible: panel.visible, display: panel.display, roots: [["children": [bar]]],
+                frame: { panel.rows[$0] },
+                hitTest: { point in
+                    let row = Int((point.y - 100) / 40)
+                    return row == 2 ? 99 : row
+                })
+        }
+        #expect(try clipped() == [1, 2])
+        panel.rows[1].origin.x = 150
+        #expect(try clipped() == [2])
+        panel.rows[1].origin.x = 0
+        panel.rows[3].origin.y += 10
+        #expect(try clipped() == [2])
+    }
+
+    @Test("a clipped column ending in a visible row costs at most one extra frame and hit-test")
+    func lastRow() throws {
+        let panel = FakePanel(count: 20, firstY: 100, open: 210...870, visible: 3...19)
+        #expect(try panel.find() == [0, 1, 2, 19])
+        #expect(panel.reads == 5)
+        #expect(panel.hitTests == 5)
+        panel.open = 210...890
+        #expect(try panel.find() == [0, 1, 2])
+        #expect(panel.reads == 10)
+        #expect(panel.hitTests == 10)
+        panel.rows[19].origin.x = 150
+        panel.open = 210...870
+        #expect(try panel.find() == [0, 1, 2])
+        #expect(panel.reads == 15)
+        #expect(panel.hitTests == 14)
+    }
+
+    @Test("the last row stays within the request budget and skips the keyboard")
+    func lastRowGuards() throws {
+        func check(count: Int, keyboard: CGRect? = nil) throws -> (frames: Int, hits: Int) {
+            var frames = 0
+            var hits = 0
+            let display = CGRect(x: 0, y: 0, width: 400, height: count * 40)
+            let clipped = try CutOffElements.find(
+                all: Array(0..<count), visible: [count - 2, count - 1], display: display, keyboard: keyboard,
+                frame: { frames += 1; return CGRect(x: 0, y: $0 * 40, width: 100, height: 40) },
+                hitTest: { point in
+                    hits += 1
+                    return Int(point.y / 40) == count - 2 ? count - 2 : nil
+                })
+            #expect(clipped == Array(0..<(count - 2)))
+            return (frames, hits)
+        }
+        let full = try check(count: CutOffElements.limit + 1)
+        #expect(full.frames == CutOffElements.limit)
+        #expect(full.hits == CutOffElements.limit)
+        let keyboard = try check(count: 5, keyboard: CGRect(x: 0, y: 160, width: 400, height: 40))
+        #expect(keyboard.frames == 5)
+        #expect(keyboard.hits == 4)
+    }
+
     @Test("goes on through covered visible rows that another walk already checked")
     func coveredFromBothSides() throws {
         // Row 1 is hidden, and rows 1, 2 and 3 are behind row 0.

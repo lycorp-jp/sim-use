@@ -9,7 +9,8 @@ import Testing
 // fold / rotate planning (docs/ai/010-display-routing). The devicectl
 // documents under Fixtures/display-topology were captured live on
 // Xcode 27.0 devicectl 651.13.5: iPhone 17 / iOS 27.0, and iPhone Duo /
-// iOS 27.1 folded and unfolded.
+// iOS 27.1 folded and unfolded. iphone17-lcd is the result from an iPhone
+// 17 Pro on iOS 27.2 (Xcode 27.2), before its first session query.
 
 private func fixture(_ name: String) throws -> DevicectlQueryOutput {
     let url = try #require(Bundle.module.url(forResource: "Fixtures/display-topology/\(name)", withExtension: "json"))
@@ -156,15 +157,18 @@ struct SimulatorDisplayTopologyMonitorTests {
         func read() -> Date { lock.lock(); defer { lock.unlock() }; return now }
     }
 
-    @Test("a single-display answer is kept for the life of the process")
-    func singleDisplayIsPermanent() async throws {
+    @Test("a single integrated display can lose its virtual display on reboot")
+    func singleDisplayExpires() async throws {
         let clock = Clock()
         let state = SimulatorDisplayTopologyState.available(try topology("iphone17"))
         let monitor = SimulatorDisplayTopologyMonitor(ttl: 2, clock: { clock.read() }, probe: { _ in state }, environment: [:])
         _ = await monitor.state(for: "U")
-        clock.advance(3600)
+        clock.advance(4)
         _ = await monitor.state(for: "U")
         #expect(await monitor.probeCount == 1)
+        clock.advance(1)
+        _ = await monitor.state(for: "U")
+        #expect(await monitor.probeCount == 2)
     }
 
     @Test("a multi-display answer expires with the TTL; fresh and invalidate re-probe")
@@ -185,7 +189,7 @@ struct SimulatorDisplayTopologyMonitorTests {
         #expect(await monitor.probeCount == 4)
     }
 
-    @Test("a fresh query bypasses the permanent single-display answer")
+    @Test("a fresh query bypasses the cached single-display answer")
     func freshBypassesSingleDisplay() async throws {
         let state = SimulatorDisplayTopologyState.available(try topology("iphone17"))
         let monitor = SimulatorDisplayTopologyMonitor(probe: { _ in state }, environment: [:])
@@ -855,12 +859,100 @@ struct TopologyRootEvidenceTests {
         #expect(await topologies.probeCount == 2)
     }
 
-    @Test("a single-display answer stays permanent whatever the root size")
+    @Test("a prepared single display needs no topology refresh on a root change")
     func singleDisplayIgnoresRoot() async throws {
         let topologies = SimulatorDisplayTopologyMonitor(probe: { _ in .available(try! topology("iphone17")) }, environment: [:])
         _ = await topologies.state(for: "U", rootSize: RootSize(width: 402, height: 874))
         _ = await topologies.state(for: "U", rootSize: RootSize(width: 560, height: 874))
         _ = await topologies.state(for: "U", rootSize: RootSize(width: 874, height: 402))
         #expect(await topologies.probeCount == 1)
+    }
+}
+
+@Suite("Resize Mode discovery without allocating a display")
+struct ResizeSessionDiscoveryTests {
+    private typealias RootSize = SimulatorDisplayTopologyMonitor.RootSize
+    private let phone = RootSize(width: 402, height: 874)
+    private let resized = RootSize(width: 560, height: 874)
+
+    @Test("a new scene finds a session inside the cache window, and the LCD returns before the virtual display goes away")
+    func sceneChanges() async throws {
+        let device = TopologyRootEvidenceTests.Fixtures(.available(try topology("iphone17-lcd")))
+        let screens = SimulatorDisplayTopologyMonitor(probe: { _ in device.get() }, environment: [:])
+        let prepared = try topology("iphone17")
+        let canvas = try #require(prepared.displays.first { $0.kind == .virtual })
+        let active = ResizableAppSession(displayUniqueID: canvas.uniqueID, displayName: canvas.name, preferredWidth: 560, preferredHeight: 874)
+        let ending = PostureCacheRefreshTests.EndingSession(first: .active(active))
+        let sessions = ResizableAppSessionMonitor(probe: { _ in
+            device.get().topology == prepared ? ending.probe() : .inactive
+        }, environment: [:])
+        func current(_ size: RootSize) async -> RoutingDisplay {
+            await RoutingDisplayResolver.current(
+                udid: "U", evidence: size == phone ? nil : .init(width: size.width, height: size.height),
+                deviceSizedRoot: size == phone, rootSize: size, sessionMonitor: sessions, topologyMonitor: screens
+            )
+        }
+        #expect(await current(phone) == .main)
+        #expect(await current(phone) == .main)
+        #expect(await screens.probeCount == 1)
+        #expect(await sessions.probeCount == 0)
+        device.set(.available(prepared))
+        #expect(await current(resized) == .resizable(active, canvas))
+        #expect(await current(phone) == .main)
+        #expect(await sessions.probeCount == 2)
+    }
+
+    @Test("a caller without a root can discover a virtual display after the negative answer expires")
+    func noRoot() async throws {
+        let device = TopologyRootEvidenceTests.Fixtures(.available(try topology("iphone17-lcd")))
+        let clock = SimulatorDisplayTopologyMonitorTests.Clock()
+        let screens = SimulatorDisplayTopologyMonitor(clock: { clock.read() }, probe: { _ in device.get() }, environment: [:])
+        let sessions = sessionMonitor(.inactive)
+        func current() async -> RoutingDisplay {
+            await RoutingDisplayResolver.current(udid: "U", sessionMonitor: sessions, topologyMonitor: screens)
+        }
+        #expect(await current() == .main)
+        #expect(await sessions.probeCount == 0)
+        device.set(.available(try topology("iphone17")))
+        clock.advance(5)
+        #expect(await current() == .main)
+        #expect(await screens.probeCount == 2)
+        #expect(await sessions.probeCount == 1)
+    }
+
+    @Test("an open Duo without a virtual display routes to the inner panel without a session query")
+    func duoWithoutCanvas() async throws {
+        let open = try topology("duo-open")
+        let panels = SimulatorDisplayTopology(displays: open.integratedDisplays, deviceOrientation: open.deviceOrientation)
+        let inner = try #require(panels.activeIntegrated)
+        let sessions = sessionMonitor(.inactive)
+        let routing = await RoutingDisplayResolver.current(
+            udid: "U", sessionMonitor: sessions, topologyMonitor: topologyMonitor(.available(panels))
+        )
+        #expect(routing == .secondary(inner))
+        #expect(await sessions.probeCount == 0)
+    }
+
+    @Test("a missing or unreadable display must not hide an active session")
+    func uncertainTopology() async throws {
+        let json = #"{"result":{"displays":[{"displayId":1,"type":{"integrated":{}},"nativeSize":[1206,2622]}, {"name":"Resizable"}]}}"#
+        let partial = SimulatorDisplayTopologyProbe.classify(.init(terminationStatus: 0, stdout: Data(json.utf8), stderr: Data()))
+        for state in [partial, .unavailable(reason: "disabled")] {
+            let routing = await RoutingDisplayResolver.current(
+                udid: "U", sessionMonitor: sessionMonitor(.active(session)), topologyMonitor: topologyMonitor(state)
+            )
+            #expect(routing == .resizable(session, nil))
+        }
+    }
+
+    @Test("losing the virtual display clears a cached active session, even without AX evidence")
+    func rebootWithoutCanvas() async throws {
+        let screens = topologyMonitor(.available(try topology("iphone17-lcd")))
+        let ending = PostureCacheRefreshTests.EndingSession(first: .active(session))
+        let sessions = ResizableAppSessionMonitor(probe: { _ in ending.probe() }, environment: [:])
+        #expect(await sessions.state(for: "U").session == session)
+        let routing = await RoutingDisplayResolver.current(udid: "U", sessionMonitor: sessions, topologyMonitor: screens)
+        #expect(routing == .main)
+        #expect(await sessions.state(for: "U") == .inactive)
     }
 }

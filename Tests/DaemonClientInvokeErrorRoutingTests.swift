@@ -174,6 +174,25 @@ private struct FakeRetryOptOutCommand: SimUseExecutableCommand {
     func format(_ result: FakeFlakyCommand.Payload) -> CommandOutput { .line(result.value) }
 }
 
+/// Fails with a typed result: the daemon answers with the key `sent`.
+private struct FakeActionFailureCommand: SimUseExecutableCommand {
+    static let configuration = CommandConfiguration(commandName: "fake-action-failure")
+    let sent: Bool
+    var jsonOutput: Bool { false }
+
+    init() { sent = false }
+    init(sent: Bool) { self.sent = sent }
+    init(from decoder: Decoder) throws { sent = false }
+
+    @MainActor
+    func execute() async throws -> FakeFlakyCommand.Payload {
+        FakeCommandState.executeCount += 1
+        throw ActionFailure(message: "fixture: no result", hint: "fixture: read the screen", sent: sent)
+    }
+
+    func format(_ result: FakeFlakyCommand.Payload) -> CommandOutput { .line(result.value) }
+}
+
 // MARK: - Suite
 
 // Serialised for the same reason as `DaemonClientEnsureCompatibleDaemonTests`:
@@ -322,6 +341,47 @@ struct DaemonClientInvokeErrorRoutingTests {
             #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
             #expect(paths.readPidfile() == pidBefore)
             #expect(FakeCommandState.executeCount == 1)
+        }
+    }
+
+    @Test("A failure that says if the action was sent never sends the request again", arguments: [false, true])
+    func actionFailureDoesNotReplay(sent: Bool) async throws {
+        let tmp = try makeTempDirectory()
+        defer { removeTempDirectory(tmp) }
+        let udid = "TEST-ACTION-\(UUID().uuidString.prefix(8))"
+        FakeCommandState.reset(failures: 0, message: "")
+
+        try await withParsedDaemon(udid: udid, baseDirectory: tmp, parser: { _ in FakeActionFailureCommand(sent: sent) }) { paths in
+            let pidBefore = paths.readPidfile()
+            let failure = await #expect(throws: ActionFailure.self) {
+                try await DaemonClient.invoke(command: "tap", args: [], udid: udid, baseDirectory: tmp)
+            }
+            #expect(failure == ActionFailure(message: "fixture: no result", hint: "fixture: read the screen", sent: sent))
+            #expect(FakeCommandState.executeCount == 1)
+            #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
+            #expect(paths.readPidfile() == pidBefore)
+        }
+    }
+
+    // A daemon of another version is not a case for a second request: `_ping`
+    // finds it before the client sends the command.
+    @Test("A daemon of another version is stopped before it gets the command")
+    func otherVersionGetsNoCommand() async throws {
+        let tmp = try makeTempDirectory()
+        defer { removeTempDirectory(tmp) }
+        let udid = "TEST-VERSION-\(UUID().uuidString.prefix(8))"
+        FakeCommandState.reset(failures: 0, message: "")
+
+        try await withExclusiveCommandParser({ _ in FakeFlakyCommand() }) {
+            try await withClientTestDaemon(udid: udid, baseDirectory: tmp, version: "bench-old") { paths in
+                // The full suite can keep the main queue busy for longer than the default timeout.
+                let restarted = await DaemonClient.ensureCompatibleDaemon(
+                    paths: paths, currentVersion: "bench-new", probeTimeout: 60
+                )
+                #expect(restarted)
+                #expect(FakeCommandState.executeCount == 0)
+                #expect(!FileManager.default.fileExists(atPath: paths.socketURL.path))
+            }
         }
     }
 

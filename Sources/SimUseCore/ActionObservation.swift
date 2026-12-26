@@ -23,8 +23,8 @@ public struct ActionObservation: Codable, Equatable, Sendable {
 
     public let outcome: Outcome
     /// Seconds from the end of the action to the last read.
-    public let seconds: Double
-    public let reads: Int
+    public var seconds: Double
+    public var reads: Int
     public let added: Int
     public let removed: Int
     public let changed: Int
@@ -98,8 +98,35 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         + "For a page change, wait instead for a label found only on the old page to disappear: "
         + "`sim-use wait --label '<old label>' --absent --device <id> && sim-use ui --device <id>`."
 
+    /// The screen without a word about its rest, for a launch that is not in front.
+    var screenText: String {
+        guard let screen, aliasesUsable else { return "Run `sim-use ui` to see the screen." }
+        return "The screen now:\n" + screen.trimmingCharacters(in: .newlines)
+    }
+
     /// The text an action prints after its own first line.
-    public var text: String {
+    public var text: String { text(advice: true) }
+
+    /// The text below the first line of an action that can have an expected
+    /// result. Nil when there is nothing to print.
+    public static func text(_ settle: ActionObservation?, expect: ExpectationResult?) -> String? {
+        guard let expect else { return settle?.text }
+        var lines = expect.lines
+        if let settle {
+            if settle.outcome != .unknown {
+                // The caller named the result, so there is no other one to wait for.
+                lines.append(settle.text(advice: false))
+            } else if expect.failure == nil {
+                lines.append("The screen could not be read after that" + (settle.readError.map { " (\($0))" } ?? "")
+                    + ". Run `sim-use ui` before the next action.")
+            }
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// `advice` adds how to wait for a result.
+    private func text(advice: Bool) -> String {
+        let waitAdvice = advice ? " " + Self.waitAdvice : ""
         let after = String(format: "%.2f", seconds)
         var out: [String] = []
         let counts = [added > 0 ? "+\(added)" : nil, removed > 0 ? "-\(removed)" : nil, changed > 0 ? "~\(changed)" : nil]
@@ -108,15 +135,17 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         case .changed:
             out.append("sent, changed: \(counts) compared with your last read, settled after \(after)s")
         case .noChange:
-            out.append("sent, no change compared with your last read, settled after \(after)s. "
-                + "This does not prove that the action had no effect. " + Self.waitAdvice)
+            // The screen itself is the answer of a launch, so it needs no advice.
+            let explains = advice && (screen == nil || appChange != nil)
+            out.append("sent, no change compared with your last read, settled after \(after)s"
+                + (explains ? ". This does not prove that the action had no effect." + waitAdvice : advice ? "." : ""))
         case .noBaseline:
-            out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements. "
-                + "There was no earlier read to compare with: run `sim-use ui` to see the screen.")
+            out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements."
+                + (screen == nil ? " There was no earlier read to compare with: run `sim-use ui` to see the screen." : ""))
         case .notSettled:
             out.append("sent, not settled: the screen was still changing after \(after)s"
                 + (counts.isEmpty ? "" : " (\(counts) so far)")
-                + ". " + Self.waitAdvice)
+                + (advice ? "." : "") + waitAdvice)
         case .unknown:
             out.append("sent, result unknown: the screen could not be read after the action"
                 + (readError.map { " (\($0))" } ?? "")
@@ -131,6 +160,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         if let screen {
             out.append("The screen now:")
             out.append(screen.trimmingCharacters(in: .newlines))
+            if outcome == .noBaseline { return out.joined(separator: "\n") }
             out.append(appChange == nil
                 ? "Your earlier @N still name the same elements; new elements have new numbers."
                 : "Every @N above is new, and your earlier ones name nothing now.")
@@ -138,8 +168,7 @@ public struct ActionObservation: Codable, Equatable, Sendable {
         }
         out.append(contentsOf: lines)
         if emptied == true {
-            out.append("Most of the screen is gone and nothing new is shown: it may still be loading. "
-                + Self.waitAdvice)
+            out.append("Most of the screen is gone and nothing new is shown: it may still be loading." + waitAdvice)
         }
         if aliasesUsable {
             if outcome == .changed { out.append("Your earlier @N still name the same elements; new elements have new numbers.") }
@@ -167,6 +196,9 @@ public enum ActionSettle {
         public var lineLimit: Int
         /// Set for actions that enter text.
         public var withholdText: Bool
+        /// Give the whole screen, also when it did not change or there was
+        /// no earlier read. Set for a launch: its answer is the first screen.
+        public var wholeScreen: Bool
 
         public init(
             quiet: TimeInterval,
@@ -174,7 +206,8 @@ public enum ActionSettle {
             pollInterval: TimeInterval = 0.25,
             idle: TimeInterval = 1,
             lineLimit: Int = 20,
-            withholdText: Bool = false
+            withholdText: Bool = false,
+            wholeScreen: Bool = false
         ) {
             self.quiet = quiet
             self.timeout = timeout
@@ -182,6 +215,7 @@ public enum ActionSettle {
             self.idle = idle
             self.lineLimit = lineLimit
             self.withholdText = withholdText
+            self.wholeScreen = wholeScreen
         }
     }
 
@@ -216,16 +250,25 @@ public enum ActionSettle {
     /// the highest of `baseline`.
     /// `fetch` gets true when it has to give a complete snapshot. A deep read
     /// costs much more than a normal one, so the other snapshots can be partial.
+    /// With `expecting` the screen is watched until the expected result is
+    /// there or its time is over, also after the screen came to rest.
     public static func observe(
         baseline: [OutlineDiff.Item]?,
         highest: Int? = nil,
         settings: Settings,
+        expecting: ExpectationWatch? = nil,
         now: () -> TimeInterval,
         sleep: (TimeInterval) async throws -> Void,
         fetch: (_ complete: Bool) async throws -> WaitSnapshot
     ) async -> Result {
         await OperationStats.settle(end: { $0.observation.settleEnd }) {
-            await watch(baseline: baseline, highest: highest, settings: settings, now: now, sleep: sleep, fetch: fetch)
+            guard settings.wholeScreen, baseline == nil else {
+                return await watch(baseline: baseline, highest: highest, settings: settings, expecting: expecting, now: now, sleep: sleep, fetch: fetch)
+            }
+            // Against an empty screen, every element is new and gets a number.
+            var result = await watch(baseline: [], highest: highest, settings: settings, expecting: expecting, now: now, sleep: sleep, fetch: fetch)
+            if [.changed, .noChange].contains(result.observation.outcome) { result.observation = result.observation.withoutBaseline }
+            return result
         }
     }
 
@@ -233,6 +276,7 @@ public enum ActionSettle {
         baseline: [OutlineDiff.Item]?,
         highest: Int?,
         settings: Settings,
+        expecting: ExpectationWatch?,
         now: () -> TimeInterval,
         sleep: (TimeInterval) async throws -> Void,
         fetch: (_ complete: Bool) async throws -> WaitSnapshot
@@ -257,13 +301,17 @@ public enum ActionSettle {
         var isAtRest = false
         func read() async throws -> WaitSnapshot {
             reads += 1
+            let started = now() - start
             let snapshot = try await fetch(reads == 2 || isAtRest)
             isAtRest = snapshot.signature == previous
             previous = snapshot.signature
+            try expecting?.note(snapshot, started: started, at: now() - start)
             return snapshot
         }
         var settled: Bool
         var last: WaitSnapshot
+        /// When the screen came to rest, or the last read when it did not.
+        var end: TimeInterval
         do {
             (settled, last) = Self.state(try await WaitEngine.observe(request, now: now, sleep: sleep, fetch: read))
             // Nothing moved during the quiet time and the screen is the
@@ -311,6 +359,44 @@ public enum ActionSettle {
                 }
                 guard moved else { break }
             }
+            end = now()
+            // The expected result can come after the screen came to rest, or
+            // while it does not rest. A follow is not longer than a normal
+            // watch, so a screen that never rests does not hold the caller
+            // after the result came.
+            if let expecting {
+                let limit = expecting.expectation.timeout
+                while !expecting.isMet, limit - (now() - start) > 0 {
+                    if settled {
+                        try await sleep(min(settings.pollInterval, limit - (now() - start)))
+                        // No read after the limit.
+                        guard limit - (now() - start) > 0 else { break }
+                        let later = try await read()
+                        guard later.signature != last.signature || later.isPartial else {
+                            last = later
+                            // An element of a deep read does not count as a movement.
+                            if expecting.isMet { end = now() }
+                            continue
+                        }
+                        (settled, last) = (false, later)
+                    }
+                    let left = limit - (now() - start)
+                    if left > 0 {
+                        (settled, last) = Self.state(try await WaitEngine.observe(
+                            follow(min(left, settings.timeout)), now: now, sleep: sleep, fetch: read))
+                    }
+                    end = now()
+                }
+                // A result at the end of its time still gets the time of a
+                // normal watch to come to rest.
+                if !settled, let metAt = expecting.metAt {
+                    let left = settings.timeout - (now() - start - metAt)
+                    if left > 0 {
+                        (settled, last) = Self.state(try await WaitEngine.observe(follow(left), now: now, sleep: sleep, fetch: read))
+                        end = now()
+                    }
+                }
+            }
         } catch {
             // Also a read that fails after a first quiet screen: what the
             // screen shows now is not known.
@@ -322,7 +408,7 @@ public enum ActionSettle {
                 settled: nil
             )
         }
-        let seconds = now() - start
+        let seconds = end - start
 
         guard let baseline else {
             return Result(
@@ -336,6 +422,15 @@ public enum ActionSettle {
             )
         }
 
+        return compare(last, baseline: baseline, highest: highest, settled: settled,
+                       seconds: seconds, reads: reads, settings: settings)
+    }
+
+    /// Multi-step actions compare their final read with the last published table.
+    static func compare(
+        _ last: WaitSnapshot, baseline: [OutlineDiff.Item], highest: Int?, settled: Bool,
+        seconds: TimeInterval, reads: Int, settings: Settings
+    ) -> Result {
         // A partial read cannot tell whether the elements of a deep read are gone.
         let diff = OutlineDiff.between(
             old: last.isPartial ? baseline.filter { !$0.isDeep } : baseline, new: last.entries.map(OutlineDiff.Item.init))
@@ -344,7 +439,7 @@ public enum ActionSettle {
         let usable = settled && !settings.withholdText && !emptied
         // More than the limit changed: the lines would repeat the old
         // screen, so the caller gives the new one instead.
-        let whole = usable && diff.changes.count > settings.lineLimit
+        let whole = usable && (settings.wholeScreen || diff.changes.count > settings.lineLimit)
         // The elements that stayed keep their number, the new ones get
         // numbers above every number of the last read. When most of the
         // screen changed, an element at the place of an old one is another
@@ -463,7 +558,15 @@ extension ActionSettle {
         udid: String,
         home: URL = OutlineCache.homeDirectory
     ) -> ActionObservation {
+        publish(result, baseline: baseline, payload: payload, screen: screen, udid: udid, home: home).observation
+    }
+
+    static func publish(
+        _ result: Result, baseline: Baseline, payload: OutlineCache.Payload?, screen: String?, udid: String, home: URL
+    ) -> (observation: ActionObservation, numbers: [Int: Int]?) {
         var result = result
+        // A stable screen need not publish aliases, for example after typing.
+        ProcessReminder.current?.observe(result.observation.settleEnd == .settled ? payload?.appPackage : nil)
         result.observation.baselineSnapshotId = baseline.snapshotId
 
         var whole = result.whole
@@ -477,13 +580,13 @@ extension ActionSettle {
         }
         guard result.settled != nil, let payload else {
             if result.observation.appChange != nil { result.withdrawNumbers() }
-            return result.observation
+            return (result.observation, nil)
         }
         // Without the text of the screen there is nothing to give in
         // place of the lines.
         guard !whole || screen != nil else {
             result.withdrawNumbers()
-            return result.observation
+            return (result.observation, nil)
         }
         let table = payload.renumbered(numbers ?? [:], highest: baseline.highest)
         do {
@@ -502,7 +605,7 @@ extension ActionSettle {
             OutlineCache.invalidate(udid: udid, home: home)
             result.withdrawNumbers()
         }
-        return result.observation
+        return (result.observation, result.observation.aliasesUsable ? numbers : nil)
     }
 }
 
@@ -550,6 +653,13 @@ extension OutlineCache.Payload {
 }
 
 private extension ActionObservation {
+    /// The same observation without counts that no earlier read stands behind.
+    var withoutBaseline: ActionObservation {
+        var copy = ActionObservation(outcome: .noBaseline, seconds: seconds, reads: reads, aliasesUsable: aliasesUsable, elementCount: elementCount)
+        copy.emptied = emptied
+        return copy
+    }
+
     var settleEnd: OperationStats.SettleEnd {
         switch outcome {
         case .changed, .noChange, .noBaseline: return .settled

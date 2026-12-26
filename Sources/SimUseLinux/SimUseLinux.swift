@@ -45,6 +45,7 @@ enum EntryPoint {
         // package allowlist, so each command costs one `adb shell`
         // (the fresh `ps`), not two (issue #81 perf follow-up).
         DaemonDispatch.livenessProbe = { AndroidProcessLister.livenessSnapshot(serial: deviceId) }
+        DaemonDispatch.homePackage = AndroidProcessLister.homeResolver(serial: deviceId)
     }
 }
 
@@ -79,11 +80,15 @@ struct SimUseLinux: AsyncParsableCommand {
             AndroidDevicesCommand.self,
             AndroidTapCommand.self,
             AndroidLongPressCommand.self,
+            AndroidLaunchCommand.self,
+            AndroidTerminateCommand.self,
+            AndroidInstallCommand.self,
             AndroidAppStateCommand.self,
             AndroidTypeCommand.self,
             AndroidPasteCommand.self,
             AndroidKeyboardStateCommand.self,
             AndroidWaitCommand.self,
+            AndroidScrollUntilCommand.self,
             AndroidSwipeCommand.self,
             AndroidButtonCommand.self,
             AndroidTouchCommand.self,

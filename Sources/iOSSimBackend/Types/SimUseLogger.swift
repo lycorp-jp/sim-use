@@ -2,11 +2,9 @@
 import Foundation
 import FBControlCore
 
-public final class SimUseLogger: FBCompositeLogger {
-    public override init(loggers: [ControlCoreLogger]) {
-        super.init(loggers: loggers)
-    }
-    
+public final class SimUseLogger: ControlCoreLogger {
+    private let base: any ControlCoreLogger
+
     /// SIM_USE_DEBUG=1 forces stderr and debug-level output on every
     /// logger regardless of what the call site asked for (OR-merged
     /// below), so info-lines like the HID transport-selection signals
@@ -21,26 +19,21 @@ public final class SimUseLogger: FBCompositeLogger {
         environment["SIM_USE_DEBUG"] == "1"
     }
 
-    public convenience init(debugLogging: Bool = false, writeToStdErr: Bool = true) {
+    public init(debugLogging: Bool = false, writeToStdErr: Bool = true) {
         let debug = Self.debugEnvironmentEnabled()
-        let systemLogger = FBControlCoreLoggerFactory.systemLoggerWriting(
-            toStderr: writeToStdErr || debug,
-            withDebugLogging: debugLogging || debug
+        base = ControlCoreGlobalConfiguration.systemLogger(
+            writingToStderr: writeToStdErr || debug, debugLogging: debugLogging || debug
         )
-        self.init(loggers: [systemLogger])
     }
 
-    /// The default logger writes to no visible sink unless
-    /// SIM_USE_DEBUG=1 turns one on (see `debugEnvironmentEnabled`).
-    public override convenience init() {
-        self.init(debugLogging: false, writeToStdErr: false)
-    }
-    
-    public func makeDefault() {
-        ControlCoreGlobalConfiguration.defaultLogger = self
-    }
-    
-    public func warning() -> ControlCoreLogger {
-        return self.debug()
-    }
+    public convenience init() { self.init(debugLogging: false, writeToStdErr: false) }
+
+    @discardableResult public func log(_ message: String) -> any ControlCoreLogger { base.log(message) }
+    public func info() -> any ControlCoreLogger { base.info() }
+    public func debug() -> any ControlCoreLogger { base.debug() }
+    public func error() -> any ControlCoreLogger { base.error() }
+    public func withName(_ name: String) -> any ControlCoreLogger { base.withName(name) }
+    public func withDateFormatEnabled(_ enabled: Bool) -> any ControlCoreLogger { base.withDateFormatEnabled(enabled) }
+    public var name: String? { base.name }
+    public var level: ControlCoreLogLevel { base.level }
 }

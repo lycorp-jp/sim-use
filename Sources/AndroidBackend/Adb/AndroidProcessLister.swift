@@ -97,7 +97,12 @@ public enum AndroidProcessLister {
             installedPackages: cachedInstalledThirdPartyPackages(serial: serial, adb: adb),
             adb: adb
         ) else { return nil }
-        return AppSnapshot(appsByPid: all.appsByPid.filter { $0.value != BridgeClient.bridgePackageName })
+        return forLiveness(all)
+    }
+
+    /// A reset and the next probe must compare the same set of apps.
+    static func forLiveness(_ snapshot: AppSnapshot) -> AppSnapshot {
+        AppSnapshot(appsByPid: snapshot.appsByPid.filter { $0.value != BridgeClient.bridgePackageName })
     }
 
     /// Read `pm list packages -3` → third-party allowlist, or nil when the
@@ -121,24 +126,92 @@ public enum AndroidProcessLister {
         return AppSnapshot(appsByPid: parse(psOutput: result.stdout, installedPackages: installedPackages))
     }
 
-    /// Per-serial cache of the third-party allowlist. The daemon serves a
-    /// single device one command at a time (`DaemonServer` FIFO chain), so
-    /// this unsynchronised access is genuinely single-threaded; the TTL
-    /// bounds staleness so a mid-session install is eventually picked up.
+    /// All processes, with those of the system, as
+    /// `[pid: process name]`.
+    static func allProcesses(serial: String, adb: Adb) throws -> [Int: String] {
+        parseAll(psOutput: try adb.shell(serial: serial, args: ["ps", "-A", "-o", "PID,NAME"]).stdout)
+    }
+
+    static func parseAll(psOutput: String) -> [Int: String] {
+        Dictionary(psOutput.split(whereSeparator: \.isNewline).compactMap { line in
+            let columns = line.split(separator: " ")
+            guard columns.count >= 2, let pid = Int(columns[0]) else { return nil }
+            return (pid, String(columns[1]))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    static func pids(named name: String, serial: String, adb: Adb) throws -> Set<Int> {
+        Set(try allProcesses(serial: serial, adb: adb).filter { $0.value == name }.keys)
+    }
+
+    /// The main process of the app, or another one, as `com.example.app:push`.
+    static func isProcess(_ name: String, of package: String) -> Bool {
+        name == package || name.hasPrefix(package + ":")
+    }
+
+    /// After an installation, the cached list does not have the new app.
+    static func forgetPackages(serial: String) {
+        packageCacheLock.withLock { packageCache[serial] = nil }
+    }
+
+    /// Per-serial cache of the third-party allowlist. The TTL bounds
+    /// staleness so a mid-session install is eventually picked up. The
+    /// daemon runs one command at a time, but tests run in parallel.
     nonisolated(unsafe) private static var packageCache: [String: (packages: Set<String>, at: Date)] = [:]
+    private static let packageCacheLock = NSLock()
     static let packageCacheTTL: TimeInterval = 60
 
     private static func cachedInstalledThirdPartyPackages(serial: String, adb: Adb) -> Set<String>? {
         let now = Date()
-        if let hit = packageCache[serial], now.timeIntervalSince(hit.at) < packageCacheTTL {
+        let hit = packageCacheLock.withLock { packageCache[serial] }
+        if let hit, now.timeIntervalSince(hit.at) < packageCacheTTL {
             return hit.packages
         }
         guard let fresh = installedThirdPartyPackages(serial: serial, adb: adb) else {
             // Transient pm failure: reuse the last good set rather than
             // dropping to the coarser prefix heuristic mid-session.
-            return packageCache[serial]?.packages
+            return hit?.packages
         }
-        packageCache[serial] = (packages: fresh, at: now)
+        packageCacheLock.withLock { packageCache[serial] = (packages: fresh, at: now) }
         return fresh
+    }
+}
+
+/// One resolver per device daemon. A failed lookup must not add an adb call
+/// to every command while an app stays down.
+final class AndroidHome: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cached: (package: String?, expires: TimeInterval)?
+
+    func package(at now: TimeInterval, resolve: () -> String?) -> String? {
+        lock.withLock {
+            if let cached, now < cached.expires { return cached.package }
+            let package = resolve().flatMap(Self.packageName)
+            cached = (package, now + 30)
+            return package
+        }
+    }
+
+    private static func packageName(_ output: String) -> String? {
+        guard let component = output.split(whereSeparator: \.isNewline).last,
+              !component.contains(where: \.isWhitespace) else { return nil }
+        let parts = component.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return String(parts[0])
+    }
+}
+
+extension AndroidProcessLister {
+    public static func homeResolver(serial: String) -> @Sendable () -> String? {
+        let home = AndroidHome()
+        return {
+            home.package(at: ProcessInfo.processInfo.systemUptime) {
+                guard let result = try? Adb().run(args: [
+                    "-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "current",
+                    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME",
+                ], timeout: 2), result.exitCode == 0 else { return nil }
+                return result.stdout
+            }
+        }
     }
 }
