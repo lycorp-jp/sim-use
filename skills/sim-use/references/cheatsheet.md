@@ -12,6 +12,8 @@ Examples only. `sim-use <verb> --help` has the options of the installed version.
 
 A Linux build drives Android only: `sim-use ios …`, `record-video`, `stream-video`, `viewer` and `init` are absent, `sim-use devices` lists Android devices only, and every verb needs `--device <serial>`.
 
+On macOS, `sim-use init --client codex` installs this skill in `~/.codex/skills/sim-use`. Automatic detection checks only `~/.claude` and `~/.agents`.
+
 ## Device resolution
 
 `--device` is optional. Resolution order: `--device` flag → `$SIM_USE_DEVICE` env → only live daemon → only booted simulator.
