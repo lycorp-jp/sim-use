@@ -59,6 +59,7 @@ final class RemoteFrameCorrector {
     private static let otherElements = 5
 
     private let appPid: Int?
+    private let app: [String: Any]?
     private let display: CGRect
     private let rawProbe: PointProbe
     private var samples: [Int: [Sample]] = [:]
@@ -69,7 +70,8 @@ final class RemoteFrameCorrector {
     private var canReadAgain = true
 
     private init(tree: AnyObject, display: CGRect, probe: @escaping PointProbe) {
-        appPid = (tree as? [[String: Any]])?.first.flatMap(Self.pid(of:))
+        app = (tree as? [[String: Any]])?.first
+        appPid = app.flatMap(Self.pid(of:))
         self.display = display
         rawProbe = probe
     }
@@ -178,12 +180,17 @@ final class RemoteFrameCorrector {
         let wrong = (samples[pid] ?? []).filter { !Self.contains($0.frame, $0.point) }
         guard let start = wrong.min(by: { Self.area($0.frame) < Self.area($1.frame) }) else { return .correct }
         // An element can accept touches outside its frame.
-        if await fills(start, start.frame) { return .correct }
+        let first = await fit(start, of: pid)
+        if first == .match { return .correct }
         if canReadAgain, await hasMoved(start) { return .moved }
-        switch await checkOthers(wrong, than: start, of: pid) {
-        case .fit: return .correct
-        case .moved: return .moved
-        case .doNotFit: break
+        if first == .missingEdge {
+            if await checkEdgeLinks(wrong, than: start, of: pid) { return .correct }
+        } else {
+            switch await checkOthers(wrong, than: start, of: pid) {
+            case .fit: return .correct
+            case .moved: return .moved
+            case .doNotFit: break
+            }
         }
 
         guard let found = await findOffset(of: pid, from: start.point) else { return await failure(of: pid, start: start) }
@@ -214,9 +221,13 @@ final class RemoteFrameCorrector {
 
         var fitting = 0, failing = 0
         for other in others {
-            guard let fits = await fit(other, of: pid) else { continue }
-            if !fits, canReadAgain, await hasMoved(other) { return .moved }
-            if fits { fitting += 1 } else { failing += 1 }
+            switch await fit(other, of: pid) {
+            case .match: fitting += 1
+            case .mismatch:
+                if canReadAgain, await hasMoved(other) { return .moved }
+                failing += 1
+            case .missingEdge, .unavailable: continue
+            }
             if max(fitting, failing) > Self.otherElements / 2 { break }
         }
         // WebKit finds the nearest element, so one can fit a wrong frame by chance.
@@ -230,14 +241,53 @@ final class RemoteFrameCorrector {
             && hit["AXLabel"] as? String == sample.hit["AXLabel"] as? String && frame != sample.frame
     }
 
-    /// Whether the element fills its frame. Nil when another process is
-    /// there, which shows nothing about the frame.
-    private func fit(_ sample: Sample, of pid: Int) async -> Bool? {
+    private enum Fit { case match, mismatch, unavailable, missingEdge }
+
+    private func fit(_ sample: Sample, of pid: Int) async -> Fit {
         for point in Self.corners(of: sample.frame) {
-            guard let hit = try? await rawProbe(point), Self.pid(of: hit) == pid else { return nil }
-            guard CollapsedChildrenRecovery.identityKey(for: hit) == CollapsedChildrenRecovery.identityKey(for: sample.hit) else { return false }
+            guard let hit = try? await rawProbe(point) else {
+                guard let frame = edgeLink(sample.hit, of: pid) else { return .unavailable }
+                let distance = min(abs(point.x - display.minX), abs(display.maxX - point.x))
+                return distance < abs(frame.midX - point.x) ? .missingEdge : .unavailable
+            }
+            guard Self.pid(of: hit) == pid else { return .unavailable }
+            guard CollapsedChildrenRecovery.identityKey(for: hit) == CollapsedChildrenRecovery.identityKey(for: sample.hit) else { return .mismatch }
         }
-        return true
+        return .match
+    }
+
+    // Even with a small page margin, the outer corner can be closer to the
+    // display edge than to the centre of the link. Do not assume a fixed inset.
+    private func edgeLink(_ node: [String: Any], of pid: Int) -> CGRect? {
+        guard Self.pid(of: node) == pid, node["role"] as? String == "AXLink", WebControlRecovery.isWebContent(node),
+              let frame = CollapsedChildrenRecovery.rect(of: node), !frame.isEmpty,
+              min(abs(frame.minX - display.minX), abs(display.maxX - frame.maxX)) < frame.width / 2 else { return nil }
+        return frame
+    }
+
+    // The grid can hit only the bottom of the page. Include the links already
+    // in the flat remote tree, but keep the same five-element limit (docs/ai/039).
+    private func checkEdgeLinks(_ wrong: [Sample], than first: Sample, of pid: Int) async -> Bool {
+        let flatChildren = app?["children"] as? [[String: Any]] ?? []
+        var seen = Set([CollapsedChildrenRecovery.identityKey(for: first.hit)])
+        var fitting = 0, failing = 0
+        for node in flatChildren + wrong.map(\.hit) {
+            guard let frame = edgeLink(node, of: pid), display.contains(frame),
+                  let key = CollapsedChildrenRecovery.identityKey(for: node), seen.insert(key).inserted else { continue }
+            var matches = true
+            for corner in Self.corners(of: frame) {
+                let point = CGPoint(x: frame.midX, y: corner.y)
+                guard let hit = try? await rawProbe(point), edgeLink(hit, of: pid) == frame,
+                      (hit["AXUniqueId"] as? String) == (node["AXUniqueId"] as? String),
+                      CollapsedChildrenRecovery.identityKey(for: hit) == key else {
+                    matches = false
+                    break
+                }
+            }
+            if matches { fitting += 1 } else { failing += 1 }
+            if fitting + failing == Self.otherElements || max(fitting, failing) > Self.otherElements / 2 { break }
+        }
+        return fitting >= 2 && fitting > failing
     }
 
     /// The elements of a process without its root. The root contains most

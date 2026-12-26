@@ -104,6 +104,10 @@ private final class FakePage {
     /// One link every 40 points. The first one is under the status bar.
     var links = (0..<20).map { CGRect(x: 51, y: 34 + $0 * 40, width: $0 == 0 ? 60 : 44 + $0 % 3, height: 20) }
     var covered: Set<Int> = []
+    var flatLinks = false
+    var missingEdge = false
+    var webContent = true
+    var coveredEdge = false
     /// The page scrolls a little before each of these probes.
     var movingProbes = 0..<0
     private(set) var reads = 0
@@ -111,11 +115,15 @@ private final class FakePage {
     /// Added to each reported frame, as in a scene with its own space.
     var reportedOffset: CGFloat = 0
     private var probes = 0
-    var extraProbes: Int { probes - Self.points.count }
+    var extraProbes: Int { probes - (flatLinks ? 1 : Self.points.count) }
 
     private func hit(_ point: CGPoint) -> [String: Any]? {
         if movingProbes.contains(probes) { links = links.map { $0.offsetBy(dx: 0, dy: -0.01) } }
         probes += 1
+        if missingEdge, point.x < 24 || point.x > FakeScreen.display.width - 24 {
+            guard coveredEdge else { return nil }
+            return FakeScreen.node(.init(pid: 3, label: "cover", area: .zero, frame: FakeScreen.display))
+        }
         if point.y < 62 {
             return FakeScreen.node(.init(pid: 3, label: "clock", area: .zero, frame: CGRect(x: 0, y: 0, width: 402, height: 62)))
         }
@@ -126,17 +134,23 @@ private final class FakePage {
             max(frame.minY - point.y, 0, point.y - frame.maxY)
         }
         let index = links.indices.min { distance(links[$0]) < distance(links[$1]) }!
-        return FakeScreen.node(.init(
+        var node = FakeScreen.node(.init(
             pid: Self.pid, label: "Link \(index)", area: .zero, frame: links[index].offsetBy(dx: 0, dy: reportedOffset), role: "AXLink"))
+        if webContent { node["traits"] = ["WebContent", "Link"] }
+        return node
     }
 
     /// The advisory of one read. Nil when the frames stay.
     func read() async throws -> CommandAdvisory.Kind? {
+        let flat = flatLinks ? Self.points.dropFirst().compactMap { hit($0) } : []
+        let points = flatLinks ? Array(Self.points.prefix(1)) : Self.points
+        var root = try #require((FakeScreen().tree as? [[String: Any]])?.first)
+        if flatLinks { root["children"] = flat }
         probes = 0
-        let result = try await RemoteFrameCorrector.recover(in: FakeScreen().tree, display: FakeScreen.display, probe: { self.hit($0) }) { _, probe in
+        let result = try await RemoteFrameCorrector.recover(in: [root] as NSArray, display: FakeScreen.display, probe: { self.hit($0) }) { _, probe in
             self.reads += 1
-            var nodes: [[String: Any]] = []
-            for point in Self.points { if let node = try await probe(point) { nodes.append(node) } }
+            var nodes = flat
+            for point in points { if let node = try await probe(point) { nodes.append(node) } }
             return nodes as NSArray
         }
         let nodes = try #require(result.tree as? [[String: Any]])
@@ -277,6 +291,44 @@ struct RemoteFrameCorrectorTests {
         let page = FakePage()
         #expect(try await page.read() == nil)
         #expect(page.extraProbes == 2)
+    }
+
+    @Test("A missing hit near a display edge does not hide the links", arguments: [false, true], [0, 4, 21])
+    func edgeLinks(right: Bool, margin: Int) async throws {
+        let page = FakePage()
+        page.links = page.links.map { frame in
+            let width = frame.width + 40
+            let x = right ? FakeScreen.display.width - width - CGFloat(margin) : CGFloat(margin)
+            return CGRect(x: x, y: frame.minY + 20, width: width, height: frame.height)
+        }
+        page.missingEdge = true
+        #expect(try await page.read() == nil)
+        #expect(!page.published.isEmpty)
+        // The first check and its movement check, then at most five groups of three probes.
+        #expect(page.extraProbes <= 3 + 5 * 3)
+
+        page.reportedOffset = 18
+        #expect(try await page.read() == .remoteFramesUnknown)
+        page.reportedOffset = 0
+        page.coveredEdge = true
+        #expect(try await page.read() == .remoteFramesUnknown)
+        page.coveredEdge = false
+        page.webContent = false
+        #expect(try await page.read() == .remoteFramesUnknown)
+        page.webContent = true
+        page.links = Array(page.links.prefix(2))
+        #expect(try await page.read() == .remoteFramesUnknown)
+    }
+
+    @Test("One grid hit can be checked against other links in a flat remote tree")
+    func sparseHits() async throws {
+        let page = FakePage()
+        page.flatLinks = true
+        page.missingEdge = true
+        page.links = page.links.map { CGRect(x: 4, y: $0.minY + 20, width: $0.width + 40, height: $0.height) }
+        #expect(try await page.read() == nil)
+        page.covered = Set(1..<20)
+        #expect(try await page.read() == .remoteFramesUnknown)
     }
 
     @Test("One link that fits by chance does not prove that the frames are right")

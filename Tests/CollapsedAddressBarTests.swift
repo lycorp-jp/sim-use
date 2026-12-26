@@ -53,13 +53,16 @@ struct CollapsedAddressBarTests {
 
     // MARK: SFSafariViewController
 
-    @Test("the advisory about the bar comes before the one about remote content, and no other order changes")
+    @Test("the loss of remote frames takes priority over a general recovery note")
     func advisoryOrder() {
         func advisory(_ message: String) -> CommandAdvisory { CommandAdvisory(kind: .cutOffElements, message: message) }
         let bar = advisory("bar"), remote = advisory("remote"), frames = advisory("frames"), web = advisory("web"), cutOff = advisory("cut off")
         func shown(_ bar: CommandAdvisory?, _ remote: CommandAdvisory?, _ others: [CommandAdvisory?]) -> String? {
             CollapsedAddressBar.advisory(bar, remote: remote, others: others)?.message
         }
+        let unknown = RemoteFrameCorrector.unknownPlaceAdvisory
+        #expect(shown(nil, remote, [unknown, nil, nil]) == unknown.message)
+        #expect(shown(bar, remote, [unknown, nil, nil]) == unknown.message)
         #expect(shown(bar, remote, [frames, web, cutOff]) == "bar")
         #expect(shown(nil, remote, [frames, web, cutOff]) == "remote")
         #expect(shown(bar, nil, [frames, web, cutOff]) == "frames")

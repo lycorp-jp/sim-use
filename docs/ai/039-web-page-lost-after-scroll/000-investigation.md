@@ -56,3 +56,5 @@ page that shows only one more small element can therefore still be lost.
 **Rejected:** to accept a moving page with fresh frames for the check only. It
 kept the page, but the result had old frames: one icon was listed at five
 places. The second read costs time, only while a page moves.
+
+- Updated 2026-12-26: [Web links against a screen edge](002-edge-links.md).
