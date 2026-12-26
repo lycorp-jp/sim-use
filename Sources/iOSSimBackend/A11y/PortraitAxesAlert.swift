@@ -203,7 +203,8 @@ struct PortraitAxesAlert {
         return result
     }
 
-    private func ui(_ point: CGPoint) -> CGPoint { calibration.orientation.framebufferToUI(point, native: canvas) }
+    /// Not limited to the screen: the home screen also has the widgets of the next page.
+    private func ui(_ point: CGPoint) -> CGPoint { calibration.orientation.turned(point, native: canvas) }
     private static func center(_ frame: CGRect) -> CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
     private static func children(of node: Node) -> [Node] { node["children"] as? [Node] ?? [] }
 }

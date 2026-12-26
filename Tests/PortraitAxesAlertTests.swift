@@ -291,6 +291,29 @@ struct PortraitAxesAlertTests {
         #expect(abs(place.midX - 764) < 1 && abs(place.midY - 389.33) < 1)
     }
 
+    @Test("The open Duo: an element outside the screen stays outside", arguments: [
+        (DisplayOrientation.landscapeLeft, CGRect(x: 69, y: 640, width: 338, height: 576.67), CGRect(x: 359, y: 700, width: 48, height: 48)),
+        (.landscapeRight, CGRect(x: 544, y: -547.67, width: 338, height: 576.67), CGRect(x: 544, y: -79, width: 48, height: 48)),
+    ])
+    func knownOutsideTheScreen(side: DisplayOrientation, news: CGRect, outside: CGRect) async throws {
+        let button: Element = ("AXButton", "Options", CGRect(x: 597, y: 23.67, width: 48, height: 48))
+        // The widget has a small part on the screen in landscape-left.
+        let elements: [Element] = [
+            button,
+            ("AXButton", "News", CGRect(x: 640, y: 544, width: 576.67, height: 338)),
+            ("AXButton", "Next page", CGRect(x: 700, y: 544, width: 48, height: 48)),
+        ]
+        let roots = tree(elements, width: 466, height: 678)
+        let alert = try #require(await findKnown(roots, [button], side).alert)
+        let children = try #require(alert.placed(roots)[0]["children"] as? [[String: Any]])
+        for (child, place) in zip(children.dropFirst(), [news, outside]) {
+            let frame = try #require(OrientationCalibrator.frameRect(of: child))
+            #expect(abs(frame.minX - place.minX) < 0.1 && abs(frame.minY - place.minY) < 0.1 && frame.size == place.size)
+            let activation = try #require(child["activation_point"] as? [String: CGFloat])
+            #expect(abs(activation["x"]! - frame.midX) < 0.1 && abs(activation["y"]! - frame.midY) < 0.1)
+        }
+    }
+
     /// Raw frames of the status bar, all that the tree has when an app was ended with its alert open.
     private let statusBar: [DisplayOrientation: [Element]] = [
         .landscapeLeft: [
