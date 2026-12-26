@@ -47,4 +47,5 @@ landscape page get no additional hit-test.
   the alert later, after this check. In `landscape-left` their frames are not
   converted: a label or alias tap reports success and misses. In
   `landscape-right` the buttons are not found, and a label tap says so. This is
-  not new, and it needs a separate change.
+  not new. See [061](../061-duo-unturned-tree/000-plan.md), which also replaces the
+  check described here.
