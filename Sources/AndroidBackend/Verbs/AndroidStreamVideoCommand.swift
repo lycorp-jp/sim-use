@@ -52,7 +52,8 @@ public struct AndroidStreamVideoCommand: SimUseExecutableCommand {
 
     public static let configuration = CommandConfiguration(
         commandName: "stream-video",
-        abstract: "Stream live video from the Android device display to stdout"
+        abstract: "Stream live video from the Android device display to stdout",
+        discussion: StreamVideoHelp.discussion
     )
 
     @OptionGroup public var device: AndroidDeviceOptions

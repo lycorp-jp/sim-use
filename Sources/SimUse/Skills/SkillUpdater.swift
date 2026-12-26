@@ -26,8 +26,13 @@ struct SkillUpdater {
         self.legacy = legacy
     }
 
-    private var defaults: [String] {
-        [".claude", ".agents"].map { home.appendingPathComponent($0 + "/skills/sim-use").path }
+    private func path(for client: Init.Client) -> String {
+        home.appendingPathComponent(".\(client.rawValue)/skills/sim-use").path
+    }
+
+    // An existing Codex copy may be a manual install, even with a known digest.
+    private var migrationPaths: [String] {
+        [.claude, .agents].map(path(for:))
     }
 
     private func newer(_ version: String, than installed: String) -> Bool {
@@ -77,13 +82,13 @@ struct SkillUpdater {
         if snapshot.migrated && !snapshot.entries.values.contains(where: { needsCheck($0, version, interactive) }) {
             return
         }
-        if snapshot.entries.isEmpty && !defaults.contains(where: { !missing($0) }) { return }
+        if snapshot.entries.isEmpty && !migrationPaths.contains(where: { !missing($0) }) { return }
 
         var hints: [String] = []
         do {
             try SkillRegistry.modify(in: stateDirectory, wait: false) { registry in
                 if !registry.migrated {
-                    for path in defaults where registry.entries[path] == nil && !missing(path) {
+                    for path in migrationPaths where registry.entries[path] == nil && !missing(path) {
                         registry.entries[path] = .init()
                     }
                     registry.migrated = true
@@ -96,15 +101,15 @@ struct SkillUpdater {
                     }
                     let target = URL(fileURLWithPath: path)
                     let warning: String?
-                    if entry.manual || !defaults.contains(path) {
-                        warning = "Review this custom or development installation before updating it."
-                    } else {
+                    if !entry.manual, let client = Init.Client.allCases.first(where: { $0 != .auto && self.path(for: $0) == path }) {
                         do {
-                            warning = try refresh(target, version: version, entry: &entry, registry: &registry)
+                            warning = try refresh(target, client: client.rawValue, version: version, entry: &entry, registry: &registry)
                         } catch {
                             // An inaccessible client must not block another installation.
                             continue
                         }
+                    } else {
+                        warning = "Review this custom or development installation before updating it."
                     }
                     if warning != nil { entry.reviewed = version }
                     if let warning, interactive {
@@ -131,9 +136,8 @@ struct SkillUpdater {
         return entry.pending != nil || (entry.installed.map { newer(version, than: $0.version) } ?? true)
     }
 
-    private func refresh(_ target: URL, version: String, entry: inout SkillRegistry.Entry,
+    private func refresh(_ target: URL, client: String, version: String, entry: inout SkillRegistry.Entry,
                          registry: inout SkillRegistry) throws -> String? {
-        let client = target.path == defaults.first ? "claude" : "agents"
         let review = "Review local files before running sim-use init --client \(client) --force to replace them."
         let digest: String
         do {

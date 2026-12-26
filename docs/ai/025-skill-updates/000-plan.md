@@ -65,3 +65,4 @@ No device or paid agent session is needed.
 
 - [Implementation and verification](001-action.md)
 - Updated 2026-12-25: Verify the source digest and store receipts with local state — see [002-release-integrity.md](002-release-integrity.md).
+- Updated 2026-12-26: Manage only explicit Codex installations — see [003-codex.md](003-codex.md).

@@ -75,6 +75,20 @@ package struct ScrollScreen {
         }
     }
 
+    /// Joined lists do not include a text above or below them, which still scrolls with them.
+    /// A bar does not scroll: it has its own region, or is still where the first screen had it.
+    func textsAroundRows(in area: CGRect, first: ScrollScreen) throws -> [Outline.Entry] {
+        let bars = ["NavBar", "Toolbar", "TabBar", "SearchBar", "StatusBar", "Leading", "Trailing"]
+        return entries(in: try region.front(in: outline)).filter { entry in
+            let frame = entry.frame.scrollRect
+            return (area.minX...area.maxX).contains(frame.midX) && !(area.minY...area.maxY).contains(frame.midY)
+                && !bars.contains(entry.region.kind) && !bars.contains(entry.role)
+                && !first.outline.entries.contains {
+                    $0.frame == entry.frame && $0.role == entry.role && $0.uniqueId == entry.uniqueId && $0.label == entry.label
+                }
+        }
+    }
+
     func progress(in area: CGRect) -> [WaitSnapshot.Signature] {
         let content = entries(in: area).filter { $0.region.kind != "Top" && $0.role != "StatusBar" }
         return WaitSnapshot(appLabel: outline.appLabel, entries: content).signature
@@ -217,7 +231,8 @@ package enum ScrollEngine {
         }
         let choice = Result { try first.region.choose(in: first.outline, direction: options.direction, requested: requested) }
         // Only a swipe needs one clear area. A target that is already visible does not.
-        if (try? choice.get())?.isColumn != false, requested == nil, !selector.isEmpty,
+        let isOneList = (try? choice.get())?.isColumn == false && first.region.joinedRows(in: first.outline).isEmpty
+        if !isOneList, requested == nil, !selector.isEmpty,
            let front = try? first.region.front(in: first.outline) {
             let matches = try selector.matches(in: first.entries(in: front))
             if !matches.isEmpty, matches.allSatisfy({
@@ -233,9 +248,14 @@ package enum ScrollEngine {
         var advanced = false
         var correction: ScrollFailure?
         var previous: ScrollScreen?
+        var joined = false
         while let current = latest {
             guard now() < deadline else { throw timeout() }
-            let matches = selector.isEmpty ? [] : try selector.matches(in: current.entries(in: area))
+            let rows = fixed == nil ? current.region.joinedRows(in: current.outline) : []
+            // The end of a page with joined lists can show only one list.
+            joined = joined || !rows.isEmpty
+            let shown = current.entries(in: area) + (joined ? try current.textsAroundRows(in: area, first: first) : [])
+            let matches = selector.isEmpty ? [] : try selector.matches(in: shown)
             if let correction, matches.isEmpty { throw correction }
             let blocked = matches.lazy.compactMap {
                 current.region.obstruction(of: $0, in: area, outline: current.outline, previous: previous?.outline)
@@ -268,7 +288,7 @@ package enum ScrollEngine {
             guard now() < deadline else { throw timeout() }
             try Task.checkCancellation()
             correction = blocked
-            let (from, to) = try ScrollRegion.stroke(in: area, direction: options.direction, short: blocked != nil)
+            let (from, to) = try ScrollRegion.stroke(in: area, direction: options.direction, short: blocked != nil, rows: rows)
             previous = current
             count += 1
             do {
