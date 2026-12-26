@@ -48,7 +48,10 @@ struct UsageEnvelopeTests {
         (["key", "40", "--json"], "Did you mean `sim-use ios key`?", "sim-use ios key 40 --json"),
     ])
     func envelope(arguments: [String], error: String, hint: String) async throws {
-        let result = try await run(arguments)
+        try check(await run(arguments), error: error, hint: hint)
+    }
+
+    private func check(_ result: Result, error: String, hint: String) throws {
         #expect(result.code == 64)
         #expect(result.stderr.hasPrefix("Error: "))
         #expect(result.stdout.hasSuffix("}\n"))
@@ -74,8 +77,9 @@ struct UsageEnvelopeTests {
         (["daemon", "start", "--json"], "Unknown option '--json'", "sim-use daemon start"),
     ])
     func misplacedJSON(arguments: [String], error: String, hint: String) async throws {
-        try await envelope(arguments: arguments, error: error, hint: hint)
-        #expect(try await run(arguments).stderr.hasPrefix("Error: Unknown option '--json'"))
+        let result = try await run(arguments)
+        try check(result, error: error, hint: hint)
+        #expect(result.stderr.hasPrefix("Error: Unknown option '--json'"))
     }
 
     @Test("without a request for JSON, stdout stays empty and stderr is the same", arguments: [
