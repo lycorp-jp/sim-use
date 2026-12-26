@@ -64,12 +64,19 @@ package struct ScrollRegion {
 
     /// Where a swipe can start when `resolve` joined more than one list. Empty in all other cases.
     func joinedRows(in outline: Outline) -> [CGRect] {
-        guard let front = try? front(in: outline), case .success(nil) = Result(catching: { try container(in: front) }) else { return [] }
-        let lists = Self.lists(in: outline, front: front)
+        let lists = listsForArea(in: outline)
         guard lists.count > 1 else { return [] }
         let rows = lists.values.flatMap { $0 }
         let content = rows.filter { !$0.isHeading }
         return (content.isEmpty ? rows : content).map(\.frame)
+    }
+
+    /// The visible rows of all lists. Empty when the area does not come from rows.
+    func rows(in outline: Outline) -> [CGRect] { listsForArea(in: outline).values.flatMap { $0.map(\.frame) } }
+
+    private func listsForArea(in outline: Outline) -> [Int: [(frame: CGRect, isHeading: Bool)]] {
+        guard let front = try? front(in: outline), case .success(nil) = Result(catching: { try container(in: front) }) else { return [:] }
+        return Self.lists(in: outline, front: front)
     }
 
     /// The one area that the platform says can scroll.
