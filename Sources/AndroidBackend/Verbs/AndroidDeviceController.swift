@@ -145,7 +145,8 @@ public final class AndroidDeviceController {
             appLabel: outline.appLabel,
             appPackage: root.package,
             snapshotId: snapshotId,
-            crashDialog: crashDialog
+            crashDialog: crashDialog,
+            moreBelow: outline.moreBelow ? true : nil
         )
     }
 

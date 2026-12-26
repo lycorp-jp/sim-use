@@ -19,6 +19,8 @@ public struct Outline: Equatable, Sendable {
     public let appLabel: String
     /// Parallel to entries, before visual sorting. Never part of the CLI wire format.
     package var sourceIndices: [Int] = []
+    /// True when a list or page has content below the screen. Android only.
+    package var moreBelow = false
 
     public init(
         text: String,
