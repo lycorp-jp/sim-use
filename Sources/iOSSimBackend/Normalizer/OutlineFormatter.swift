@@ -86,6 +86,19 @@ public enum OutlineFormatter {
         screenSize: (width: Double, height: Double)? = nil,
         note: String? = nil
     ) -> Outline {
+        render(tree: tree, foregroundBundleId: foregroundBundleId, orientationTag: orientationTag,
+               displayTag: displayTag, screenSize: screenSize, note: note, compactStatusBar: false)
+    }
+
+    static func render(
+        tree: [AccessibilityElement],
+        foregroundBundleId: String? = nil,
+        orientationTag: String? = nil,
+        displayTag: String? = nil,
+        screenSize: (width: Double, height: Double)? = nil,
+        note: String? = nil,
+        compactStatusBar: Bool
+    ) -> Outline {
         let root = pickRoot(tree)
         let isApplicationRoot = root?.type == "Application"
 
@@ -220,10 +233,16 @@ public enum OutlineFormatter {
         }
 
         let headerTag = [orientationTag, displayTag].compactMap { $0 }.joined(separator: ", ")
+        // Only change the lines we print. The cache and live verification
+        // need the same entries and source indices as a full JSON read.
+        let status = compactStatusBar && isApplicationRoot
+            ? StatusLine(entries: entries, screen: screen, element: { ordered[$0].item.collected.element })
+            : nil
         let text = renderText(
             appLabel: appLabel,
             screen: screen,
             entries: entries,
+            status: status,
             orientationTag: headerTag.isEmpty ? nil : headerTag,
             note: note,
             sideBoundaries: Dictionary(bars.map { ($0.edge.rawValue, $0.boundary) }, uniquingKeysWith: { first, _ in first })
@@ -483,6 +502,7 @@ public enum OutlineFormatter {
         appLabel: String,
         screen: Outline.Frame,
         entries: [Outline.Entry],
+        status: StatusLine?,
         orientationTag: String? = nil,
         note: String? = nil,
         sideBoundaries: [String: Int] = [:]
@@ -509,7 +529,7 @@ public enum OutlineFormatter {
         // element sort already put them there.
         var order: [RegionKey] = []
         var members: [RegionKey: [Outline.Entry]] = [:]
-        for entry in entries {
+        for entry in entries where status?.hidden.contains(entry.aliases.at) != true {
             let key = RegionKey(kind: entry.region.kind, label: entry.region.label)
             if members[key] == nil {
                 order.append(key)
@@ -522,7 +542,11 @@ public enum OutlineFormatter {
             output.append(regionHeader(key, screenHeight: screen.height, sideBoundaries: sideBoundaries))
             output.append("\n")
             for entry in members[key] ?? [] {
-                output.append(elementLine(entry))
+                if let status, status.anchor == entry.aliases.at {
+                    output.append(status.line)
+                } else {
+                    output.append(elementLine(entry))
+                }
                 output.append("\n")
             }
         }
