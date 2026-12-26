@@ -131,8 +131,8 @@ func withClientTestDaemon(
 /// hold all of them while they wait for the main actor. The read blocks a
 /// Dispatch thread for the same reason.
 @MainActor
-func sendDaemonRequest(_ command: String, on fd: Int32) async throws -> Data? {
-    var request = try JSONEncoder().encode(DaemonRequest(cmd: command))
+func sendDaemonRequest(_ command: String, connectionIdentity: String? = nil, on fd: Int32) async throws -> Data? {
+    var request = try JSONEncoder().encode(DaemonRequest(cmd: command, connectionIdentity: connectionIdentity))
     request.append(0x0A)
     guard DaemonSocket.writeAll(fd: fd, data: request).ok else { return nil }
     return await withCheckedContinuation { continuation in
