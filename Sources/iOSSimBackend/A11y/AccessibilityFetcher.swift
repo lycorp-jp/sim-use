@@ -203,7 +203,7 @@ public struct AccessibilityFetcher {
             let topology = await SimulatorDisplayTopologyMonitor.shared.state(for: simulatorUDID).topology
             displayTag = SimulatorDisplayNames(deviceTypeIdentifier: deviceTypeIdentifier, topology: topology).headerTag(for: routing)
         }
-        let probe = makeProbe(displayId: routing.accessibilityDisplayID)
+        var probe = makeProbe(displayId: routing.accessibilityDisplayID)
         let fixedCalibration = routing.fixedCalibration(sceneSize: rootFrame?.size)
         switch routing {
         case .secondary(let display):
@@ -245,7 +245,16 @@ public struct AccessibilityFetcher {
         }
 
         let calibration: OrientationCalibration
-        if let fixedCalibration {
+        let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        )
+        if let alert {
+            logger.info().log("The alert has frames on the portrait axes; the screen is \(alert.calibration.orientation.rawValue)")
+            calibration = alert.calibration
+            info = alert.placed(rawRoots(of: info)) as NSArray
+            let raw = probe
+            probe = { point in try await raw(point).map { alert.placedHit($0, at: point) } }
+        } else if let fixedCalibration {
             let roots = rawRoots(of: info)
             calibration = await OrientationCalibrator.resolveSceneOffset(
                 fixedCalibration,
@@ -271,7 +280,8 @@ public struct AccessibilityFetcher {
             perf.stage("point XPC (routed)")
             var result = hit
             var placeAdvisory: CommandAdvisory?
-            if let node = hit as? [String: Any] {
+            if var node = hit as? [String: Any] {
+                if let alert { node = alert.placedHit(node, at: calibration.probeCGPoint(point.cgPoint)) }
                 let corrected = await RemoteFrameCorrector.correct(
                     node,
                     at: point.cgPoint,
@@ -295,7 +305,8 @@ public struct AccessibilityFetcher {
         let recoveryProbe = calibration.wrappedProbe(probe)
 
         var confirmed: [DeepRead.Node] = []
-        if readsDeep, let display = rawDisplayFrame(in: rawRoots(of: info)) {
+        // The deeper tree has the frames of the app, not the corrected ones.
+        if readsDeep, alert == nil, let display = rawDisplayFrame(in: rawRoots(of: info)) {
             do {
                 let result = try await readDeeperTree(
                     of: target, base: info, display: display, includeRaw: includeRaw, maxProbes: maxProbes, probe: recoveryProbe,
@@ -357,7 +368,7 @@ public struct AccessibilityFetcher {
 
         // The list of all elements takes seconds on a long web page.
         var cutOffAdvisory: CommandAdvisory?
-        if maxProbes > 0, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
+        if maxProbes > 0, alert == nil, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
             let remaining = try await CutOffElements.leaveOut(of: roots, logger: logger) {
                 try await cutOffElements(
@@ -368,6 +379,13 @@ public struct AccessibilityFetcher {
             cutOffAdvisory = CutOffElements.advisory(count: remaining.count)
             perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
+        }
+        if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
+            let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
+            if remaining.count > 0 {
+                tree = remaining.roots as NSArray
+                cutOffAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+            }
         }
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
@@ -636,7 +654,14 @@ public struct AccessibilityFetcher {
             return raw as? [String: Any]
         }
         defer { perf.finish() }
-        if let fixed = routing.fixedCalibration(sceneSize: rootFrame?.size) {
+        let fixedCalibration = routing.fixedCalibration(sceneSize: rootFrame?.size)
+        let authoritative = CoreDeviceOrientation.provider(udid: simulatorUDID)
+        if let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        ) {
+            return alert.calibration
+        }
+        if let fixed = fixedCalibration {
             let roots = rawRoots(of: info)
             return await OrientationCalibrator.resolveSceneOffset(
                 fixed,
@@ -646,10 +671,7 @@ public struct AccessibilityFetcher {
                 logger: logger
             )
         }
-        return await calibrate(
-            info: info, native: native, probe: probe, logger: logger,
-            authoritative: CoreDeviceOrientation.provider(udid: simulatorUDID)
-        )
+        return await calibrate(info: info, native: native, probe: probe, logger: logger, authoritative: authoritative)
     }
 
     // MARK: - Calibration over the raw tree payload
