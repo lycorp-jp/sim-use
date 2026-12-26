@@ -42,7 +42,8 @@ public enum IOSSimActionSettle {
         /// table, when its numbers are offered.
         public func observe(
             withholdText: Bool = false, expecting: ExpectationWatch? = nil,
-            launched: (app: String, pid: Int?, wait: LaunchedAppWait)? = nil, logger: SimUseLogger
+            launched: (app: String, pid: Int?, wait: LaunchedAppWait)? = nil, logger: SimUseLogger,
+            inspectSettled: (([AccessibilityElement], DisplayOrientation?) -> Void)? = nil
         ) async -> ActionObservation {
             let clock = ContinuousClock()
             let start = clock.now
@@ -52,7 +53,12 @@ public enum IOSSimActionSettle {
             func read(_ complete: Bool) async throws -> (snapshot: WaitSnapshot, app: String, pid: Int?) {
                 let fetched = try await AccessibilityFetcher.fetchAccessibilityInfo(
                     for: udid, logger: logger, includeRaw: false, deepRead: complete ? deepRead : .off)
-                let (outline, appPackage, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid)
+                let (outline, appPackage, pid) = IOSSimDescribeUICommand.render(fetched, udid: udid) { tree in
+                    if inspectSettled != nil {
+                        last.tree = tree
+                        last.orientation = fetched.calibration?.orientation
+                    }
+                }
                 last.screen = outline.text
                 last.payload = OutlineCache.makePayload(
                     outline: outline,
@@ -87,6 +93,10 @@ public enum IOSSimActionSettle {
                 result.observation.seconds += launched.wait.waited
                 result.observation.reads += launched.wait.skippedReads
             }
+            switch result.observation.outcome {
+            case .changed, .noChange, .noBaseline: inspectSettled?(last.tree, last.orientation)
+            case .unknown, .notSettled: break
+            }
             return ActionSettle.conclude(result, baseline: baseline, payload: last.payload, screen: last.screen, udid: udid)
         }
     }
@@ -102,6 +112,8 @@ public enum IOSSimActionSettle {
     /// The cache form and the text of the latest read, kept beside the
     /// snapshot the engine compares.
     private final class LastRead: @unchecked Sendable {
+        var tree: [AccessibilityElement] = []
+        var orientation: DisplayOrientation?
         var payload: OutlineCache.Payload?
         var screen: String?
     }

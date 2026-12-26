@@ -23,6 +23,7 @@ On iOS Simulator, tap the `StatusBar` number to scroll to the top where supporte
 - *Lines that differ:* your `@N` stay valid, new elements have new numbers.
 - *A whole new screen:* only the new `@N` are valid.
 - *`sent, no change`, `not settled`, `result unknown`,* or text was entered: wait for the result if needed, then run `ui`. Do not send the action again before that.
+- If a web tap opened the address bar, the page may already have acted on the touch. Check the result before tapping again.
 
 **Tap and confirm in one command** when you know the result:
 - `sim-use tap @N --expect 'Order placed'`: an element with this name must appear. Also `--expect-id`, `--expect-label-contains`.

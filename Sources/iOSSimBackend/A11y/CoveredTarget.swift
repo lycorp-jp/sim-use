@@ -66,7 +66,7 @@ enum CoveredTarget {
             && frame(of: a) == frame(of: b)
     }
 
-    private static func isSame(_ element: AccessibilityElement, _ target: OutlineCache.Payload.Entry) -> Bool {
+    static func isSame(_ element: AccessibilityElement, _ target: OutlineCache.Payload.Entry) -> Bool {
         guard let frame = frame(of: element) else { return false }
         return frame.width == target.w && frame.height == target.h
             && frame.x + frame.width / 2 == target.x && frame.y + frame.height / 2 == target.y
