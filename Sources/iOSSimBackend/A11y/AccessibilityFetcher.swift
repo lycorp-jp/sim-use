@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import CompanionUtilities
 import FBControlCore
 import AccessibilityPlatformTranslation
 import FBSimulatorControl
@@ -133,8 +132,7 @@ public struct AccessibilityFetcher {
 
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         perf.stage("getSimulatorSet")
 
@@ -628,8 +626,7 @@ public struct AccessibilityFetcher {
         let perf = PerfLog.start()
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         guard let target = simulatorSet.allSimulators.first(where: { $0.udid == simulatorUDID }) else {
             throw CLIError(errorDescription: "Simulator with UDID \(simulatorUDID) not found in set.")

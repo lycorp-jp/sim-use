@@ -235,7 +235,7 @@ struct ReleaseScriptTests {
         #expect(try String(contentsOf: root.appendingPathComponent(sentinel), encoding: .utf8) == "existing work")
     }
 
-    private let coreFramework = "XCFrameworks/FBControlCore.xcframework/macos-arm64_x86_64/FBControlCore.framework/Versions/A"
+    private let coreArchive = "XCFrameworks/libFBControlCore.a"
 
     @Test("a path cannot supply a missing slice in the release executable")
     func missingExecutableSlice() async throws {
@@ -248,7 +248,7 @@ struct ReleaseScriptTests {
                   to: "SimUse_AndroidBackend.bundle/Resources/sim-use-device-bridge.apk", in: stage)
         let binary = quote(stage.appendingPathComponent("sim-use").path)
         _ = try await CommandRunner.run(
-            "lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(binary) && chmod +x \(binary)"
+            "lipo build_products/\(coreArchive) -thin arm64 -output \(binary) && chmod +x \(binary)"
         )
         let result = try await CommandRunner.run(
             "scripts/release-artifacts.sh verify-stage --stage-dir \(quote(stage.path))", allowFailure: true
@@ -282,40 +282,53 @@ struct ReleaseScriptTests {
     }
 
     @Test("verify the inputs SwiftPM consumes, including both module slices", arguments: [
-        "archive", "x86_64-apple-macos.swiftmodule", "module.modulemap", "CoreSimulator.tbd", "stamp"
+        "archive", "libraries.txt", "deployment target", "x86_64-apple-macos.swiftmodule", "module.modulemap", "FBObjCExceptionGuard.h", "CoreSimulator.tbd", "stamp"
     ])
     func incompleteInputs(_ missing: String) async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let fm = FileManager.default
         try await copyIDBInputs(to: root)
-        let framework = root.appendingPathComponent(coreFramework)
         let target: URL
         var expected = missing
         switch missing {
+        case "libraries.txt":
+            target = root.appendingPathComponent("XCFrameworks/libraries.txt")
         case "stamp":
             target = root.appendingPathComponent("XCFrameworks/idb-build.txt")
             expected = "do not match"
-        case "archive":
-            target = framework.appendingPathComponent("FBControlCore")
-            expected = "Missing architecture 'x86_64'"
-        case "module.modulemap":
-            target = framework.appendingPathComponent("Modules/\(missing)")
+        case "archive", "deployment target":
+            target = root.appendingPathComponent(coreArchive)
+            expected = missing == "archive" ? "Missing architecture 'x86_64'" : "macOS 14.0"
+        case "module.modulemap", "FBObjCExceptionGuard.h":
+            target = root.appendingPathComponent("XCFrameworks/FBControlCoreObjC/\(missing)")
         case "CoreSimulator.tbd":
             target = root.appendingPathComponent("PrivateHeaders/CoreSimulator/\(missing)")
         default:
-            target = framework.appendingPathComponent("Modules/FBControlCore.swiftmodule/\(missing)")
+            target = root.appendingPathComponent("XCFrameworks/FBControlCore.swiftmodule/\(missing)")
         }
         let parent = target.deletingLastPathComponent().resolvingSymlinksInPath().path
         try #require(parent.hasPrefix(root.resolvingSymlinksInPath().path + "/"))
         try fm.removeItem(at: target)
         if missing == "stamp" {
             try "Xcode 0.0".write(to: target, atomically: true, encoding: .utf8)
+        } else if missing == "libraries.txt" {
+            try "libFBControlCore.a\n".write(to: target, atomically: true, encoding: .utf8)
+        } else if missing == "deployment target" {
+            // Both slices exist, but one member needs a newer system.
+            _ = try await CommandRunner.run("""
+            set -e
+            cd \(quote(root.path))
+            echo 'int fixture;' > input.c
+            clang -target arm64-apple-macos14 -c input.c -o arm.o
+            clang -target x86_64-apple-macos15 -c input.c -o intel.o
+            libtool -static arm.o intel.o -o \(quote(target.path))
+            """)
         } else if missing == "archive" {
-            _ = try await CommandRunner.run("lipo build_products/\(coreFramework)/FBControlCore -thin arm64 -output \(quote(target.path))")
+            _ = try await CommandRunner.run("lipo build_products/\(coreArchive) -thin arm64 -output \(quote(target.path))")
         }
         let result = try await CommandRunner.run(
-            "scripts/build.sh verify-xcframeworks", environment: ["BUILD_OUTPUT_DIR": root.path], allowFailure: true
+            "scripts/build.sh verify-xcframeworks", environment: ["BUILD_OUTPUT_DIR": root.path, "IDB_GIT_REF": "fixture"], allowFailure: true
         )
         #expect(result.exitCode != 0)
         #expect(result.output.contains(expected), "\(result.output)")
@@ -335,8 +348,13 @@ struct ReleaseScriptTests {
         try write("previous header", to: "out/\(header)", in: root)
         for line in try String(contentsOfFile: "patches/idb/inputs.txt", encoding: .utf8).split(separator: "\n") {
             let fields = line.split(separator: " ")
-            if fields[0] == "framework" || fields[0] == "force-load" {
-                try write("archive", to: "derived/Build/Products/Release/\(fields[1]).framework/\(fields[1])", in: root)
+            let products = "derived/Build/Products/Release"
+            if fields[0] == "objc" {
+                try write("archive", to: "\(products)/lib\(fields[1]).a", in: root)
+                try write("header", to: "checkout/\(fields[1])/include/module.modulemap", in: root)
+            } else if fields[0] == "scheme" || fields[0] == "library" {
+                try write("archive", to: "\(products)/lib\(fields[1]).a", in: root)
+                try write("module", to: "\(products)/\(fields[1]).swiftmodule/test", in: root)
             } else {
                 try write("new header", to: "checkout/PrivateHeaders/\(fields[1])/module.modulemap", in: root)
             }

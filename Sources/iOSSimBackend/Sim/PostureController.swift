@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import FBSimulatorControl
+import FBSimulatorServices
 import Foundation
 import SimUseCore
 
@@ -191,7 +192,7 @@ public enum PostureController {
         if multiDisplay {
             try await VendorDefinedHID.send(.orientation(orientation.virtualMachineValue), to: session.simulator, logger: logger)
         } else {
-            try await HIDInteractor.performHIDEvent(.deviceOrientation(orientation.purpleOrientation), in: session, logger: logger)
+            try await session.simulator.orientation.set(orientation.purpleOrientation, convention: .interface)
         }
     }
 

@@ -1,0 +1,13 @@
+diff --git a/FBDeviceControl/Management/Device.swift b/FBDeviceControl/Management/Device.swift
+index 18f17aec0..726183208 100644
+--- a/FBDeviceControl/Management/Device.swift
++++ b/FBDeviceControl/Management/Device.swift
+@@ -376,7 +376,7 @@ extension Device {
+   ///
+   /// The async counterpart of `startService`, which this mirrors including its restriction to
+   /// AMDevice-backed devices.
+-  func withServiceConnection<T>(
++  public func withServiceConnection<T>(
+     _ service: String,
+     _ body: (LockdownServiceConnection) async throws -> T
+   ) async throws -> T {

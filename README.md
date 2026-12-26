@@ -530,7 +530,7 @@ sim-use keyboard-state --json --device $UDID # {"ok":true,"data":{"visible":true
 sim-use button home --device $UDID
 sim-use button lock --duration 2.0 --device $UDID     # long press
 sim-use button siri --device $UDID
-# Also: side-button, apple-pay
+# Also: side-button. apple-pay requires Indigo; DTUHID does not support it.
 ```
 
 ### Low-level keyboard (iOS-only)
@@ -602,10 +602,9 @@ to its lock screen. Single-display simulators rotate through a GSEvent
 sent to SpringBoard; the iPhone Duo rotates and folds through the
 vendor-defined HID reports that Device Hub's posture controls send.
 Device Hub does not need to be running: the reports go to the simulator's
-`dtuhidd`, which starts on demand. With Device Hub closed, sim-use also
-starts `dtuhidd` itself when touch input must reach the inner display or a
-Resize Mode scene, and rebuilds its HID connection once `dtuhidd` runs (an
-active `dtuhidd` disables the legacy keyboard path).
+`dtuhidd`, which starts on demand. The installed CoreSimulator selects
+the input transport even when Device Hub is closed. Touches on a secondary
+display or in Resize Mode require a DTUHID connection.
 
 ### Screenshot
 
@@ -786,7 +785,12 @@ sim-use daemon stop --all
 SIM_USE_NO_DAEMON=1 sim-use ui --device $UDID
 ```
 
-With `SIM_USE_NO_DAEMON=1`, every command runs in-process. iOS input such as `tap` and `key` fails instead of being lost when it needs the CoreDevice HID transport: while Device Hub is open, after `fold` or `rotate` started that transport, or when a touch targets a non-main display. Unset the variable to send the input through the daemon.
+With `SIM_USE_NO_DAEMON=1`, every command runs in-process. For iOS Simulator
+input, sim-use now waits for the DTUHID service to answer before it sends
+input on that transport. It can start the service even when Device Hub is
+closed. If the connection fails, the command fails instead of trying a
+different transport. A successful send is not an acknowledgment from the
+app. Check `ui` before repeating an action whose result is unclear.
 
 Daemons self-exit after 600 s of idle and log to `/tmp/sim-use-<uid>/<UDID>.log`. Streaming commands (`screenshot`, `record-video`, `stream-video`) always run in-process regardless.
 

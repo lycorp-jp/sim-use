@@ -13,7 +13,7 @@ import os
 /// of the difference between a snappy `ui` and a sluggish one.
 ///
 /// This is only safe because the transport talks to the raw socket. Reading and
-/// writing `FBAMDServiceConnection` itself from two threads fails the socket
+/// writing `LockdownServiceConnection` itself from two threads fails the socket
 /// with `Protocol not supported`; a plain fd is full duplex.
 ///
 /// The daemon also pushes unsolicited events (focus changes, app state) down
@@ -33,18 +33,35 @@ public final class DTXConnection: DTXInvoking, Sendable {
     /// Held across the blocking write so two senders cannot interleave frames.
     private let writeGate = OSAllocatedUnfairLock(initialState: ())
 
-    /// Talks to the raw socket rather than `FBAMDServiceConnection`'s own
+    /// Talks to the raw socket rather than `LockdownServiceConnection`'s own
     /// send/receive. Those push bytes through the connection's SSL context,
     /// but this daemon wants the DTX stream in plaintext once lockdown has
     /// finished starting the service — encrypted frames make the device hang
     /// up on the first message.
-    public init(connection: FBAMDServiceConnection) throws {
-        guard let getSocket = connection.calls.ServiceConnectionGetSocket,
-              let reference = connection.connection else {
+    public convenience init(connection: LockdownServiceConnection) throws {
+        guard let reference = connection.connection else {
             throw DTXError.connectionClosed
         }
-        socket = getSocket(reference)
+        try self.init(borrowing: connection.calls.ServiceConnectionGetSocket(reference))
+    }
+
+    init(borrowing socket: Int32) throws {
         guard socket >= 0 else { throw DTXError.connectionClosed }
+        // A shutdown racing a write must fail that write, not kill the CLI.
+        var enabled: Int32 = 1
+        guard setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled))) == 0 else {
+            throw DTXError.connectionClosed
+        }
+        self.socket = socket
+    }
+
+    /// The service owns the descriptor. Wake a reader parked in read(2),
+    /// then join it before the service can recycle the descriptor number.
+    func finish() async {
+        let reader = state.withLock { $0.reader }
+        close()
+        await reader?.value
+        state.withLock { $0.reader = nil }
     }
 
     /// Announces host capabilities. The daemon answers with its channel list,
@@ -100,14 +117,17 @@ public final class DTXConnection: DTXInvoking, Sendable {
 
     public func close(because error: Error? = nil) {
         let (waiting, reader) = state.withLock { state -> ([CheckedContinuation<DTXFraming.Reply, Error>], Task<Void, Never>?) in
+            guard !state.isClosed else { return ([], nil) }
             state.isClosed = true
+            _ = shutdown(socket, SHUT_RDWR)
             let waiting = Array(state.pending.values)
             state.pending.removeAll()
             let reader = state.reader
-            state.reader = nil
             return (waiting, reader)
         }
         reader?.cancel()
+        // A writer that passed the check below must finish within the scope.
+        writeGate.withLock { _ in }
         let reason = error ?? DTXError.connectionClosed
         waiting.forEach { $0.resume(throwing: reason) }
     }
@@ -123,6 +143,7 @@ public final class DTXConnection: DTXInvoking, Sendable {
 
     private func write(_ data: Data) throws {
         try writeGate.withLock { _ in
+            guard !state.withLock({ $0.isClosed }) else { throw DTXError.connectionClosed }
             try data.withUnsafeBytes { raw in
                 var offset = 0
                 while offset < raw.count {

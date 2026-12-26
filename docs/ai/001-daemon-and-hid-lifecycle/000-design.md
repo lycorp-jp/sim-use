@@ -85,11 +85,11 @@ identity of the `launchd_sim` process that serves the device
 fallback. A connection is reused only when the token still matches
 (`HIDBootIdentity.isReusable`). Each send runs under a deadline
 (`HIDSendDeadline`, 30 s, `SIM_USE_HID_SEND_TIMEOUT_MS`, `0` disables). A failed
-send drops the cached connection; `HIDPerformRecovery` resends once only for
-errors which prove that nothing reached the device. A connection whose
-transport was auto-selected within `HIDBootIdentity.transportTrustWindow`
-(15 s) of the boot serves its command but is not reused
-(`transportTrusted`), because `dtuhidd` can attach after the selection.
+send drops the cached connection. Do not resend a sequence: Indigo can
+report a dead port after earlier keys arrived. DTUHID can reconnect without
+restoring contacts. An observed interruption makes delivery uncertain,
+even when the last send returned normally. The next command opens a new
+session. See [HID negotiation](../006-xcode27-support/002-static-libraries.md#hid-negotiation).
 
 ## Alternatives & decisions
 

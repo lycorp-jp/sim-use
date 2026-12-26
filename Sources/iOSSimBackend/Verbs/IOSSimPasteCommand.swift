@@ -455,17 +455,21 @@ public struct IOSSimPasteCommand: SimUseExecutableCommand {
     }
 
     private func press(at point: (x: Double, y: Double), duration: Double, session: HIDInteractor.Session?, logger: SimUseLogger) async throws {
+        // The release, including cancellation cleanup, must use the connection that pressed down.
+        let activeSession = if let session { session } else {
+            try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
+        }
         let durationNs = UInt64(duration * 1_000_000_000)
         let down = SimulatorHIDEvent.touch(direction: .down, x: point.x, y: point.y)
         let up = SimulatorHIDEvent.touch(direction: .up, x: point.x, y: point.y)
-        try await performHIDEvent(down, session: session, logger: logger)
+        try await HIDInteractor.performHIDEvent(down, in: activeSession, logger: logger)
         do {
             try await HostWait.pause(for: .nanoseconds(durationNs))
         } catch {
-            try? await performHIDEvent(up, session: session, logger: logger)
+            try? await HIDInteractor.performHIDEvent(up, in: activeSession, logger: logger)
             throw error
         }
-        try await performHIDEvent(up, session: session, logger: logger)
+        try await HIDInteractor.performHIDEvent(up, in: activeSession, logger: logger)
     }
 
     private func waitForEditMenu(

@@ -10,7 +10,7 @@ import SimUseVideo
 // iOSSimBackend's FB* dep cone.
 extension VideoFrameUtilities {
     public static func captureScreenshotData(from simulator: Simulator) async throws -> Data {
-        let data = try await simulator.takeScreenshot(format: .png)
+        let data = try await simulator.screenshot.take(configuration: .init(display: .main)).imageData
         guard !data.isEmpty else {
             throw VideoProcessingError.emptyScreenshot
         }

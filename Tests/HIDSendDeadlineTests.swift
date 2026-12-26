@@ -3,11 +3,6 @@
 import Foundation
 import Testing
 
-// `HIDSendDeadline` turns a dead-port hang (a perform whose completion
-// never fires) into a loud, classifiable error. The race mechanics and
-// the recovery-classification invariant are tested here without FB*
-// types.
-
 @Suite("HIDSendDeadline")
 struct HIDSendDeadlineTests {
 
@@ -172,21 +167,21 @@ struct HIDSendDeadlineTests {
         }
     }
 
-    @Test("The production timeout message classifies as invalidateOnly")
-    func timeoutMessageIsNotClassifiedAsDeadTransport() {
-        // A timed-out composite may have delivered some sub-events, so
-        // recovery must never blind-retry it. Pin the wording used in
-        // HIDInteractor.performHIDEventOnce against the dead-transport
-        // markers that would trigger invalidateAndRetry.
-        let message = """
-        HID event delivery timed out after 30000 ms; the connection to \
-        simulator 87FDA16F-2071-4646-AC69-F09063049E78 may be dead (rebooted \
-        mid-command?). The cached connection is dropped and rebuilt on the \
-        next command. Some input may have reached the app. Check \
-        `sim-use ui --device 87FDA16F-2071-4646-AC69-F09063049E78` before sending \
-        more input. Do not repeat the action if the result is unclear.
-        """
-        #expect(HIDPerformRecovery.classify(message: message) == .invalidateOnly)
+    @Test("a timeout drops the connection without sending again")
+    @MainActor
+    func timeoutDoesNotReplay() async {
+        var sends = 0
+        var invalidations = 0
+        await #expect(throws: TimeoutMarker.self) {
+            try await HIDPerformRecovery.perform(interrupted: { false }) {
+                sends += 1
+                try await HIDSendDeadline.run(milliseconds: 30) {
+                    try await Task.sleep(for: .seconds(60))
+                } onTimeout: { TimeoutMarker() }
+            } invalidate: { invalidations += 1 }
+        }
+        #expect(sends == 1)
+        #expect(invalidations == 1)
     }
 
     private actor CancellationProbe {

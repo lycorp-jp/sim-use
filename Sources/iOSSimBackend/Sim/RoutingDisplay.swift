@@ -3,6 +3,14 @@ import FBSimulatorControl
 import Foundation
 import SimUseCore
 
+/// A native panel, not a rotated interface. Coordinates have already gone
+/// through the same calibration used by accessibility and screenshots.
+public struct TouchRoute: Equatable, Sendable {
+    public let digitizerTarget: UInt32
+    public let screenSize: CGSize
+    public let screenScale: Double
+}
+
 // MARK: - Routing display
 
 /// The display that hosts the frontmost app, which is the display every
@@ -139,7 +147,7 @@ extension RoutingDisplay {
     /// path). A Resize Mode session normalizes scene points against the
     /// whole `Resizable` canvas in pixels (E14, E18); a secondary display
     /// against its panel.
-    public func hidRoute() throws -> FBSimulatorHIDDisplayRoute? {
+    public func hidRoute() throws -> TouchRoute? {
         switch self {
         case .main:
             return nil
@@ -184,11 +192,11 @@ extension RoutingDisplay {
         }
     }
 
-    private static func route(for display: SimulatorDisplay) -> FBSimulatorHIDDisplayRoute {
-        FBSimulatorHIDDisplayRoute(
-            digitizerTarget: UInt64(display.displayID),
+    private static func route(for display: SimulatorDisplay) -> TouchRoute {
+        TouchRoute(
+            digitizerTarget: display.displayID,
             screenSize: CGSize(width: display.pixelWidth, height: display.pixelHeight),
-            screenScale: Float(display.pointScale)
+            screenScale: Double(display.pointScale)
         )
     }
 }

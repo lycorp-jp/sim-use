@@ -43,7 +43,7 @@ struct RoutingDisplayAddressingTests {
         let routing = RoutingDisplay.secondary(inner)
         #expect(routing.accessibilityDisplayID == 3)
         let route = try #require(try routing.hidRoute())
-        #expect(route == FBSimulatorHIDDisplayRoute(digitizerTarget: 3, screenSize: CGSize(width: 2007, height: 2853), screenScale: 3))
+        #expect(route == TouchRoute(digitizerTarget: 3, screenSize: CGSize(width: 2007, height: 2853), screenScale: 3))
         let calibration = try #require(routing.fixedCalibration(sceneSize: nil))
         #expect(calibration.orientation == .landscapeLeft)
         #expect(calibration.native == NativePortraitSize(width: 669, height: 951))
@@ -99,7 +99,7 @@ struct HIDEventTouchDetectionTests {
         #expect(SimulatorHIDEvent.composite([.delay(0.1), .touch(direction: .up, x: 1, y: 1)]).containsTouch)
         #expect(!SimulatorHIDEvent.keyboard(direction: .down, keyCode: 4).containsTouch)
         #expect(!SimulatorHIDEvent.composite([.keyboard(direction: .down, keyCode: 4), .delay(0.1)]).containsTouch)
-        #expect(!SimulatorHIDEvent.deviceOrientation(.portrait).containsTouch)
+        #expect(!SimulatorHIDEvent.crown(direction: .down, delta: 1).containsTouch)
     }
 }
 

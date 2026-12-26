@@ -455,17 +455,19 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             // recognisers (notably UISwitch) observe a real hold. A
             // combined `.tapAt` event submits down and up effectively
             // simultaneously and is ignored by some recognisers.
+            // A new connection cannot release the original contact after an interruption.
+            let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
             logger.info().log("Touch down (hold \(duration)s)")
             try await HIDInteractor.performHIDEvent(
                 SimulatorHIDEvent.touch(direction: .down, x: dispatchPoint.x, y: dispatchPoint.y),
-                for: device.resolved,
+                in: session,
                 logger: logger
             )
             try await HostWait.pause(for: .seconds(duration))
             logger.info().log("Touch up")
             try await HIDInteractor.performHIDEvent(
                 SimulatorHIDEvent.touch(direction: .up, x: dispatchPoint.x, y: dispatchPoint.y),
-                for: device.resolved,
+                in: session,
                 logger: logger
             )
         } else {
