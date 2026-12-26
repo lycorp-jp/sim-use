@@ -440,7 +440,8 @@ else
 fi
 "$SMOKE_DIR/sim-use" --version >/dev/null
 "$SMOKE_DIR/sim-use" init --print | grep -q "name: sim-use"
-[[ "$(uname -m)" != arm64 ]] || "$SMOKE_DIR/sim-use-device-input" "$VERSION" version >/dev/null
+[[ "$(uname -m)" != arm64 ]] || "$SMOKE_DIR/sim-use-device-input" "$VERSION" version >/dev/null \
+  || fail "sim-use-device-input is not version $VERSION. Build again without --skip-build."
 ok "Archive smoke test passed"
 
 # 8b. Brew install dress rehearsal (optional). Installs the just-built
