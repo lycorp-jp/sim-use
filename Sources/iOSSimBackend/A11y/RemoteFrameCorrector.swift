@@ -100,7 +100,11 @@ final class RemoteFrameCorrector {
         if verifyWebFocus {
             corrector.verifiedEditor = await corrector.verifyEditor(in: roots)
         }
-        return Result(tree: roots.map(corrector.withoutUnknownFrames) as NSArray, advisory: unknownPlaceAdvisory, hasMovedFrames: true)
+        let tree = roots.map(corrector.withoutUnknownFrames) as NSArray
+        guard roots.contains(where: corrector.losesUsefulFrame) else {
+            return Result(tree: tree, advisory: nil, hasMovedFrames: !corrector.scenes.isEmpty)
+        }
+        return Result(tree: tree, advisory: unknownPlaceAdvisory, hasMovedFrames: true)
     }
 
     /// Corrects the result of one hit-test at `point`.
@@ -454,10 +458,28 @@ final class RemoteFrameCorrector {
         frame.width * frame.height
     }
 
+    private func isUnplaced(_ node: [String: Any]) -> Bool {
+        guard let pid = Self.pid(of: node), unplaced.contains(pid) else { return false }
+        return verifiedEditor.map { Self.matchesEditor($0.hit, node) } != true
+    }
+
+    /// Whether `withoutUnknownFrames` takes away more than small icons without a name, such as
+    /// those of the status bar. Nobody looks for them, so their loss needs no note.
+    private func losesUsefulFrame(_ node: [String: Any]) -> Bool {
+        if isUnplaced(node), !Self.isUnnamedIcon(node) { return true }
+        return (node["children"] as? [[String: Any]] ?? []).contains(where: losesUsefulFrame)
+    }
+
+    private static func isUnnamedIcon(_ node: [String: Any]) -> Bool {
+        guard node["role"] as? String == "AXGenericElement", let frame = CollapsedChildrenRecovery.rect(of: node),
+              max(frame.width, frame.height) < 44 else { return false }
+        // A value can be a number.
+        return ["AXLabel", "AXValue"].allSatisfy { node[$0] == nil || node[$0] is NSNull || node[$0] as? String == "" }
+    }
+
     private func withoutUnknownFrames(_ node: [String: Any]) -> [String: Any] {
         var node = node
-        if let pid = Self.pid(of: node), unplaced.contains(pid),
-           verifiedEditor.map({ Self.matchesEditor($0.hit, node) }) != true {
+        if isUnplaced(node) {
             node["AXFrame"] = nil
             node["frame"] = nil
         }

@@ -40,6 +40,12 @@ struct ReleaseVersionTests {
         #expect(ReleaseVersion.normalize("   ") == nil)
     }
 
+    @Test("the generated version has no prefix of the tag name")
+    func generatedVersion() {
+        // Only a build in a clone with tags, or with SIM_USE_VERSION=v…, can fail here.
+        #expect(!VERSION.hasPrefix("v"))
+    }
+
     @Test("whitespace is trimmed before parsing")
     func whitespaceTrimming() {
         #expect(ReleaseVersion.normalize("  v0.6.0\n") == "0.6.0")

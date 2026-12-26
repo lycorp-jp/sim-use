@@ -59,6 +59,120 @@ struct AndroidTextOutputBudgetTests {
         """)
     }
 
+    private func settings(
+        subtitle: String = "Default apps", extra: [ElementNode] = [],
+        overlay: Bool = false, web: Bool = false, content: [ElementNode]? = nil
+    ) -> ElementNode {
+        func node(_ role: String, _ label: String, _ y: Int, _ height: Int,
+                  id: String = "", clickable: Bool = false, children: [ElementNode] = []) -> ElementNode {
+            ElementNode(
+                resourceId: id, package: "Settings", className: "android.widget." + role,
+                text: label, contentDescription: "",
+                boundsInScreen: .init(left: 0, top: y, right: 1080, bottom: y + height),
+                clickable: clickable, children: children
+            )
+        }
+        let labels = content ?? [
+            node("TextView", "Apps", 420, 50, id: "android:id/title"),
+            node("ImageView", "", 480, 40, id: "android:id/icon"),
+            node("TextView", subtitle, 530, 50)
+        ]
+        let row = node("LinearLayout", "", 400, 200, id: "app:id/apps", clickable: true,
+                       children: labels + (overlay ? [] : extra))
+        let list = node("ListView", "", 300, 600, children: [
+            row, node("LinearLayout", "Sound", 600, 200, clickable: true)
+        ])
+        return ElementNode(
+            resourceId: "", package: "Settings",
+            className: web ? "android.webkit.WebView" : "android.widget.FrameLayout",
+            text: "", contentDescription: "",
+            boundsInScreen: .init(left: 0, top: 0, right: 1080, bottom: 2400),
+            children: [list] + (overlay ? extra : [])
+        )
+    }
+
+    @Test func compactListRowsKeepOriginalTargets() {
+        let root = settings()
+        let expanded = AndroidOutlineRenderer.render(root: root)
+        let compact = AndroidOutlineRenderer.render(root: root, options: .init(compactListRows: true))
+        #expect(expanded.text.contains("@2  TextView  \"Apps\"  :title:"))
+        #expect(compact.entries == expanded.entries)
+        #expect(compact.lists == expanded.lists)
+        #expect(compact.entries.map(\.label) == ["", "Apps", "", "Default apps", "Sound"])
+        let expected = """
+        App: Settings  1080x2400
+
+        [Content  y=280..2120]
+          @1 #1  LinearLayout  "Apps" "Default apps"  :apps:  (0,400 1080x200)
+          @5 #2  LinearLayout  "Sound"  (0,600 1080x200)
+
+        """
+        #expect(compact.text == expected)
+        checkBudget(CommandOutput(stdout: compact.text), baseline: expected)
+    }
+
+    @Test func longPressOnOmittedContainerKeepsLabelsSeparate() {
+        func render(longClickable: Bool) -> Outline {
+            // A thin layout is omitted even when it handles long presses.
+            let bounds = ElementNode.Rect(left: 0, top: 420, right: 1080, bottom: 480)
+            let labels = ["Apps", "Default apps"].enumerated().map { i, text in
+                ElementNode(
+                    resourceId: "", package: "Settings", className: "android.widget.TextView",
+                    text: text, contentDescription: "",
+                    boundsInScreen: .init(left: 0, top: 420 + i * 30, right: 1080, bottom: 450 + i * 30)
+                )
+            }
+            let inner = ElementNode(
+                resourceId: "", package: "Settings", className: "android.widget.LinearLayout",
+                text: "", contentDescription: "", boundsInScreen: bounds,
+                longClickable: longClickable, children: labels
+            )
+            let outer = ElementNode(
+                resourceId: "", package: "Settings", className: "android.widget.FrameLayout",
+                text: "", contentDescription: "", boundsInScreen: bounds, children: [inner]
+            )
+            return AndroidOutlineRenderer.render(root: settings(content: [outer]), options: .init(compactListRows: true))
+        }
+
+        let passive = render(longClickable: false)
+        let active = render(longClickable: true)
+        #expect(passive.entries == active.entries)
+        #expect(active.entries.map(\.label) == ["", "Apps", "Default apps", "Sound"])
+        #expect(passive.text.contains(#"@1 #1  LinearLayout  "Apps" "Default apps""#))
+        #expect(active.text.contains(#"@2  TextView  "Apps""#))
+        #expect(active.text.contains(#"@3  TextView  "Default apps""#))
+    }
+
+    @Test func ambiguousOrInteractiveRowsStayExpanded() {
+        func child(_ role: String, clickable: Bool = false, selected: Bool = false,
+                   focusable: Bool = false, hint: String? = nil) -> ElementNode {
+            ElementNode(
+                resourceId: "", package: "Settings", className: "android.widget." + role,
+                text: "More", contentDescription: "", hintText: hint,
+                boundsInScreen: .init(left: 800, top: 450, right: 950, bottom: 520),
+                clickable: clickable, focusable: focusable, selected: selected
+            )
+        }
+        let roots = [
+            settings(web: true),
+            settings(subtitle: "Quoted \"label\""),
+            settings(subtitle: String(repeating: "a", count: 61)),
+            settings(extra: [child("TextView")], overlay: true),
+            settings(extra: [child("TextView", selected: true)]),
+            settings(extra: [child("TextView", focusable: true)]),
+            settings(extra: [child("TextView", hint: "Hint")]),
+            settings(extra: [child("TextView", clickable: true)]),
+            settings(extra: [child("Switch")]),
+            settings(extra: [child("Button")]),
+            settings(extra: [child("EditText")])
+        ]
+        for root in roots {
+            let expanded = AndroidOutlineRenderer.render(root: root)
+            let compact = AndroidOutlineRenderer.render(root: root, options: .init(compactListRows: true))
+            #expect(compact == expanded)
+        }
+    }
+
     @Test func tapWithoutChanges() {
         var result = AndroidTapCommand.ExecutionResult(x: 120, y: 240, description: "Save")
         result.settle = ActionObservation(outcome: .noChange, seconds: 1, reads: 5, aliasesUsable: true)
