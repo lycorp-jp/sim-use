@@ -55,4 +55,7 @@ Android does not need this. The frames that it gives end at the visible part.
 
 - `scroll` cannot move everything, for example a widget at the edge of the home
   screen.
+- `scroll` ends at once when another element with the same name is on the screen,
+  as with an icon and a widget of one app.
+- `batch` prints the message of an error without its hint, as for all errors.
 - In a web page, an element whose centre is outside the screen is not listed.
