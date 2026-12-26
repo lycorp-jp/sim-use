@@ -287,7 +287,12 @@ public struct AccessibilityFetcher {
                     display: rawDisplayFrame(in: rawRoots(of: info)),
                     probe: calibration.wrappedProbe(probe)
                 )
-                result = corrected.hit as NSDictionary
+                if calibration.orientation.swapsDimensions,
+                   let input = LandscapeInputView(roots: rawRoots(of: info), display: rootFrame) {
+                    result = input.placeHit(corrected.hit, at: point.cgPoint, using: calibration) as NSDictionary
+                } else {
+                    result = corrected.hit as NSDictionary
+                }
                 placeAdvisory = corrected.advisory
             }
             let data = try serializeAccessibilityInfo(result)
@@ -385,6 +390,12 @@ public struct AccessibilityFetcher {
                 tree = remaining.roots as NSArray
                 barAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
             }
+        }
+        // Recovery probes still return portrait key frames. Normalize the
+        // final tree once, before the outline filters out off-screen keys.
+        if calibration.orientation.swapsDimensions, let roots = tree as? [[String: Any]],
+           let input = LandscapeInputView(roots: roots, display: rootFrame) {
+            tree = [try await input.place(roots[0], using: calibration, probe: recoveryProbe)] as NSArray
         }
         let advisory = CollapsedAddressBar.advisory(
             barAdvisory, remote: remoteAdvisory, others: [recovered.advisory, webAdvisory, cutOffAdvisory]
@@ -677,7 +688,7 @@ public struct AccessibilityFetcher {
 
     // MARK: - Calibration over the raw tree payload
 
-    private static func calibrate(
+    static func calibrate(
         info: AnyObject,
         native: NativePortraitSize?,
         probe: @escaping CollapsedChildrenRecovery.PointProbe,
@@ -686,10 +697,17 @@ public struct AccessibilityFetcher {
     ) async -> OrientationCalibration {
         let roots = rawRoots(of: info)
         let display = rawDisplayFrame(in: roots)
+        var rects = rawDiscriminatorRects(in: roots, display: display)
+        if let input = LandscapeInputView(roots: roots, display: display) {
+            // The editor belongs to the app, even when its input view reports
+            // portrait frames. Trying the farthest keys first can use up all
+            // three probes before reaching a single app control.
+            rects = [input.editor] + rects.filter { $0 != input.editor && input.display.contains($0) }
+        }
         return await OrientationCalibrator.calibrate(
             native: native,
             uiScreenSize: display.map { (width: $0.width, height: $0.height) },
-            discriminators: rawDiscriminatorRects(in: roots, display: display),
+            discriminators: rects,
             probe: probe,
             logger: logger,
             authoritative: authoritative
