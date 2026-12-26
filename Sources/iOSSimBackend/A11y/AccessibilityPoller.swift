@@ -20,15 +20,26 @@ public struct AccessibilityPoller {
         let roots: [AccessibilityElement]
         let calibration: OrientationCalibration?
         let leftOut: [AccessibilityElement]
+        /// The size of the interface when the root element can have another one.
+        let interfaceSize: (width: Double, height: Double)?
 
-        init(roots: [AccessibilityElement], calibration: OrientationCalibration?, leftOut: [AccessibilityElement] = []) {
+        init(
+            roots: [AccessibilityElement], calibration: OrientationCalibration?, leftOut: [AccessibilityElement] = [],
+            interfaceSize: (width: Double, height: Double)? = nil
+        ) {
             self.roots = roots
             self.calibration = calibration
             self.leftOut = leftOut
+            self.interfaceSize = interfaceSize
         }
 
         @MainActor init(_ result: AccessibilityFetcher.FetchResult) throws {
-            self.init(roots: try AccessibilityFetcher.roots(of: result), calibration: result.calibration, leftOut: result.leftOut)
+            var interfaceSize: (width: Double, height: Double)?
+            // As in the outline: a rotated secondary display keeps its panel-portrait root frame.
+            if case .secondary = result.routing { interfaceSize = result.calibration?.uiScreenSize() }
+            self.init(
+                roots: try AccessibilityFetcher.roots(of: result), calibration: result.calibration, leftOut: result.leftOut,
+                interfaceSize: interfaceSize)
         }
     }
     typealias ScreenProvider = @MainActor (_ forceRefresh: Bool) async throws -> ScreenRead
@@ -122,7 +133,8 @@ public struct AccessibilityPoller {
             screenProvider: rootsProvider.map { provider in
                 { force in
                     let (roots, calibration) = try await provider(force)
-                    return ScreenRead(roots: roots, calibration: calibration)
+                    // The display is not known here, but the calibration has its size.
+                    return ScreenRead(roots: roots, calibration: calibration, interfaceSize: calibration?.uiScreenSize())
                 }
             },
             deepRead: deepRead,
@@ -168,7 +180,9 @@ public struct AccessibilityPoller {
                 }
             }
             do {
-                return ResolvedHIDTarget(target: try target(in: screen.roots), calibration: screen.calibration)
+                let found = try target(in: screen.roots)
+                if let place = offScreen(found, in: screen) { throw ElementResolutionError.offScreen(query, place) }
+                return ResolvedHIDTarget(target: found, calibration: screen.calibration)
             } catch ElementResolutionError.notFound(let kind, let value, _, _, _) where isLeftOut() {
                 throw ElementResolutionError.outOfReach(kind: kind, value: value)
             }
@@ -195,5 +209,22 @@ public struct AccessibilityPoller {
 
             throw lastError
         }
+    }
+
+    private static func offScreen(
+        _ target: AccessibilityTargetResolver.ResolvedTarget, in screen: ScreenRead
+    ) -> OffScreenTarget? {
+        let shown = AccessibilityTargetResolver.shownScreen(of: screen.roots)
+        // Without an app there is no screen to compare with.
+        guard shown.width > 0 else { return nil }
+        let frame = target.frame
+        return OffScreenTarget(
+            point: (target.x, target.y),
+            frame: Outline.Frame(
+                x: Int(frame.x.rounded()), y: Int(frame.y.rounded()),
+                width: Int(frame.width.rounded()), height: Int(frame.height.rounded())),
+            screen: screen.interfaceSize.map {
+                Outline.Frame(x: 0, y: 0, width: Int($0.width.rounded()), height: Int($0.height.rounded()))
+            } ?? shown)
     }
 }

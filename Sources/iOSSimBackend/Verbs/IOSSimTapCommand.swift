@@ -550,6 +550,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             throw AliasVerification.Failure("the screen changed during the live read")
         }
         let match = try verification.resolve(in: live)
+        try OffScreenTargetError.check(
+            match, point: touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y), screen: live.screen)
         // The probe said who is at the old centre. That is about this tap only
         // when it goes to the same point.
         let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
