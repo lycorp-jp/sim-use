@@ -10,6 +10,7 @@ package struct ScrollRegion {
     package var keyboard: CGRect?
     package var unlocatedKeyboard = false
     package var checkEdgeBands = false
+    package var controlRoles: Set<String> = []
     /// Look for panes side by side, because the platform does not report where the page scrolls.
     package var checkColumns = false
     /// Areas of the keyboard that can be in front of two panes, such as its suggestions.

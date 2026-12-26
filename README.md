@@ -367,6 +367,12 @@ if already visible) and `data.matches`. To tap a unique match, use its
 `aliases.at` number in a separate `sim-use tap @N`. A match means the outline
 shows the element. Another view can still block a tap. Verify the result.
 
+On iOS Simulator, a short swipe can open the row under your finger.
+If the swipe would end too close to that control, `scroll` tries to extend
+it inside the chosen area or start on text. If neither fits, it reports
+`scroll_region` without sending that swipe. Check `ui` and give a larger
+`--in` inside the list if possible.
+
 On iOS Simulator, an edge match beside a fixed control can trigger one
 shorter swipe to bring it into view. It counts against the limit. If the
 target still looks covered, the search fails without returning a number.

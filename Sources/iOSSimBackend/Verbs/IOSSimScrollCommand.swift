@@ -70,6 +70,7 @@ package struct IOSSimScrollCommand: SimUseExecutableCommand {
     static func scrollRegion(in roots: [AccessibilityElement]) -> ScrollRegion {
         var result = ScrollRegion()
         result.checkEdgeBands = true
+        result.controlRoles = AccessibilityElement.actionableTypes.union(["Slider", "TextArea"])
         result.checkColumns = true
         var suggestions = CGRect.null
         var stack = roots

@@ -322,7 +322,8 @@ package enum ScrollEngine {
             guard now() < deadline else { throw timeout() }
             try Task.checkCancellation()
             correction = blocked
-            let (from, to) = try ScrollRegion.stroke(in: area, direction: options.direction, short: blocked != nil, rows: rows)
+            let (from, to) = try current.region.plannedStroke(
+                in: area, direction: options.direction, rows: rows, outline: current.outline, correction: blocked)
             previous = current
             count += 1
             do {
