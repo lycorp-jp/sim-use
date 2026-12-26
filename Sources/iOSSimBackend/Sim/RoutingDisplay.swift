@@ -257,12 +257,16 @@ public enum RoutingDisplayResolver {
         sessionMonitor: ResizableAppSessionMonitor = .shared,
         topologyMonitor: SimulatorDisplayTopologyMonitor = .shared
     ) async -> RoutingDisplay {
-        let session = await sessionMonitor.state(for: udid, evidence: evidence, deviceSizedRoot: deviceSizedRoot)
         var topology = await topologyMonitor.state(for: udid, rootSize: rootSize)
-        // Display UUIDs change on every boot, and a single-display answer is
-        // kept for the life of the daemon: a session display the cached
-        // topology does not list means the simulator rebooted since. Read
-        // the topology again once (R158-04).
+        // `info appResize` can allocate the 8K canvas even when it returns
+        // “no session”. See docs/ai/010-display-routing/008-resize-discovery.md.
+        if topology.topology?.excludesResizeSession == true {
+            await sessionMonitor.invalidate(udid: udid)
+            return resolve(session: .inactive, topology: topology)
+        }
+        let session = await sessionMonitor.state(for: udid, evidence: evidence, deviceSizedRoot: deviceSizedRoot)
+        // Display UUIDs change on every boot. Refresh once if the session
+        // names a display missing from the cached topology (R158-04).
         if case .active(let resizable) = session,
            let cached = topology.topology, cached.display(uniqueID: resizable.displayUniqueID) == nil
         {

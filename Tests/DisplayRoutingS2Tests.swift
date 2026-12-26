@@ -335,7 +335,7 @@ struct RoutingDisplayRebootTests {
         }
     }
 
-    @Test("after a reboot the permanent single-display answer is refreshed once to find the new Resizable display")
+    @Test("after a reboot the cached single-display answer is refreshed once to find the new Resizable display")
     func rebootRefreshesForNewSessionDisplay() async throws {
         let oldBoot = try topology("iphone17")
         let oldResizable = try #require(oldBoot.displays.first { $0.kind == .virtual })
@@ -353,7 +353,7 @@ struct RoutingDisplayRebootTests {
         )
         let boots = Boots(before: oldBoot, after: newBoot)
         let topologies = SimulatorDisplayTopologyMonitor(probe: { _ in boots.probe() }, environment: [:])
-        // Warmed before the reboot: permanent single-display answer.
+        // Warmed before the reboot: cached single-display answer.
         _ = await topologies.state(for: "U")
         #expect(oldResizable.uniqueID != newResizableID)
 
