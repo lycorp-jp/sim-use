@@ -14,7 +14,7 @@ import iOSDeviceBackend
 // `@main` lives on a thin shim (`EntryPoint`) that intercepts a few
 // recognisable agent-typo mistakes before ArgumentParser sees them,
 // emits a "did you mean …?" redirect, then exits early. Everything
-// else falls through to `SimUse.main()` and the standard parser flow.
+// else falls through to `CommandLineEntry.run` and the standard parser flow.
 //
 // The daemon-side command parser (used by `DaemonDispatch.handle` when
 // the daemon server routes requests through ArgumentParser) is wired
@@ -55,7 +55,7 @@ enum EntryPoint {
 
         if let typed = CommandLine.arguments.dropFirst().first,
            let canonical = iOSOnlyVerbRedirects[typed] {
-            OutputStreamWriter.write("""
+            CommandLineEntry.exit(usageError: """
                 Error: `sim-use \(typed)` is not a top-level command. \
                 Did you mean `\(canonical)`?
 
@@ -67,8 +67,7 @@ enum EntryPoint {
 
                     \(canonical) \(CommandLine.arguments.dropFirst(2).joined(separator: " "))
 
-                """, to: .standardError)
-            Darwin.exit(64) // EX_USAGE
+                """)
         }
         let arguments = CommandLine.arguments.dropFirst()
         if SKILL_RELEASE, let verb = arguments.first, verb != "init", verb != "daemon",
@@ -79,7 +78,7 @@ enum EntryPoint {
                 _ = fputs(hint, stderr)
             }
         }
-        await SimUse.main()
+        await CommandLineEntry.run(SimUse.self)
     }
 
     @MainActor

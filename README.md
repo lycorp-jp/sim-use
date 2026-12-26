@@ -232,14 +232,20 @@ To install the bundled agent skill into your AI client's skill directory:
 ```bash
 sim-use init                        # auto-detect installed clients
 sim-use init --client claude        # non-interactive
+sim-use init --client codex         # ~/.codex/skills/sim-use (explicit only)
 sim-use init --dest .agents/skills  # project copy, updated manually
 sim-use init --print                # print skill content without installing
 sim-use init --uninstall --client claude
 ```
 
+Auto-detection checks only `~/.claude` and `~/.agents`. For a custom Codex
+home, use `sim-use init --dest "$CODEX_HOME/skills"` and update it manually.
+
 On macOS, a newer stable release refreshes unchanged copies in
 `~/.claude/skills/sim-use` and `~/.agents/skills/sim-use` on the first
-ordinary command. The CLI records each installation in
+ordinary command. It also refreshes unchanged copies installed with
+`--client codex`, but does not adopt existing manual copies in `~/.codex`.
+The CLI records each installation in
 `~/.sim-use/skills.json`. Keep this file and `skills.lock` local to this machine.
 It recognizes exact copies from releases v0.9.0 through v0.16.1. Python bytecode
 does not count as a local edit. Removing a copy keeps it uninstalled.
@@ -247,8 +253,7 @@ does not count as a local edit. Removing a copy keeps it uninstalled.
 The CLI leaves custom destinations, links below the home directory and local
 edits alone. An interactive terminal shows a reminder at most once per location
 and release. To replace a local copy, review and back up your changes first,
-then run `sim-use init --client claude --force` or
-`sim-use init --client agents --force`. Manage linked copies at their source.
+then run `sim-use init --client <client> --force` with `claude`, `agents` or `codex`. Manage linked copies at their source.
 
 Development builds and prereleases skip automatic updates. The CLI never
 downgrades a registered copy. Use `sim-use init --print` to inspect the
@@ -635,6 +640,11 @@ point in `ui`, for example when an iPhone app does not fill an iPad.
 
 ### Video streaming & recording
 
+For FFmpeg, use `--format h264` with `-f mpegts`. On both platforms, the
+default `mjpeg` stream starts with an HTTP status line and response headers.
+`ffmpeg -f mpjpeg` expects only the multipart body, so it cannot read this
+stream directly from a pipe or a saved file.
+
 ```bash
 # Native H.264 live stream (cross-platform) — the fastest path and the one to
 # reach for. H.264 in MPEG-TS on both platforms, with no host-side codec pass.
@@ -744,6 +754,8 @@ sim-use ui --deep-read on --device $UDID       # also the elements that apps giv
 ```
 
 The `--json` envelope carries the raw accessibility tree under `data.raw` by default; `--no-raw` drops it while keeping `outline` / `entries` / `lists` intact — prefer it in agent loops where the raw tree is only debugging ballast.
+
+With `--json`, a failure is one line on stdout too: `{"ok":false,"error":"…","hint":"…"}`. When the command line itself is wrong, such as an unknown flag or two targets, the envelope also has `"usage":true`, `hint` has the usage text, and the exit code is 64: nothing ran, so correct the command and do not retry it as it is. stderr has the same text as without `--json`.
 
 **Deep read (iOS simulator).** An app gives a test client more elements than it gives other clients: places on a map, segments, links in a text, parts of a date picker. `ui` reads that deeper tree too when the screen shows a sign of such elements, adds those that a hit-test finds on the screen, and prints a line such as `Deep read: tab; 5 elements confirmed`. This takes some hundred milliseconds more. `--deep-read on` reads it on each screen, for when you can see a control that `ui` does not list; `--deep-read off` never reads it. `wait`, `tap` and `ios batch` have the same option and use the value of your last `ui` by default. With `--json` the details are in `data.deepRead`. If the screen changes during the read (`screen_changed`), no deep elements are added. Wait for the transition to finish and run `sim-use ui --device "$UDID"` before using a number.
 

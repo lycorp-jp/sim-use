@@ -42,7 +42,7 @@ public enum JSONEnvelopeWriter {
     /// callers can use it inside their own `catch` blocks without
     /// nesting another `do`.
     /// An `ActionFailure` adds `sent`, and `settle` when the screen was
-    /// watched after the action.
+    /// watched after the action. A `UsageError` adds `usage: true`.
     public static func writeError(
         _ error: Error,
         processAdvisory: ProcessAdvisory? = nil,
@@ -91,6 +91,7 @@ public enum JSONEnvelopeWriter {
             hint: (error as? HintProviding)?.hint,
             sent: failure?.sent,
             settle: failure?.settle,
+            usage: error is UsageError ? true : nil,
             advisory: advisory,
             process: nonEmpty(processAdvisory),
             stats: stats
@@ -130,6 +131,7 @@ private struct ErrorEnvelope: Encodable {
     let hint: String?
     let sent: Bool?
     let settle: ActionObservation?
+    let usage: Bool?
     let advisory: CommandAdvisory?
     let process: ProcessAdvisory?
     let stats: OperationStats.Report?
@@ -141,10 +143,11 @@ private struct ErrorEnvelope: Encodable {
         if let hint { try container.encode(hint, forKey: .hint) }
         if let sent { try container.encode(sent, forKey: .sent) }
         if let settle { try container.encode(settle, forKey: .settle) }
+        if let usage { try container.encode(usage, forKey: .usage) }
         if let advisory { try container.encode(advisory, forKey: .advisory) }
         if let process { try container.encode(process, forKey: .process) }
         if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, error, hint, sent, settle, advisory, process, stats }
+    private enum CodingKeys: String, CodingKey { case ok, error, hint, sent, settle, usage, advisory, process, stats }
 }

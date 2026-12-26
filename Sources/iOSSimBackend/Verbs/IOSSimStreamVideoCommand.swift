@@ -71,7 +71,8 @@ public struct IOSSimStreamVideoCommand: SimUseExecutableCommand {
 
     public static let configuration = CommandConfiguration(
         commandName: "stream-video",
-        abstract: "Stream simulator video to stdout"
+        abstract: "Stream simulator video to stdout",
+        discussion: StreamVideoHelp.discussion
     )
 
     @OptionGroup public var device: DeviceOptions

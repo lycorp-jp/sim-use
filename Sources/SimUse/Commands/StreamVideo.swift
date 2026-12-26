@@ -35,7 +35,8 @@ struct StreamVideo: SimUseExecutableCommand {
 
     static let configuration = CommandConfiguration(
         commandName: "stream-video",
-        abstract: "Stream live video from the device display to stdout"
+        abstract: "Stream live video from the device display to stdout",
+        discussion: StreamVideoHelp.discussion
     )
 
     @OptionGroup var device: DeviceOptions
