@@ -19,6 +19,7 @@ reports the place of the click. Left, centre and right give the same edge.
 | iPhone SE (3rd generation), iOS 26.5 | 620 of 667 | 47 |
 | iPhone 17, iOS 27.2 | 827 of 874 | 47 |
 | iPhone 16 Pro, iOS 18.5 | 826 of 874 | 48 |
+| iPhone Duo, open, iOS 27.2 | 904 of 951 | 47 |
 
 - In landscape the toolbar is at the top, and the page gets every touch down to
   10 points from the bottom (iPhone 17 Pro, iOS 26.5; iPhone 17, iOS 27.2).
@@ -40,9 +41,9 @@ true:
   page.
 - `ShareButton` and `OpenInSafariButton` are not in the tree. The open toolbar
   has both.
-- The screen is in portrait and narrower than 500 points. The tree is the same in
-  landscape and on an iPad, so only the size tells them apart. An iPhone is at
-  most 440 points wide.
+- The root of the tree is in portrait and narrower than 700 points. The tree is the
+  same in landscape and on an iPad, so only the size tells them apart. The open
+  iPhone Duo is 669 points wide, and an iPad mini 744.
 
 ## Results
 
@@ -51,15 +52,17 @@ then a tap on its number.
 
 | | Before | After |
 | --- | --- | --- |
-| The page got the tap | 0 of 4, all reported success | 5 of 5, one more scroll each |
-
-"Before" is main at `0bdc24a`, which does not have the rule for Safari.
+| The page got the tap | 0 of 4 on main at `c532f97`, all reported success | 5 of 5, one more scroll each |
 
 ## Known limits
 
 - In a narrow window on an iPad, the toolbar is at the bottom as on an iPhone.
   `ui` gives the size of the whole screen there and did not list the page, so the
   rule does not apply. The strip was not measured.
-- The closed iPhone Duo was not measured. The rule applies there in portrait. The
-  open one is wider than 500 points, so it does not.
+- On the iPhone Duo the toolbar can be at the right: closed, and open in landscape.
+  Only the address bar at the top collapses then, and the buttons stay in the tree,
+  so the rule does not apply. The first tap on most of the page only opens the
+  address bar (closed in portrait: the last 470 of 678 points), and the command
+  reports success. To leave out so much of the page is not a solution, so this needs
+  another change.
 - A tap at coordinates is not changed.

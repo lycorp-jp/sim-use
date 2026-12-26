@@ -20,8 +20,9 @@ enum CollapsedAddressBar {
     static let safariViewStrip: CGFloat = 48
 
     /// On an iPad and in landscape the page gets the touches at the bottom too. The tree is the
-    /// same there, so only the size tells them apart: an iPhone is at most 440 points wide.
-    private static let maxPhoneWidth: CGFloat = 500
+    /// same there, so only the size of its root tells them apart: the open iPhone Duo is 669 points
+    /// wide, and the narrowest iPad 744.
+    private static let maxPhoneWidth: CGFloat = 700
 
     /// `roots` without the elements of the page whose centre is in the strip, and their number.
     static func leaveOut(of roots: [[String: Any]], display: CGRect) -> (roots: [[String: Any]], count: Int) {

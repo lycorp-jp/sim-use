@@ -59,6 +59,8 @@ struct CollapsedAddressBarTests {
     @Test("with the toolbar collapsed, the elements in the strip at the bottom are left out", arguments: [
         (CGRect(x: 0, y: 0, width: 402, height: 874), 63.85 as CGFloat, [825, 826, 864] as [CGFloat]),
         (CGRect(x: 0, y: 0, width: 375, height: 667), 23.15, [618, 619, 657]),
+        // The open iPhone Duo.
+        (CGRect(x: 0, y: 0, width: 669, height: 951), 63.85, [902, 903, 941]),
     ])
     func safariView(display: CGRect, label: CGFloat, rows: [CGFloat]) {
         let result = labels(urlLabel(y: label), rows, display: display)
@@ -70,8 +72,11 @@ struct CollapsedAddressBarTests {
     func safariViewOpen(button: String) {
         let toolbar = node("AXGroup", "Toolbar", CGRect(x: 0, y: 791, width: 402, height: 83))
             .merging(["children": [node("AXButton", "Share", CGRect(x: 180, y: 800, width: 44, height: 44), id: button)]]) { $1 }
-        let app: [String: Any] = ["role": "AXApplication", "children": [urlLabel(y: 63.85), toolbar, row(864)]]
-        #expect(CollapsedAddressBar.leaveOut(of: [app], display: phone).count == 0)
+        // The open iPhone Duo in landscape can have a portrait root. Its buttons stay at the right.
+        for (display, y) in [(phone, 864 as CGFloat), (CGRect(x: 0, y: 0, width: 669, height: 951), 941)] {
+            let app: [String: Any] = ["role": "AXApplication", "children": [urlLabel(y: 63.85), toolbar, row(y)]]
+            #expect(CollapsedAddressBar.leaveOut(of: [app], display: display).count == 0)
+        }
     }
 
     @Test("landscape and an iPad have no strip, and a page can use the identifier itself")
