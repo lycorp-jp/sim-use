@@ -22,12 +22,16 @@ when it is killed. So this needs a suspended CLI or another program on the socke
 - The daemon waits at most 2 s for a complete request. The time is for the whole
   request, so a client that sends one byte at a time does not get more. Then the
   daemon writes a line to its log and closes the connection, without executing
-  what it got.
+  what it got. A request must end with its newline, also when the client closes
+  the connection.
 - When the write of a request fails, the CLI sends it once more to the same
   daemon. Before, it always removed the socket and started a new daemon. With
   the limit, a CLI that was suspended for more than 2 s would leave a healthy
   daemon without a socket until its idle timeout. A failed write means that the
   daemon did not get the newline, so nothing is executed twice.
+- When the second write fails too, the CLI reports that the command was not
+  executed, and leaves the socket. It starts a new daemon only when it cannot
+  connect.
 
 ## Decisions
 

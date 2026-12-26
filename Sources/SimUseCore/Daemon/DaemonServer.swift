@@ -207,13 +207,13 @@ public final class DaemonServer {
 
         let received: Data?
         do {
-            received = try DaemonSocket.readLine(fd: fd, timeout: requestTimeout)
+            received = try DaemonSocket.readRequest(fd: fd, timeout: requestTimeout)
         } catch {
-            logInfo("sim-use-daemon: no complete request after \(requestTimeout) (conn=\(connectionId)), closing")
+            logInfo("sim-use-daemon: no complete request (conn=\(connectionId), limit=\(requestTimeout)): \(error); closing")
             return
         }
         guard let line = received, !line.isEmpty else {
-            logInfo("sim-use-daemon: empty request (conn=\(connectionId)), closing")
+            logInfo("sim-use-daemon: empty or incomplete request (conn=\(connectionId)), closing")
             return
         }
         logInfo("sim-use-daemon: received request (conn=\(connectionId), \(line.count) bytes)")

@@ -137,17 +137,24 @@ public enum DaemonSocket {
     /// one-request-per-connection, so discarding anything past the
     /// first `\n` is safe.
     public static func readLine(fd: Int32, limit: Int = 8 * 1024 * 1024) -> Data? {
-        try? readLine(fd: fd, limit: limit, deadline: nil)
+        (try? read(fd: fd, limit: limit, deadline: nil))?.data
     }
 
-    /// Like `readLine(fd:limit:)`, but throws `ETIMEDOUT` when the whole line
-    /// is not there after `timeout`. The time does not start again with each
-    /// byte.
-    static func readLine(fd: Int32, limit: Int = 8 * 1024 * 1024, timeout: Duration) throws -> Data? {
-        try readLine(fd: fd, limit: limit, deadline: .now + timeout)
+    /// Reads the request of a client. Unlike `readLine(fd:limit:)`, it returns
+    /// nil for a line that has no `\n` at the end of the input or at `limit`.
+    /// The client relies on this: when its write fails, the last byte is
+    /// missing, so the command was not executed.
+    ///
+    /// Throws `ETIMEDOUT` when the line is not complete after `timeout`. The
+    /// time does not start again with each byte.
+    static func readRequest(fd: Int32, limit: Int = 8 * 1024 * 1024, timeout: Duration) throws -> Data? {
+        let line = try read(fd: fd, limit: limit, deadline: .now + timeout)
+        return line.isComplete ? line.data : nil
     }
 
-    private static func readLine(fd: Int32, limit: Int, deadline: ContinuousClock.Instant?) throws -> Data? {
+    private static func read(
+        fd: Int32, limit: Int, deadline: ContinuousClock.Instant?
+    ) throws -> (data: Data?, isComplete: Bool) {
         var buf = Data()
         buf.reserveCapacity(4096)
         var chunk = [UInt8](repeating: 0, count: 8192)
@@ -157,19 +164,19 @@ public enum DaemonSocket {
                 Darwin.read(fd, ptr.baseAddress, ptr.count)
             }
             if n == 0 {
-                return buf.isEmpty ? nil : buf
+                return (buf.isEmpty ? nil : buf, false)
             }
             if n < 0 {
                 if errno == EINTR { continue }
-                return nil
+                return (nil, false)
             }
             if let newlineIndex = chunk.prefix(n).firstIndex(of: 0x0A) {
                 buf.append(contentsOf: chunk[0..<newlineIndex])
-                return buf
+                return (buf, true)
             }
             buf.append(contentsOf: chunk[0..<n])
         }
-        return buf
+        return (buf, false)
     }
 
     private static func waitForInput(fd: Int32, until deadline: ContinuousClock.Instant) throws {
@@ -180,8 +187,10 @@ public enum DaemonSocket {
             // Rounded up, so the last part of a millisecond does not spin.
             let milliseconds = Int32(clamping: Int64((left / .milliseconds(1)).rounded(.up)))
             let result = poll(&pfd, 1, milliseconds)
-            // A closed peer or a broken socket is for the read to report.
-            if result > 0 || (result < 0 && errno != EINTR) { return }
+            // Also for a closed peer, which the read reports.
+            if result > 0 { return }
+            // The read has no limit of its own, so it must not run after this.
+            if result < 0, errno != EINTR { throw DaemonSocketError(op: "poll", errno: errno) }
         }
     }
 

@@ -90,9 +90,15 @@ public enum DaemonClient {
                     // does that to a client that is too slow, for example one
                     // that was suspended. Such a daemon is healthy: a new one
                     // would take its socket and leave it running until its
-                    // idle timeout. Only when this fails too, respawn.
+                    // idle timeout. A daemon that is gone refuses the second
+                    // connection, and the respawn below handles that.
                     trace("write failed; connecting to the same daemon again")
-                    return try await send()
+                    do {
+                        return try await send()
+                    } catch let error as DaemonClientError {
+                        guard case .transportFailure("write", _, _) = error else { throw error }
+                        throw DaemonClientError.notDelivered(underlying: error)
+                    }
                 }
             } catch {
                 switch classifyFastPathFailure(error) {
@@ -559,6 +565,9 @@ public enum DaemonClientError: Error, CustomStringConvertible, HintProviding {
     /// The command may or may not have executed, so the client did not
     /// resend it — the caller decides.
     case ambiguousExecution(underlying: Error)
+    /// The daemon accepts connections, but closed each one before it had the
+    /// whole request. The command was not executed.
+    case notDelivered(underlying: Error)
 
     public var description: String {
         switch self {
@@ -580,6 +589,9 @@ public enum DaemonClientError: Error, CustomStringConvertible, HintProviding {
             return "The command reached the sim-use daemon but no valid response came back "
                 + "(\(err.localizedDescription)). It may or may not have executed; "
                 + "sim-use did not resend it to avoid running a side-effecting command twice."
+        case .notDelivered(let err):
+            return "The sim-use daemon closed the connection twice before it had the whole command "
+                + "(\(err.localizedDescription)). The command was not executed."
         }
     }
 
@@ -596,6 +608,8 @@ public enum DaemonClientError: Error, CustomStringConvertible, HintProviding {
             return "Re-observe the screen with `sim-use ui` to check whether the command took "
                 + "effect, then retry only if it did not. sim-use avoids automatic retries here "
                 + "so a tap/type/swipe is never applied twice."
+        case .notDelivered:
+            return "Run the command again. It had no effect, so this cannot apply it twice."
         default:
             return nil
         }

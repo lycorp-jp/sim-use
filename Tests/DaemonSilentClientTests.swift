@@ -134,36 +134,63 @@ struct DaemonSilentClientTests {
         }
     }
 
+    @Test("a line without its newline is not a request", arguments: [false, true])
+    func noNewline(atLimit: Bool) throws {
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        defer { fds.forEach { Darwin.close($0) } }
+        let request = try JSONEncoder().encode(DaemonRequest(cmd: "_stop"))
+        #expect(DaemonSocket.writeAll(fd: fds[0], data: request).ok)
+        if !atLimit { shutdown(fds[0], SHUT_WR) }
+        let limit = atLimit ? request.count : 1_000_000
+        #expect(try DaemonSocket.readRequest(fd: fds[1], limit: limit, timeout: .seconds(30)) == nil)
+    }
+
     /// A client that was suspended between the connect and the write finds its
     /// connection closed. The daemon is healthy, and a new one would take its
     /// socket and leave it running.
-    @Test("a client whose write fails goes to the same daemon again")
-    func writeAgain() async throws {
+    @Test("a client whose write fails goes to the same daemon again, once", arguments: [1, 2])
+    func writeAgain(dropped: Int) async throws {
         let directory = URL(fileURLWithPath: "/tmp/sim-use-silent-\(UUID().uuidString.prefix(6))", isDirectory: true)
         let paths = DaemonPaths(udid: "TEST-SILENT", baseDirectory: directory)
         try paths.ensureBaseDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let listener = try DaemonSocket.listen(path: paths.socketURL.path)
         defer { Darwin.close(listener) }
-        _ = fcntl(listener, F_SETFL, fcntl(listener, F_GETFL, 0) & ~O_NONBLOCK)
+        let flags = fcntl(listener, F_GETFL, 0)
+        _ = fcntl(listener, F_SETFL, flags & ~O_NONBLOCK)
         try paths.writePidfile(getpid())
         Thread.detachNewThread {
-            // The version probe, the request that is dropped, and the one after it.
-            for turn in 0..<3 {
+            // The version probe, the dropped requests, and the one after them.
+            for turn in 0...(dropped == 1 ? 2 : dropped) {
                 let connection = Darwin.accept(listener, nil, nil)
                 guard connection >= 0 else { return }
                 if turn == 0 { _ = DaemonSocket.readLine(fd: connection) }
-                if turn == 2, let line = DaemonSocket.readLine(fd: connection),
-                   let request = try? JSONDecoder().decode(DaemonRequest.self, from: line) {
-                    DaemonSocket.writeAll(fd: connection, data: Data(#"{"ok":true,"cmd":"\#(request.cmd)"}"#.utf8) + Data("\n".utf8))
+                if turn > dropped, DaemonSocket.readLine(fd: connection) != nil {
+                    DaemonSocket.writeAll(fd: connection, data: Data("{\"ok\":true}\n".utf8))
                 }
                 Darwin.close(connection)
             }
         }
         // More than the socket holds, so the write cannot end before the close.
-        let answer = try await DaemonClient.invoke(
-            command: "tap", args: [String(repeating: "x", count: 4_000_000)], udid: "TEST-SILENT", baseDirectory: directory)
-        #expect(String(decoding: answer, as: UTF8.self).contains(#""cmd":"tap""#))
+        func tap() async throws -> Data {
+            try await DaemonClient.invoke(
+                command: "tap", args: [String(repeating: "x", count: 4_000_000)], udid: "TEST-SILENT", baseDirectory: directory)
+        }
+        if dropped == 1 {
+            #expect(String(decoding: try await tap(), as: UTF8.self) == "{\"ok\":true}")
+        } else {
+            let error = await #expect(throws: DaemonClientError.self) { try await tap() }
+            guard case .notDelivered = error else {
+                Issue.record("expected .notDelivered, got \(String(describing: error))")
+                return
+            }
+            #expect(error?.description.contains("was not executed") == true)
+            // No third connection.
+            _ = fcntl(listener, F_SETFL, flags | O_NONBLOCK)
+            #expect(Darwin.accept(listener, nil, nil) == -1)
+        }
         #expect(paths.readPidfile() == getpid())
+        #expect(FileManager.default.fileExists(atPath: paths.socketURL.path))
     }
 }
