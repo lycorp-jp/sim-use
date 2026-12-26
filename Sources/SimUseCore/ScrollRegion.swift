@@ -194,7 +194,9 @@ package struct ScrollRegion {
         let dx = direction == .right ? area.width * factor : direction == .left ? -area.width * factor : 0
         let dy = direction == .down ? area.height * factor : direction == .up ? -area.height * factor : 0
         let middle = CGPoint(x: area.midX + dx, y: area.midY + dy)
-        let start = rows.map { nearest(to: middle, in: $0) }.min { distance($0, middle) < distance($1, middle) } ?? middle
+        let end = CGPoint(x: area.midX - dx, y: area.midY - dy)
+        let starts = rows.map { nearest(to: middle, in: $0) }
+        guard let start = starts.min(by: { distance($0, middle) < distance($1, middle) }) else { return (middle, end) }
         // The last points of a rectangle are not inside it, and can be outside the screen.
         return (start, nearest(to: CGPoint(x: start.x - 2 * dx, y: start.y - 2 * dy), in: area))
     }

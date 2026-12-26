@@ -196,6 +196,10 @@ struct ScrollColumnTests {
         }
         let (start, end) = try ScrollRegion.stroke(in: area, direction: direction, rows: [row])
         #expect(row.contains(start) && area.contains(end) && start != end)
+
+        // Without joined lists, a small area keeps its points near the edge.
+        let small = try ScrollRegion.stroke(in: CGRect(x: 0, y: 0, width: 24, height: 24), direction: direction)
+        #expect([small.0.x, small.0.y, small.1.x, small.1.y].sorted() == [6, 12, 12, 18])
     }
 
     @Test func aGridBesideAnEmptyPaneScrolls() async throws {
