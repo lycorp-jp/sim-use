@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import Testing
+
+/// Runs the built CLI: the envelope of a usage error comes from the entry point.
+@Suite("Usage error envelope")
+struct UsageEnvelopeTests {
+    private struct Result {
+        let code: Int32, stdout: String, stderr: String
+    }
+
+    private func run(_ arguments: [String]) throws -> Result {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
+        process.arguments = arguments
+        let output = Pipe(), errors = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = errors
+        try process.run()
+        let stdout = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let stderr = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return Result(code: process.terminationStatus, stdout: stdout, stderr: stderr)
+    }
+
+    @Test("--json gives one envelope line, the usage text and exit code 64", arguments: [
+        // The surfaces of GitHub #125
+        (["ios", "describe-ui", "--max-probes=-1", "--json"], "--max-probes must be non-negative.", "sim-use ios describe-ui"),
+        (["ios", "tap", "--json"], "Either provide", "sim-use ios tap"),
+        (["tap", "@1", "--id", "x", "--json"], "Alias '@1' cannot be combined with --id.", "sim-use tap"),
+        (["android", "swipe", "--json"], "Specify swipe coordinates", "sim-use android swipe"),
+        (["ios-device", "ui", "--concurrency", "0", "--json"], "--concurrency must be greater than zero", "sim-use ios-device ui"),
+        // Errors of the parser itself
+        (["devices", "--json", "--bad"], "Unknown option '--bad'", "sim-use devices"),
+        (["tap", "--json", "--label"], "Missing value for '--label", "sim-use tap"),
+        (["swipe", "--start-x", "abc", "--json"], "The value 'abc' is invalid", "sim-use swipe"),
+        (["--json", "tap", "@1"], "Unknown option '--json'", "sim-use <subcommand>"),
+        (["no-such-command", "--json"], "Unknown option '--json'", "sim-use <subcommand>"),
+        // The only verb that refuses --json. No video has been written yet.
+        (["stream-video", "--json"], "--json is not available on stream-video", "sim-use stream-video"),
+        // Never gets to the parser
+        (["key", "40", "--json"], "Did you mean `sim-use ios key`?", "sim-use ios key 40 --json"),
+    ])
+    func envelope(arguments: [String], error: String, hint: String) throws {
+        let result = try run(arguments)
+        #expect(result.code == 64)
+        #expect(result.stderr.hasPrefix("Error: "))
+        #expect(result.stdout.hasSuffix("}\n"))
+        #expect(result.stdout.filter { $0 == "\n" }.count == 1)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
+        #expect(Set(json.keys) == ["ok", "error", "hint", "usage"])
+        #expect(json["ok"] as? Bool == false)
+        #expect(json["usage"] as? Bool == true)
+        #expect((json["error"] as? String)?.contains(error) == true)
+        #expect((json["hint"] as? String)?.contains(hint) == true)
+    }
+
+    @Test("without a request for JSON, stdout stays empty and stderr is the same", arguments: [
+        (["tap", "@1", "--id", "x"], []),
+        // After the terminator it is text to type.
+        (["type", "--bad"], ["--", "--json"]),
+    ])
+    func plainText(arguments: [String], rest: [String]) throws {
+        let plain = try run(arguments + rest)
+        #expect(plain.code == 64)
+        #expect(plain.stdout.isEmpty)
+        #expect(try run(arguments + ["--json"] + rest).stderr == plain.stderr)
+    }
+
+    @Test("--help and --version stay plain text", arguments: ["--help", "--version"])
+    func cleanExit(flag: String) throws {
+        let result = try run(["tap", "--json", flag])
+        #expect(result.code == 0)
+        #expect(!result.stdout.isEmpty && !result.stdout.hasPrefix("{"))
+        #expect(result.stderr.isEmpty)
+    }
+}
