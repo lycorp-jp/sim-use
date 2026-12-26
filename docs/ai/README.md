@@ -37,7 +37,7 @@ docs/ai/NNN-<slug>/
 
 | # | Entry | Anchor | Topic |
 | --- | --- | --- | --- |
-| 001 | [daemon-and-hid-lifecycle](001-daemon-and-hid-lifecycle/000-design.md) | 2026-06-05 | Per-device daemon: no double delivery, idle timer, boot-identity and transport-window gates on HID reuse, version and connection-identity gates. Amendment: [HID from short-lived processes on dtuhidd](001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md) (#154), [batch retry policy](011-device-hub-paste/005-batch-retry-policy.md) (#172), [no-daemon DTUHID refusal](001-daemon-and-hid-lifecycle/002-no-daemon-dtuhid-refusal.md) (#175), [concurrent dtuhidd peer](001-daemon-and-hid-lifecycle/003-dtuhidd-concurrent-peer.md) |
+| 001 | [daemon-and-hid-lifecycle](001-daemon-and-hid-lifecycle/000-design.md) | 2026-06-05 | Per-device daemon: no double delivery, idle timer, boot-identity and transport-window gates on HID reuse, version and connection-identity gates. Amendment: [HID from short-lived processes on dtuhidd](001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md) (#154), [batch retry policy](011-device-hub-paste/005-batch-retry-policy.md) (#172), [no-daemon DTUHID refusal](001-daemon-and-hid-lifecycle/002-no-daemon-dtuhid-refusal.md) (#175), [concurrent dtuhidd peer](001-daemon-and-hid-lifecycle/003-dtuhidd-concurrent-peer.md), [silent client](001-daemon-and-hid-lifecycle/004-silent-client.md) |
 | 002 | [ios-orientation-self-calibration](002-ios-orientation-self-calibration/000-design.md) | 2026-07-08 | AX-to-HID coordinate calibration for rotated simulators (#34, #38; downscaled devices #90, #92). Amendment: [gesture presets and `--coordinate-space`](002-ios-orientation-self-calibration/001-gesture-presets-and-coordinate-space.md) (#73, #74, #144) |
 | 003 | [e2e-confidence-suite](003-e2e-confidence-suite/000-design.md) | 2026-07-11 | Layered E2E and agent-eval suites, gating model, pre-release checklist |
 | 004 | [tap-optiongroup-consolidation](004-tap-optiongroup-consolidation/000-plan.md) | 2026-07-13 | Shared OptionGroups for the tap family; no more field-by-field forwarder copies |
@@ -91,6 +91,7 @@ docs/ai/NNN-<slug>/
 | 058 | [landscape-alert](058-landscape-alert/000-plan.md) | 2026-12-26 | Put the elements of a system alert at their visible place on a landscape screen. |
 | 059 | [orientation-from-simctl](059-orientation-from-simctl/000-plan.md) | 2026-12-26 | Ask simctl for the orientation when hit-tests and CoreDevice cannot give it. |
 | 060 | [duo-landscape-alert](060-duo-landscape-alert/000-plan.md) | 2026-12-26 | Put the elements of a system alert at their visible place on the open iPhone Duo in landscape. |
+| 061 | [duo-unturned-tree](061-duo-unturned-tree/000-plan.md) | 2026-12-26 | Put the elements of the home screen and other system screens at their visible place on the open iPhone Duo in landscape. |
 
 ## History
 

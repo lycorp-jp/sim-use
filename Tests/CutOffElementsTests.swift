@@ -244,8 +244,8 @@ struct CutOffElementsTests {
     func failedSearch() async throws {
         struct Failure: Error {}
         let result = try await AccessibilityRead.run {
-            try await CutOffElements.leaveOut(of: [node("App", y: 0, children: [node("A", y: 40)])], logger: SimUseLogger()) {
-                try await AccessibilityRead.requests(udid: "U") { throw Failure() }
+            try await CutOffElements.leaveOut(of: [node("App", y: 0, children: [node("A", y: 40)])], udid: "U", logger: SimUseLogger()) {
+                throw Failure()
             }
         }
         #expect(CutOffElements.leafCount(of: result.roots) == 1)
@@ -256,8 +256,8 @@ struct CutOffElementsTests {
     func searchWithoutAnswer() async {
         await #expect(throws: AccessibilityNoAnswerError(udid: "U", detail: "No answer.")) {
             try await AccessibilityRead.run {
-                _ = try await CutOffElements.leaveOut(of: [node("App", y: 0, children: [node("A", y: 40)])], logger: SimUseLogger()) {
-                    try await AccessibilityRead.requests(udid: "U") { throw CLIError(errorDescription: "No answer.") }
+                _ = try await CutOffElements.leaveOut(of: [node("App", y: 0, children: [node("A", y: 40)])], udid: "U", logger: SimUseLogger()) {
+                    throw CLIError(errorDescription: "No answer.")
                 }
             }
         }
