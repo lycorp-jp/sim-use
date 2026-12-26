@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import CoreGraphics
 @testable import iOSSimBackend
+import SimUseCore
 import Testing
 
 @MainActor @Suite("The collapsed address bar of Safari")
@@ -51,6 +52,22 @@ struct CollapsedAddressBarTests {
     }
 
     // MARK: SFSafariViewController
+
+    @Test("the advisory about the bar comes before the one about remote content, and no other order changes")
+    func advisoryOrder() {
+        func advisory(_ message: String) -> CommandAdvisory { CommandAdvisory(kind: .cutOffElements, message: message) }
+        let bar = advisory("bar"), remote = advisory("remote"), frames = advisory("frames"), web = advisory("web"), cutOff = advisory("cut off")
+        func shown(_ bar: CommandAdvisory?, _ remote: CommandAdvisory?, _ others: [CommandAdvisory?]) -> String? {
+            CollapsedAddressBar.advisory(bar, remote: remote, others: others)?.message
+        }
+        #expect(shown(bar, remote, [frames, web, cutOff]) == "bar")
+        #expect(shown(nil, remote, [frames, web, cutOff]) == "remote")
+        #expect(shown(bar, nil, [frames, web, cutOff]) == "frames")
+        #expect(shown(bar, nil, [nil, web, cutOff]) == "web")
+        #expect(shown(bar, nil, [nil, nil, cutOff]) == "bar")
+        #expect(shown(nil, nil, [nil, nil, cutOff]) == "cut off")
+        #expect(shown(nil, nil, [nil, nil, nil]) == nil)
+    }
 
     private func urlLabel(y: CGFloat, traits: [String] = []) -> [String: Any] {
         node("AXGenericElement", "Address", CGRect(x: 175, y: y, width: 51, height: 14), id: "URL", traits: traits)

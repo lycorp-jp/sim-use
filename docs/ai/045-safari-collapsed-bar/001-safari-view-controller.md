@@ -34,7 +34,9 @@ measurement had both and gave 57 points for iPhone SE and 53 for landscape.
 ## Decision
 
 Elements of the page whose centre is in the last 48 points of the screen are
-left out, with the advisory of 000. This needs no request. All of these must be
+left out, with the advisory of 000. This needs no request. A read gives only one
+advisory, and in this container each read has the one about remote content. So the
+one about the left-out elements comes before that one. No other order changes. All of these must be
 true:
 
 - The tree has the label with the identifier `URL`, and it is not a part of the
