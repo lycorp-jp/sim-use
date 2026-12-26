@@ -1,4 +1,4 @@
-# 034/004 — A target around the only list
+# 034/004 — A target around the rows of a list
 
 When the platform reports no scroll container, the area is the visible rows of
 the list. `--until` looked only there. A link in the footer of the page was on the
@@ -29,24 +29,33 @@ The cost is that a row further down with the same label, for example the label o
 the page title, is no longer found first. `--in` with the area of the list, or
 `--element-type`, finds it.
 
-The rule applies to elements inside the area too. A row that is cut off keeps its
-full frame, which can cover a fixed button below the list. Before, the search
-found that button after some swipes and not after others.
+The last two rules apply inside the area too. A row that is cut off keeps its full
+frame, which can cover a tab or a fixed button below the list. Before, the search
+found that button after some swipes and not after others. To compare an element with
+the first screen, the engine uses all that a selector can ask for, and only the
+elements that were visible there, not one behind the keyboard.
 
 iOS gives a tab the role `RadioButton` in a region `Group`, so the check for a bar
-now includes the role. [003](003-joined-lists.md) uses the same check.
+now includes the role. A bar inside a row's frame does not count, but a segment
+between two rows does.
 
-Nothing changes with a scroll container, as on most Android pages, with `--in`, or
-on a page with panes. The area, the swipe and the number of reads stay the same.
+Joined lists ([003](003-joined-lists.md)) follow the same rules, also on the first
+screen, where a tab counted before.
+
+Nothing changes on a page without a list, with a scroll container, as on most
+Android pages, with `--in`, or with panes. The area, the swipe and the number of
+reads stay the same.
 
 ## Limits
 
 - A segmented control has the same role as a tab, so its segments do not count
   outside the rows.
 - A bar without a role or region of its own counts as an element of the page.
+- On the first screen, a fixed button that a cut-off row covers is found without the
+  mark, because an element inside a row looks the same.
 
 ## Checks
 
 [ScrollEngineTests](../../../Tests/SimUseCoreTests/ScrollEngineTests.swift) covers
-each row of the table, a title with the label of a row, and bars that a cut-off
-row covers.
+each row of the table, a title with the label of a row, bars that a cut-off row
+covers, a row that was behind the keyboard, and a page without a list.
