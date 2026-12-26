@@ -41,7 +41,8 @@ public struct DescribeUIResult: Codable, Equatable, Sendable {
     /// detected — Codable omits the key in that case, keeping it additive.
     public let crashDialog: CrashDialogSignal?
     /// `true` when a list or page has content below the screen; the last line of `outline`
-    /// says the same. The key is absent otherwise, which is no proof of the end. Android only.
+    /// says the same. The key is absent otherwise, which is no proof of the end. Not on a
+    /// physical iOS device.
     public let moreBelow: Bool?
 
     public init(

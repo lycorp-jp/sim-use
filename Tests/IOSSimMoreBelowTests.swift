@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+@testable import iOSSimBackend
+@testable import SimUseCore
+import CoreGraphics
+import Foundation
+import Testing
+
+/// `ui` says that a list goes on below the screen (docs/ai/065).
+@Suite("More below on an iOS Simulator")
+@MainActor
+struct IOSSimMoreBelowTests {
+    private func node(
+        _ type: String, _ label: String, _ frame: (Double, Double, Double, Double), traits: [String] = [], children: [[String: Any]] = []
+    ) -> [String: Any] {
+        ["type": type, "AXLabel": label, "traits": traits, "children": children,
+         "frame": ["x": frame.0, "y": frame.1, "width": frame.2, "height": frame.3]]
+    }
+
+    private func row(_ index: Int, y: Double, x: Double = 0, width: Double = 402) -> [String: Any] {
+        node("Button", "Row \(index)", (x, y, width, 60))
+    }
+
+    private func hint(_ children: [[String: Any]], hiddenBelow: [CGRect] = [], appPackage: String = "com.example.app") throws -> String? {
+        let data = try JSONSerialization.data(withJSONObject: [node("Application", "App", (0, 0, 402, 874), children: children)])
+        let roots = try JSONDecoder().decode([AccessibilityElement].self, from: data)
+        return IOSSimMoreBelow.hint(
+            roots: roots, hiddenBelow: hiddenBelow, outline: OutlineFormatter.render(tree: roots), appPackage: appPackage)
+    }
+
+    @Test("a row that the lower edge cuts")
+    func cutByEdge() throws {
+        #expect(try hint([row(0, y: 200), row(1, y: 840)]) == "More below: `sim-use scroll down`.")
+        // It ends at the edge.
+        #expect(try hint([row(0, y: 200), row(1, y: 814)]) == nil)
+        #expect(try hint([row(0, y: 200), row(1, y: 814.6)]) == nil)
+    }
+
+    @Test("a hidden element below the visible ones")
+    func hidden() throws {
+        let rows = [row(0, y: 200), row(1, y: 300)]
+        #expect(try hint(rows, hiddenBelow: [CGRect(x: 0, y: 880, width: 402, height: 60)]) != nil)
+        // On the next page of a pager.
+        #expect(try hint(rows, hiddenBelow: [CGRect(x: 402, y: 880, width: 402, height: 60)]) == nil)
+        #expect(try hint(rows) == nil)
+    }
+
+    @Test("no hint on screens where the sign is not reliable")
+    func excluded() throws {
+        let cut = row(1, y: 840)
+        #expect(try hint([cut], appPackage: "com.apple.springboard") == nil)
+        #expect(try hint([cut, node("StaticText", "Page", (0, 100, 402, 20), traits: ["WebContent"])]) == nil)
+        #expect(try hint([cut, node("Alert", "Delete?", (50, 300, 300, 200), children: [node("Button", "OK", (60, 400, 280, 44))])]) == nil)
+        // A background that is larger than the screen.
+        #expect(try hint([node("Image", "Background", (-250, -300, 900, 1500)), node("StaticText", "Title", (0, 400, 402, 20))]) == nil)
+        #expect(try hint([cut, node("Keyboard", "", (0, 560, 402, 314))]) == nil)
+    }
+
+    @Test("no hint when `scroll down` cannot choose an area, or takes another one")
+    func area() throws {
+        let lists = [(0.0, "Left"), (201, "Right")].map { node("ScrollArea", $0.1, ($0.0, 100, 201, 774), children: [row(0, y: 840, x: $0.0, width: 201)]) }
+        #expect(try hint(lists) == nil)
+        #expect(try hint([lists[0], row(1, y: 840, x: 201, width: 201)]) != nil)
+        #expect(try hint([node("ScrollArea", "Left", (0, 100, 201, 774), children: [row(0, y: 200, width: 201)]), row(1, y: 840, x: 201, width: 201)]) == nil)
+    }
+
+    // MARK: - The hidden element
+
+    private func hiddenBelow(_ frames: [CGRect], visible: Set<Int>, open: ClosedRange<CGFloat>) throws -> (frames: [CGRect], reads: Int) {
+        var found: [CGRect] = [], reads = 0
+        _ = try CutOffElements.find(
+            all: Array(frames.indices), visible: visible, display: CGRect(x: 0, y: 0, width: 402, height: 874),
+            frame: { reads += 1; return frames[$0] },
+            hitTest: { point in open.contains(point.y) ? frames.firstIndex { $0.contains(point) } : nil },
+            hiddenBelow: { found.append($0) })
+        return (found, reads)
+    }
+
+    private func column(from y: CGFloat, count: Int) -> [CGRect] {
+        (0..<count).map { CGRect(x: 0, y: y + CGFloat($0) * 60, width: 402, height: 60) }
+    }
+
+    @Test("the element after the visible ones is below the screen, or behind a bar at its end")
+    func boundary() throws {
+        let rows = column(from: 634, count: 8)
+        #expect(try hiddenBelow(rows, visible: [0, 1, 2, 3], open: 0...874).frames == [rows[4]])
+        // A tab bar covers the rows from 754 on.
+        #expect(try hiddenBelow(rows, visible: [0, 1], open: 0...754).frames == [rows[2]])
+        #expect(try hiddenBelow(rows, visible: Set(rows.indices), open: 0...874).frames.isEmpty)
+    }
+
+    @Test("an element above the screen that comes after a visible one is not below")
+    func above() throws {
+        // At the end of a page, the title is first and visible, and the first rows are above the screen.
+        let title = CGRect(x: 150, y: 73, width: 100, height: 20)
+        let rows = [title] + column(from: -120, count: 10)
+        #expect(try hiddenBelow(rows, visible: [0, 5, 6, 7, 8, 9, 10], open: 100...874).frames.isEmpty)
+        // The row is behind the title bar.
+        #expect(try hiddenBelow([title] + column(from: 11, count: 5), visible: [0, 3, 4, 5], open: 100...874).frames.isEmpty)
+    }
+}

@@ -69,7 +69,7 @@ package struct ScrollRegion {
 
     /// The area for the first swipe. `isColumn` means that later screens must use the same area,
     /// because their content alone may no longer show the panes.
-    func choose(in outline: Outline, direction: ScrollDirection, requested: CGRect?) throws -> (area: CGRect, isColumn: Bool) {
+    package func choose(in outline: Outline, direction: ScrollDirection, requested: CGRect?) throws -> (area: CGRect, isColumn: Bool) {
         if requested == nil, checkColumns, direction == .up || direction == .down {
             let front = try front(in: outline)
             if !containers.contains(where: { $0.intersects(front) }) {
