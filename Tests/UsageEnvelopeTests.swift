@@ -73,8 +73,9 @@ struct UsageEnvelopeTests {
         (["ios", "--json", "tap", "@1"], "`--json` must come after the command", "sim-use ui --json"),
         (["--json"], "`--json` needs a command", "sim-use <subcommand>"),
         (["ios", "--json"], "`--json` needs a command", "sim-use ios <subcommand>"),
-        // This command really has no --json.
-        (["daemon", "start", "--json"], "Unknown option '--json'", "sim-use daemon start"),
+        // This command really has no --json. The device is given, so that the
+        // result does not depend on a simulator that is booted.
+        (["daemon", "start", "--device", "none", "--json"], "Unknown option '--json'", "sim-use daemon start"),
     ])
     func misplacedJSON(arguments: [String], error: String, hint: String) async throws {
         let result = try await run(arguments)
