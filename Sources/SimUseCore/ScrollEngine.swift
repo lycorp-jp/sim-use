@@ -217,7 +217,8 @@ package enum ScrollEngine {
         }
         let choice = Result { try first.region.choose(in: first.outline, direction: options.direction, requested: requested) }
         // Only a swipe needs one clear area. A target that is already visible does not.
-        if (try? choice.get())?.isColumn != false, requested == nil, !selector.isEmpty,
+        let isOneList = (try? choice.get())?.isColumn == false && first.region.joinedRows(in: first.outline).isEmpty
+        if !isOneList, requested == nil, !selector.isEmpty,
            let front = try? first.region.front(in: first.outline) {
             let matches = try selector.matches(in: first.entries(in: front))
             if !matches.isEmpty, matches.allSatisfy({
@@ -268,7 +269,8 @@ package enum ScrollEngine {
             guard now() < deadline else { throw timeout() }
             try Task.checkCancellation()
             correction = blocked
-            let (from, to) = try ScrollRegion.stroke(in: area, direction: options.direction, short: blocked != nil)
+            let rows = fixed == nil ? current.region.joinedRows(in: current.outline) : []
+            let (from, to) = try ScrollRegion.stroke(in: area, direction: options.direction, short: blocked != nil, rows: rows)
             previous = current
             count += 1
             do {
