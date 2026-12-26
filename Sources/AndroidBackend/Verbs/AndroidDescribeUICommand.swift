@@ -42,7 +42,8 @@ public struct AndroidDescribeUICommand: SimUseExecutableCommand {
             includeOffscreen: includeOffscreen,
             // `raw` adds ~50–200 KB to the encoded envelope; only pay
             // the cost when the caller will actually see it.
-            includeRaw: jsonOutput && !noRaw
+            includeRaw: jsonOutput && !noRaw,
+            compactListRows: !jsonOutput
         )
     }
 
@@ -60,7 +61,22 @@ public struct AndroidDescribeUICommand: SimUseExecutableCommand {
         includeRaw: Bool,
         controller: AndroidDeviceController = AndroidDeviceController()
     ) throws -> DescribeUIResult {
-        let opts = AndroidOutlineRenderer.RendererOptions(filterOffscreen: !includeOffscreen)
+        try performDescribeUI(
+            udid: udid, includeOffscreen: includeOffscreen, includeRaw: includeRaw,
+            compactListRows: false, controller: controller
+        )
+    }
+
+    package static func performDescribeUI(
+        udid: String,
+        includeOffscreen: Bool,
+        includeRaw: Bool,
+        compactListRows: Bool,
+        controller: AndroidDeviceController = AndroidDeviceController()
+    ) throws -> DescribeUIResult {
+        let opts = AndroidOutlineRenderer.RendererOptions(
+            filterOffscreen: !includeOffscreen, compactListRows: compactListRows
+        )
         let frame = try readForUI { try controller.observe(serial: udid, options: opts) }
         return try controller.result(for: frame, serial: udid, includeRaw: includeRaw, writeCache: true)
     }

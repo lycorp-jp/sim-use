@@ -191,7 +191,8 @@ struct DescribeUI: SimUseExecutableCommand {
         let result = try AndroidDescribeUICommand.performDescribeUI(
             udid: device.resolved,
             includeOffscreen: includeOffscreen,
-            includeRaw: jsonOutput && !noRaw
+            includeRaw: jsonOutput && !noRaw,
+            compactListRows: !jsonOutput
         )
         return ExecutionResult(
             platform: result.platform.rawValue,
