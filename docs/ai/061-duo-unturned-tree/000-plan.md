@@ -42,14 +42,18 @@ Only when the orientation is known to be landscape, which today is the open Duo:
 1. When the root does not have exactly the size of the closed screen, change
    nothing and send no hit-test. "Similar" is not enough, because of 469x669.
 2. When the tree has texts of two or more characters and all of them stand upright,
-   turn it. This needs no hit-test, and a hit-test could not prove it: the elements of the status bar are not found,
-   and in Notification Center the clock gets the hits at the icons behind it.
-3. Otherwise, as on the home screen, one hit-test must find a button at its raw
-   place. The smallest button is used, because the widgets are large. Without this
-   proof, change nothing.
+   turn it. This needs no hit-test, and for the status bar there is none.
+3. Otherwise, as on the home screen, one hit-test at a button must find that button
+   at its raw place, or an upright text. The smallest button is used, because the
+   widgets are large. Without this proof, change nothing. The upright text is
+   for Notification Center: its tree has only two icons of the dock, which are
+   behind it, and in `landscape-left` its clock gets the hit at them.
 4. Turn the whole tree, set the root to 951x669, and only then search with
    hit-tests. The search then covers the whole screen, and the hits are turned
-   too, also when the hit is a known element far from the point.
+   too. A hit stays when its frame shows that it has turned already: it is wider
+   than the portrait screen, or it contains only the visible point. An upright text
+   is always turned, because the clock of Notification Center gets hits far outside
+   its frame. Without this it was listed twice.
 
 This replaces the check that 060 added for a known orientation. The alert has the
 root 466x678 as well. The alert check of other iPhones, iPads and the closed Duo
@@ -61,8 +65,6 @@ does not change.
   closed screen, and in `landscape-right` it did not find the buttons.
 - **Use only the size of the root.** It was enough on all screens that were
   measured, but the second sign costs little and prevents a wrong turn.
-- **Ask for the hit-test whenever there are buttons.** The first version did, and
-  Notification Center was not turned in `landscape-left`.
 
 ## Limits
 
@@ -70,6 +72,9 @@ does not change.
   `landscape-right`).
 - The app switcher, and Notification Center with a notification in it, were not
   measured.
+- In 2 reads of an alert that was left open, `ui` did not list the alert, and a tap by
+  label right after it worked. Four more tries did not show it again, and the cause
+  is not known.
 - A widget of the home screen that has only a small part on the screen is listed,
   and a tap on its number goes to its centre outside the screen.
 - On these screens `ui` does not make the deeper read and does not look for

@@ -372,25 +372,63 @@ struct PortraitAxesAlertTests {
         }
     }
 
-    @Test("The open Duo: in Notification Center the clock gets the hits at the other elements", arguments: [DisplayOrientation.landscapeLeft, .landscapeRight])
+    @Test("The open Duo: the tree of Notification Center has only the icons behind it, and its clock gets the hits", arguments: [DisplayOrientation.landscapeLeft, .landscapeRight])
     func knownNotificationCenter(side: DisplayOrientation) async throws {
-        // Raw frames, landscape-right. The icons of the dock are behind it.
-        let right: [Element] = [
-            ("AXStaticText", "9:41", CGRect(x: 498, y: 310, width: 127, height: 325)),
-            ("AXButton", "Safari", CGRect(x: 289.33, y: 871.33, width: 64, height: 64)),
+        let isLeft = side == .landscapeLeft
+        let icons: [Element] = [
+            ("AXButton", "Safari", CGRect(x: isLeft ? 316 : 289, y: isLeft ? 16 : 871, width: 64, height: 64)),
+            ("AXButton", "Messages", CGRect(x: isLeft ? 380 : 225, y: isLeft ? 16 : 871, width: 64, height: 64)),
         ]
-        let elements = side == .landscapeRight ? right : turned(right, duo)
-        let roots = tree(elements, width: 466, height: 678)
-        let (found, probes, _) = await findKnown(roots, [], side)
+        let clock: Element = ("AXStaticText", "9:41", CGRect(x: isLeft ? 44 : 499, y: isLeft ? 316 : 310, width: 127, height: 325))
+        let roots = tree(icons, width: 466, height: 678)
+        var probes = 0
+        let found = await PortraitAxesAlert.find(
+            in: roots, native: NativePortraitSize(width: 466, height: 678),
+            known: OrientationCalibration(orientation: side, native: duo, probesUsed: 0, advisory: nil),
+            probe: { _ in
+                probes += 1
+                return node(clock)
+            }
+        )
         let alert = try #require(found)
-        #expect(probes == 0)
-        let icon = elements[1].frame
-        let hit = alert.placedHit(node(elements[0]), at: CGPoint(x: icon.midX, y: icon.midY))
-        let place = try #require(OrientationCalibrator.frameRect(of: hit))
-        #expect(place == CGRect(x: 310, y: 44, width: 325, height: 127))
-        // The same place as in the tree, so the search does not add it again.
-        let clock = try #require((alert.placed(roots)[0]["children"] as? [[String: Any]])?.first)
-        #expect(OrientationCalibrator.frameRect(of: clock) == place)
+        #expect(probes == 1)
+        // On the clock, far outside, at an icon, and two points where the raw frame contains only the visible point.
+        let points = [(475, 107), (100, 107), (903, 348), (550, 400), (100, 400)].map { CGPoint(x: $0.0, y: $0.1) }
+        let places = Set(points.map { point in
+            let hit = alert.placedHit(node(clock), at: alert.calibration.probeCGPoint(point))
+            return OrientationCalibrator.frameRect(of: hit).map(NSStringFromRect) ?? ""
+        })
+        // One place, so the search adds the clock once.
+        #expect(places.count == 1)
+        let place = NSRectFromString(try #require(places.first))
+        #expect(place.size == CGSize(width: 325, height: 127) && place.minX == 310 && abs(place.minY - 44) <= 1)
+    }
+
+    @Test("The open Duo: a wide text or another button at the button is no proof")
+    func knownOtherHit() async {
+        let icon: Element = ("AXButton", "Safari", CGRect(x: 316, y: 16, width: 64, height: 64))
+        let others: [Element] = [
+            ("AXStaticText", "9:41", CGRect(x: 310, y: 44, width: 325, height: 127)),
+            ("AXStaticText", "1", CGRect(x: 340, y: 30, width: 8, height: 20)),
+            ("AXButton", "Close", CGRect(x: 330, y: 20, width: 30, height: 60)),
+        ]
+        for other in others {
+            let found = await PortraitAxesAlert.find(
+                in: tree([icon], width: 466, height: 678), native: NativePortraitSize(width: 466, height: 678),
+                known: OrientationCalibration(orientation: .landscapeLeft, native: duo, probesUsed: 0, advisory: nil),
+                probe: { _ in node(other) }
+            )
+            #expect(found == nil)
+        }
+    }
+
+    @Test("The open Duo: an element that only the visible point is in has turned already")
+    func knownTurnedHit() async throws {
+        let button: Element = ("AXButton", "Options", CGRect(x: 597, y: 23.67, width: 48, height: 48))
+        let alert = try #require(await findKnown(tree([button], width: 466, height: 678), [button], .landscapeLeft).alert)
+        let frame = CGRect(x: 100, y: 100, width: 80, height: 40)
+        let hit = alert.placedHit(node(("AXButton", "Done", frame)), at: alert.calibration.probeCGPoint(CGPoint(x: 140, y: 120)))
+        #expect(OrientationCalibrator.frameRect(of: hit) == frame)
     }
 
     @Test("The open Duo: without buttons and without upright texts, nothing is turned")

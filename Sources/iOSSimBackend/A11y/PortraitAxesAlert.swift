@@ -75,7 +75,7 @@ struct PortraitAxesAlert {
         let landscapes: [DisplayOrientation] = [.landscapeRight, .landscapeLeft]
         guard let target = buttons.first(where: { button in
             landscapes.allSatisfy { isDecisive(button.frame, orientation: $0, canvas: canvas) }
-        }), await isAtRawPlace(target.node, frame: target.frame, probe: probe) else { return nil }
+        }), let hit = try? await probe(center(target.frame)), isSame(hit, target.node, frame: target.frame) else { return nil }
 
         // The text of an alert is above its buttons. Buttons can be side by side,
         // so their own order says nothing.
@@ -108,17 +108,18 @@ struct PortraitAxesAlert {
               abs(display.width - closed.width) < 0.5, abs(display.height - closed.height) < 0.5 else { return nil }
 
         let (texts, buttons, elements) = contents(of: roots[0])
-        // A hit-test cannot prove it in Notification Center, where the clock gets the hits at the
-        // buttons behind it, or when there is only the status bar.
-        // One character is not always wide enough to show the direction.
+        // One character is not always wide enough to show the direction. A hit-test does not find
+        // the status bar, which can be all that the tree has.
         let words = texts.filter { ($0.label?.count ?? 0) > 1 }
         let isUpright = !words.isEmpty && words.allSatisfy { $0.frame.height > $0.frame.width }
         if !isUpright {
-            // The home screen has no texts. A hit-test finds nothing at a widget of the home screen, and widgets are large.
+            // The home screen has no texts. A hit-test finds nothing at a widget, and widgets are large.
             let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height).insetBy(dx: -1, dy: -1)
             let targets = buttons.filter { area.contains($0.frame) && isDecisive($0.frame, orientation: known.orientation, canvas: canvas) }
             guard let target = targets.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
-                  await isAtRawPlace(target.node, frame: target.frame, probe: probe) else { return nil }
+                  let hit = try? await probe(center(target.frame)),
+                  // The tree of Notification Center has only the icons behind it, and its clock gets the hit.
+                  isSame(hit, target.node, frame: target.frame) || isUprightText(hit) else { return nil }
         }
         return PortraitAxesAlert(
             calibration: OrientationCalibration(
@@ -152,10 +153,16 @@ struct PortraitAxesAlert {
         !frame.insetBy(dx: -1, dy: -1).contains(orientation.framebufferToUI(center(frame), native: canvas))
     }
 
-    private static func isAtRawPlace(_ node: Node, frame: CGRect, probe: OrientationCalibrator.HitTestProbe) async -> Bool {
-        guard let hit = try? await probe(center(frame)), hit["AXLabel"] as? String == node["AXLabel"] as? String,
+    private static func isSame(_ hit: Node, _ node: Node, frame: CGRect) -> Bool {
+        guard hit["AXLabel"] as? String == node["AXLabel"] as? String,
               let hitFrame = OrientationCalibrator.frameRect(of: hit) else { return false }
         return hitFrame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains(hitFrame)
+    }
+
+    private static func isUprightText(_ node: Node) -> Bool {
+        guard node["role"] as? String == "AXStaticText", let label = node["AXLabel"] as? String, label.count > 1,
+              let frame = OrientationCalibrator.frameRect(of: node) else { return false }
+        return frame.height > frame.width
     }
 
     /// The tree with all elements at the place where the screen shows them.
@@ -172,15 +179,18 @@ struct PortraitAxesAlert {
 
     /// `point` is the native point of the hit-test. A hit from another app can
     /// have a correct frame. When the frame contains the visible point too, only
-    /// an element of the alert is moved, or one that fits the portrait axes when the
-    /// whole tree is on them.
+    /// an element of the alert is moved.
     func placedHit(_ hit: Node, at point: CGPoint) -> Node {
         guard let frame = OrientationCalibrator.frameRect(of: hit) else { return hit }
-        // The clock of Notification Center gets hits far outside its frame.
-        if isWholeTree, isElement(hit, frame: frame) { return placed(hit) }
-        guard frame.insetBy(dx: -1, dy: -1).contains(point),
-              !frame.insetBy(dx: -1, dy: -1).contains(ui(point))
-                || isElement(hit, frame: frame) || isWholeTree && frame.maxX <= canvas.width + 1 else { return hit }
+        let outer = frame.insetBy(dx: -1, dy: -1)
+        if isWholeTree {
+            // The clock of Notification Center gets hits far outside its frame, so the point
+            // proves nothing for it.
+            if isElement(hit, frame: frame) || Self.isUprightText(hit) { return placed(hit) }
+            let isTurned = frame.maxX > canvas.width + 1 || outer.contains(ui(point)) && !outer.contains(point)
+            return isTurned ? hit : placed(hit)
+        }
+        guard outer.contains(point), !outer.contains(ui(point)) || isElement(hit, frame: frame) else { return hit }
         return placed(hit)
     }
 
