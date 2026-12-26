@@ -559,12 +559,19 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         // observation may authorize following a target to another position.
         // With a deep read, because only that one can find a second element
         // with the same name.
+        // A probe has no root element, so it cannot tell where the screen ends.
+        func isOnScreen(_ size: OutlineCache.Payload.Size) -> Bool {
+            (try? OffScreenTargetError.check(entry, point: (entry.x, entry.y), screen: size)) != nil
+        }
         var hit: AccessibilityElement?
-        if verification.shouldProbe,
+        if verification.shouldProbe, isOnScreen(cached.screen),
            let (snapshot, result, tree) = try? await observe(AccessibilityPoint(x: Double(entry.x), y: Double(entry.y))) {
+            let size = result.calibration?.uiScreenSize().map {
+                OutlineCache.Payload.Size(width: Int($0.width.rounded()), height: Int($0.height.rounded()))
+            }
             // Keep the coverage check. A hit on the page alone cannot tell
             // whether the address bar is already open.
-            if verification.matchesPoint(snapshot),
+            if verification.matchesPoint(snapshot), size.map(isOnScreen) ?? true,
                inspectWebTarget == nil || tree.first?.traits?.contains("WebContent") != true || !SideToolbar.possible(in: cached) {
                 return (entry, result, nil)
             }
@@ -583,6 +590,8 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             throw AliasVerification.Failure("the screen changed during the live read")
         }
         let match = try verification.resolve(in: live)
+        let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
+        try OffScreenTargetError.check(match, point: point, screen: live.screen)
         if let inspectWebTarget, tree.flatMap({ $0.flattened() }).contains(where: { element in
             element.traits?.contains("WebContent") == true && element.type == match.role && CoveredTarget.isSame(element, match)
         }) {
@@ -590,7 +599,6 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         }
         // The probe said who is at the old centre. That is about this tap only
         // when it goes to the same point.
-        let point = touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
         guard point == (entry.x, entry.y) else { return (match, result, nil) }
         return (match, result, try CoveredTarget.check(match, hit: hit, in: tree))
     }

@@ -1,9 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 import Testing
+@testable import SimUse
 
 @Suite("Init Command Tests")
 struct InitTests {
+    @Test func autoDetectionDoesNotSelectCodex() {
+        #expect(Init.Client.automatic == [.claude, .agents])
+    }
+
+    @Test("Codex is an explicit installation and can be removed without affecting other clients")
+    func codex() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ["HOME": root.path]
+        let file = root.appendingPathComponent(".codex/skills/sim-use/SKILL.md")
+        let command = "init --client codex"
+        _ = try await TestHelpers.runSimUseCommand(command, environment: environment)
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("name: sim-use"))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(".agents").path))
+        try "local".write(to: file, atomically: true, encoding: .utf8)
+        let refused = try await TestHelpers.runSimUseCommandAllowFailure(command, environment: environment)
+        #expect(refused.exitCode != 0)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "local")
+        _ = try await TestHelpers.runSimUseCommand(command + " --force", environment: environment)
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("name: sim-use"))
+        _ = try await TestHelpers.runSimUseCommand(command + " --uninstall", environment: environment)
+        #expect(!FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path))
+    }
+
     @Test("print outputs skill content")
     func printOutputsSkill() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
