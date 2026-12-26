@@ -61,6 +61,40 @@ struct SideToolbarTapTests {
         #expect(try !before.expanded(in: page(20, web: true)))
     }
 
+    @Test("Only an expanding bar warns when the second read reaches the deadline", arguments: [20, 15])
+    func movingAddress(height: Int) async throws {
+        let first = try page(14)
+        let second = try page(height)
+        let toolbar = try #require(SideToolbar(in: first))
+        let last = IOSSimActionSettle.LastRead()
+        var time = 0.0
+        let result = await ActionSettle.observe(
+            baseline: OutlineFormatter.render(tree: first).entries.map(OutlineDiff.Item.init),
+            settings: .init(quiet: 0.3, timeout: 3), now: { time }, sleep: { time += $0 },
+            fetch: { _ in
+                last.tree = time == 0 ? first : second
+                time += 1.5
+                let outline = OutlineFormatter.render(tree: last.tree)
+                return WaitSnapshot(appLabel: outline.appLabel, entries: outline.entries)
+            })
+        let observation = result.observation
+        #expect(observation.outcome == .notSettled)
+        #expect(observation.reads == 2 && observation.changed == 1)
+        #expect(!observation.aliasesUsable)
+        var tap = IOSSimTapCommand.ExecutionResult(x: 191, y: 449)
+        tap.settle = observation
+        last.inspect(for: observation.outcome) { tree, _ in
+            if toolbar.expanded(in: tree) { tap.addressBarOpened = true }
+        }
+        if height == 20 {
+            #expect(tap.actionFailure?.sent == true)
+            #expect(tap.actionFailure?.settle == observation)
+        } else {
+            #expect(tap.actionFailure == nil)
+        }
+        last.inspect(for: .unknown) { _, _ in Issue.record("A failed read must not reuse the previous tree") }
+    }
+
     @Test func uncertainTapSurvivesDaemonRoundTrip() throws {
         var result = IOSSimTapCommand.ExecutionResult(x: 191, y: 449)
         result.settle = ActionObservation(outcome: .changed, seconds: 1, reads: 3)

@@ -94,7 +94,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         public var expect: ExpectationResult? = nil
 
         // Only present on an uncertain web tap. The daemon must pass this to
-        // the client so it can report the failure with the settled screen.
+        // the client so it can report the failure with the observation.
         var addressBarOpened: Bool?
 
         public var actionFailure: ActionFailure? {
@@ -504,15 +504,15 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
         logger.info().log("Tap sent")
         var result = ExecutionResult(x: resolvedPoint.x, y: resolvedPoint.y, commandAdvisory: resolvedAdvisory)
-        var inspectSettled: (([AccessibilityElement], DisplayOrientation?) -> Void)?
+        var inspectLastRead: (([AccessibilityElement], DisplayOrientation?) -> Void)?
         if let toolbar {
-            inspectSettled = { tree, orientation in
+            inspectLastRead = { tree, orientation in
                 if orientation == calibration?.orientation, toolbar.expanded(in: tree) {
                     result.addressBarOpened = true
                 }
             }
         }
-        let observation = await watch?.observe(expecting: expecting, logger: logger, inspectSettled: inspectSettled)
+        let observation = await watch?.observe(expecting: expecting, logger: logger, inspectLastRead: inspectLastRead)
         result.settle = observation
         result.expect = observation.flatMap { expecting?.result($0) }
         return result

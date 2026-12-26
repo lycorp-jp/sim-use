@@ -27,7 +27,7 @@ text alone cannot distinguish these screens.
 Do not hide most of the page. A touch can already submit a form, so do not replay it.
 Opening the address bar first worked on three samples, but would change the page before
 even a reachable tap and could invalidate the target. Instead compare the live target read
-with the last stable read of a waiting element tap. Report that the input was sent but the
+with the last read of a waiting element tap. Report that the input was sent but the
 page action is uncertain. Do not infer a miss from a change in layout alone.
 
 ## The address can have no identifier
@@ -38,3 +38,12 @@ returned a null identifier for the address, open and closed. A rule that require
 `touchstart` and no `click`. Accept a missing identifier only for a unique native
 `GenericElement` with `UpdatesFrequently` and a value above those buttons, from
 the same process. Do not match a translated label or trust the value alone.
+
+## When the host is busy
+
+Under load, five of ten lower taps returned success without a click even with
+the stable-screen check. Two misses with recorded observations reached the
+limit after two reads. The last trees were not recorded. A test with a controlled
+clock reproduced the missed warning when only the address height changed, from
+14 to 20 points. Both that case and a one-point change reached the limit, so
+the deadline itself is not evidence that the bar opened.
