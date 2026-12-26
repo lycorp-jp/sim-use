@@ -32,7 +32,8 @@ which keeps the error for two lists in the only pane of a wide page.
   between two lists.
 - A target above or below the rows counts, because it scrolls with them. An
   example is a link in the last footer. This stays so for the whole search,
-  because the end of a page can show only one list.
+  because the end of a page can show only one list. An element outside the rows that
+  is still where the first screen had it, such as a tab, does not count.
 - With one list, everything is as before. The `#N` numbers and the output of
   `ui` do not change, and no request is added.
 

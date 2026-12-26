@@ -241,8 +241,17 @@ package enum ScrollEngine {
             // The end of such a page can show only one list.
             let rows = fixed == nil ? current.region.joinedRows(in: current.outline) : []
             joined = joined || !rows.isEmpty
-            let shown = !joined ? area : try current.region.front(in: current.outline)
-            let matches = selector.isEmpty ? [] : try selector.matches(in: current.entries(in: shown))
+            var shown = current.entries(in: area)
+            if joined {
+                // A bar does not scroll. It is still where the first screen had it.
+                let inside = Set(shown.map(\.aliases.at))
+                shown = try current.entries(in: current.region.front(in: current.outline)).filter { entry in
+                    inside.contains(entry.aliases.at) || !first.outline.entries.contains {
+                        $0.frame == entry.frame && $0.role == entry.role && $0.uniqueId == entry.uniqueId && $0.label == entry.label
+                    }
+                }
+            }
+            let matches = selector.isEmpty ? [] : try selector.matches(in: shown)
             if let correction, matches.isEmpty { throw correction }
             let blocked = matches.lazy.compactMap {
                 current.region.obstruction(of: $0, in: area, outline: current.outline, previous: previous?.outline)

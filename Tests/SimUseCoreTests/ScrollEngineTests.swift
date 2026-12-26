@@ -121,6 +121,19 @@ struct ScrollEngineTests {
         #expect(fixture.sent == scrolls)
     }
 
+    /// The first screen has one list, so its toolbar does not count. A second list changes nothing.
+    @Test func aBarOutsideJoinedListsDoesNotCount() async throws {
+        let fixture = ScrollFixture()
+        fixture.hasCover = true
+        fixture.lists = [1, 1]
+        fixture.listsAfterSwipe = [1, 1, 2, 2]
+        fixture.pages = [["A", "B"], ["B", "C", "D", "E"], ["C", "D", "E", "F"]]
+        let error = await #expect(throws: ScrollFailure.self) {
+            try await fixture.run(["down", "--until", "Toolbar", "--max-scrolls", "2"])
+        }
+        #expect(error?.errorDescription?.hasPrefix("scroll_limit") == true)
+    }
+
     @Test(arguments: ["absent", "off the screen", "obscured", "behind the keyboard", "different panels", "no target"])
     func anUnclearAreaStillFails(_ reason: String) async throws {
         let fixture = ScrollFixture()
