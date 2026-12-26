@@ -50,6 +50,7 @@ struct IOSSimMoreBelowTests {
         #expect(try hint([cut], appPackage: "com.apple.springboard") == nil)
         #expect(try hint([cut, node("StaticText", "Page", (0, 100, 402, 20), traits: ["WebContent"])]) == nil)
         #expect(try hint([cut, node("Alert", "Delete?", (50, 300, 300, 200), children: [node("Button", "OK", (60, 400, 280, 44))])]) == nil)
+        #expect(try hint([node("WebArea", "Page", (0, 0, 402, 874), children: [cut])]) == nil)
         // A background that is larger than the screen.
         #expect(try hint([node("Image", "Background", (-250, -300, 900, 1500)), node("StaticText", "Title", (0, 400, 402, 20))]) == nil)
         #expect(try hint([cut, node("Keyboard", "", (0, 560, 402, 314))]) == nil)
@@ -61,6 +62,24 @@ struct IOSSimMoreBelowTests {
         #expect(try hint(lists) == nil)
         #expect(try hint([lists[0], row(1, y: 840, x: 201, width: 201)]) != nil)
         #expect(try hint([node("ScrollArea", "Left", (0, 100, 201, 774), children: [row(0, y: 200, width: 201)]), row(1, y: 840, x: 201, width: 201)]) == nil)
+    }
+
+    @Test("the sign must be in the area that `scroll down` moves")
+    func otherArea() throws {
+        let button = row(9, y: 840)
+        let hidden = [CGRect(x: 0, y: 880, width: 402, height: 60)]
+        let short = node("ScrollArea", "", (0, 100, 402, 300), children: [row(0, y: 120)])
+        #expect(try hint([short, button]) == nil)
+        // A sheet, with the page behind it in the same column.
+        let sheet = node("Sheet", "", (0, 400, 402, 474), children: [row(0, y: 420, x: 20, width: 362)])
+        #expect(try hint([sheet, button]) == nil)
+        #expect(try hint([sheet, button], hiddenBelow: hidden) == nil)
+        #expect(try hint([sheet], hiddenBelow: [CGRect(x: 20, y: 880, width: 362, height: 60)]) != nil)
+
+        let list = node("ScrollArea", "", (0, 100, 402, 774), children: [row(0, y: 120), row(1, y: 760)])
+        #expect(try hint([list], hiddenBelow: hidden) != nil)
+        // Nothing in the list is in its column.
+        #expect(try hint([list], hiddenBelow: [CGRect(x: 100, y: 880, width: 100, height: 60)]) == nil)
     }
 
     // MARK: - The hidden element
