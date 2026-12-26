@@ -44,20 +44,36 @@ struct DTXConnectionTests {
             }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 20) { _ = closePeer() }
+        // Half a header: when it is gone, the reader is past its start and
+        // waits for the rest, or is about to.
+        let half = [UInt8](repeating: 0, count: DTXFraming.headerSize / 2)
+        #expect(Darwin.write(peer, half, half.count) == half.count)
+        var unread: Int32 = 1
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ioctl(pair[0], Self.bytesToRead, &unread) == 0, unread > 0, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(unread == 0, "the reader did not start")
+        try? await Task.sleep(for: .milliseconds(100))
         await connection.finish()
         #expect(closePeer(), "only the end of the peer ended the reader")
     }
+
+    /// `FIONREAD`, a macro that Swift does not import.
+    private static let bytesToRead: UInt = 0x4004_667F
 
     @Test("large replies that arrive in pieces are complete", .timeLimit(.minutes(1)))
     func pieces() async throws {
         var pair: [Int32] = [-1, -1]
         try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
-        defer { for fd in pair { Darwin.close(fd) } }
-
-        let connection = try DTXConnection(borrowing: pair[0])
+        defer { Darwin.close(pair[0]) }
         let peer = pair[1]
-        // A thread, because its calls block.
+        var enabled: Int32 = 1
+        setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
+        // A thread, because its calls block. It owns `peer`, and its end also
+        // ends the calls that got no reply.
         Thread.detachNewThread {
+            defer { Darwin.close(peer) }
             // The handshake comes first and gets no reply.
             let requests = (0..<3).compactMap { _ in Self.readRequest(from: peer) }.dropFirst()
             var stream = Data()
@@ -78,13 +94,23 @@ struct DTXConnectionTests {
                 if piece < 8 { usleep(20_000) }
             }
         }
-        try connection.handshake()
-        async let first = connection.invoke("first", arguments: [], expectsReply: true)
-        async let second = connection.invoke("second", arguments: [], expectsReply: true)
-        let replies = try await [first, second].map { "\($0.propertyList)" }
+        let connection = try DTXConnection(borrowing: pair[0])
+        // The time limit of the test does not end a call that waits for a reply.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30) { connection.close() }
+        let result: Result<[AXAuditValue], Error>
+        do {
+            try connection.handshake()
+            async let first = connection.invoke("first", arguments: [], expectsReply: true)
+            async let second = connection.invoke("second", arguments: [], expectsReply: true)
+            result = .success(try await [first, second])
+        } catch {
+            result = .failure(error)
+        }
+        // Before the descriptor goes back.
+        await connection.finish()
+        let replies = try result.get().map { "\($0.propertyList)" }
         #expect(replies.map(\.count) == [Self.large("first").count, Self.large("second").count])
         #expect(replies == [Self.large("first"), Self.large("second")])
-        await connection.finish()
     }
 
     private static func large(_ name: String) -> String {
