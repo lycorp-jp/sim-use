@@ -5,18 +5,15 @@
 #
 # Drives the iOS E2E suites across the supported host environments:
 #
-#   leg       selected Xcode   UI host at boot     HID transport exercised
-#   x26-sim   Xcode 26.x       Device Hub closed   legacy SimulatorKit (indigo)
-#   x27-sim   Xcode 27.x       Device Hub closed   legacy SimulatorKit (indigo)
-#   x26-hub   Xcode 26.x       Device Hub open     CoreDevice dtuhidd (dtuhid)
-#   x27-hub   Xcode 27.x       Device Hub open     CoreDevice dtuhidd (dtuhid)
+#   leg       selected Xcode   UI host at boot
+#   x26-sim   Xcode 26.x       Device Hub closed
+#   x27-sim   Xcode 27.x       Device Hub closed
+#   x26-hub   Xcode 26.x       Device Hub open
+#   x27-hub   Xcode 27.x       Device Hub open
 #
-# "sim" legs boot headless with Device Hub closed — the same HID state as
-# the classic Simulator.app workflow. "hub" legs boot while Device Hub sits
-# open, which attaches dtuhidd to the fresh boot and makes the automatic
-# transport selection route HID through CoreDevice. Device Hub ships inside
-# the Xcode 27 bundle, so both hub legs need an Xcode 27 install; x26-hub is
-# the "Xcode 26 selected, Xcode 27's Device Hub running" mixed setup.
+# Device Hub ships with Xcode 27. The x26-hub leg uses that Hub with
+# Xcode 26 selected. The installed CoreSimulator, not the selected Xcode,
+# determines the transport. A connection can start dtuhidd on demand.
 #
 # One leg runs the full E2E pass (default: x27-hub, the primary workflow
 # once Xcode 27 ships); the rest run the smoke tier (describe-ui, tap,
@@ -29,10 +26,9 @@
 #
 # Every leg is gated and evidenced so a choreography failure cannot
 # silently green-run the wrong combination:
-#   - pre-suites:  dtuhidd must be attached (hub) / absent (sim), and a
-#                  SIM_USE_DEBUG probe must report the matching transport
-#                  selection predicate;
-#   - post-suites: the dtuhidd state must not have drifted mid-leg.
+#   - Before any input, check both the host and its effect on the guest.
+#   - A real session must connect and identify its transport.
+#   - The host must not change during a leg. A demand start is not drift.
 # Per-leg logs and an evidence file land in .build/e2e-matrix/<timestamp>/.
 #
 # WARNING: leg choreography quits Device Hub and shuts down EVERY booted
@@ -266,44 +262,30 @@ wait_for_dtuhidd() {
 }
 
 probe_transport() {
-    # $1 dev_dir, $2 udid, $3 logfile. `ios key 231` presses a lone
-    # right-GUI modifier — it creates a real HID session (forcing the
-    # transport selection, whose predicate SIM_USE_DEBUG logs) with no
-    # visible UI effect. Echoes the transport line, empty on failure.
-    # On a hub leg the command exits non-zero: no-daemon input on DTUHID is
-    # refused (#194). The probe ignores the exit status because the
-    # transport line is logged when the session is made, before the refusal.
+    # A lone right-GUI modifier makes a real connection without changing the UI.
     env SIM_USE_DEBUG=1 SIM_USE_NO_DAEMON=1 DEVELOPER_DIR="$1" \
-        "$SIM_USE_BIN" ios key 231 --udid "$2" >"$3" 2>&1
-    grep "HID transport" "$3" | tail -1
+        "$SIM_USE_BIN" ios key 231 --udid "$2" >"$3" 2>&1 || return 1
+    grep "HID transport:" "$3" | tail -1
 }
 
 verify_probe() {
-    # $1 sim|hub, $2 probe line. The transport-selection predicate logs
-    # "dtuhidd in this simulator's process tree: present|absent|unknown"
-    # (HIDInteractor.swift); "unknown" means the process-table probe could
-    # not run at all, which is a gate failure in either direction.
     local host="$1" line="$2"
-    if [[ -z "$line" ]]; then
-        print_error "Probe produced no HID transport line (see the probe log)"
-        return 1
-    fi
     print_info "Probe: $line"
-    case "$host" in
-        hub)
-            if [[ "$line" != *"process tree: present"* ]]; then
-                print_error "Probe did not report dtuhidd as present, but this is a hub leg"
-                return 1
-            fi
-            ;;
-        sim)
-            if [[ "$line" != *"process tree: absent"* ]]; then
-                print_error "Probe did not report dtuhidd as absent, but this is a sim leg"
-                return 1
-            fi
-            ;;
+    case "$host:$line" in
+        *:*"HID transport: dtuhid (CoreSimulator "*) return 0 ;;
+        sim:*"HID transport: indigo (CoreSimulator "*) return 0 ;;
+        *) print_error "No valid negotiated transport for $host (see the probe log)"; return 1 ;;
     esac
-    return 0
+}
+
+verify_host() {
+    if pgrep -xq DeviceHub; then
+        [[ "$1" == hub ]] && return 0
+    else
+        [[ "$1" == sim ]] && return 0
+    fi
+    print_error "Device Hub state does not match the $1 leg"
+    return 1
 }
 
 # --- Leg execution -----------------------------------------------------------
@@ -345,10 +327,11 @@ run_leg() {
         return 1
     }
 
-    # Pre-suite gate 1: process-tree state must match the leg.
+    # Before any input, a closed Hub must not have attached to the guest.
+    verify_host "$host" || return 1
     if [[ "$host" == "hub" ]]; then
         if ! wait_for_dtuhidd 20; then
-            print_error "dtuhidd never attached after boot — Device Hub choreography failed; the leg would run the WRONG transport"
+            print_error "dtuhidd never attached after boot — check the Device Hub setup"
             return 1
         fi
         print_success "dtuhidd attached to the fresh boot"
@@ -366,7 +349,10 @@ run_leg() {
     rm -f "/tmp/sim-use-$(id -u)/$udid.log"
 
     # Pre-suite gate 2: a real HID session must select the expected transport.
-    probe_line=$(probe_transport "$dev" "$udid" "$leg_dir/probe.log")
+    probe_line=$(probe_transport "$dev" "$udid" "$leg_dir/probe.log") || {
+        print_error "HID probe failed (see $leg_dir/probe.log)"
+        return 1
+    }
     verify_probe "$host" "$probe_line" || return 1
 
     {
@@ -390,17 +376,10 @@ run_leg() {
         return 1
     fi
 
-    # Post-suite gate: the HID environment must not have drifted mid-leg.
-    if [[ "$host" == "hub" ]]; then
-        if ! dtuhidd_running; then
-            print_error "dtuhidd vanished mid-leg — Device Hub state drifted; results are not trustworthy"
-            return 1
-        fi
-    else
-        if dtuhidd_running; then
-            print_error "dtuhidd appeared mid-leg — results are not trustworthy"
-            return 1
-        fi
+    verify_host "$host" || return 1
+    if [[ "$host" == hub ]] && ! dtuhidd_running; then
+        print_error "dtuhidd vanished mid-leg"
+        return 1
     fi
     print_success "Post-suite HID state verified"
     return 0

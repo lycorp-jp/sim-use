@@ -60,29 +60,34 @@ struct TapTests {
         #expect(tapLocationElement?.label == "Tap Location: (200, 400)", "Tap location should be (200, 400)")
     }
 
-    // A short-lived process cannot deliver input reliably on DTUHID
-    // (docs/ai/001-daemon-and-hid-lifecycle/003-dtuhidd-concurrent-peer.md).
-    // Forcing the transport gives the same state on every matrix leg, and
-    // the refusal happens before dtuhidd is started.
-    @Test("No-daemon tap on DTUHID fails and sends nothing")
-    func noDaemonDTUHIDTapRefused() async throws {
-        // Arrange
+    @Test("a short-lived direct client delivers one tap at the requested point")
+    func noDaemonTapDelivered() async throws {
         try await TestHelpers.launchPlaygroundApp(to: "tap-test")
-
-        // Act
         let result = try await TestHelpers.runSimUseCommandAllowFailure(
-            "tap -x 200 -y 400",
+            "tap -x 200 -y 400 --no-wait",
             simulatorUDID: defaultSimulatorUDID,
-            environment: ["SIM_USE_NO_DAEMON": "1", "SIM_USE_HID_TRANSPORT": "dtuhid"]
+            environment: ["SIM_USE_NO_DAEMON": "1", "SIM_USE_HID_STABILIZATION_MS": "0"]
         )
+        #expect(result.exitCode == 0, "\(result.output)")
         try await Task.sleep(nanoseconds: 1_000_000_000)
+        let ui = try await TestHelpers.getUIState()
+        #expect(UIStateParser.findElementContainingLabel(in: ui, containing: "Tap Count:")?.label == "Tap Count: 1")
+        #expect(UIStateParser.findElementContainingLabel(in: ui, containing: "Tap Location:")?.label == "Tap Location: (200, 400)")
+    }
 
-        // Assert
+    @Test("an unknown transport stops the direct tap before any input")
+    func noDaemonUnknownTransportRefused() async throws {
+        try await TestHelpers.launchPlaygroundApp(to: "tap-test")
+        let result = try await TestHelpers.runSimUseCommandAllowFailure(
+            "tap -x 200 -y 400 --no-wait",
+            simulatorUDID: defaultSimulatorUDID,
+            environment: ["SIM_USE_NO_DAEMON": "1", "SIM_USE_HID_TRANSPORT": "other"]
+        )
         #expect(result.exitCode != 0)
-        #expect(result.output.contains("without SIM_USE_NO_DAEMON=1"))
-        let uiState = try await TestHelpers.getUIState()
-        let tapCountElement = UIStateParser.findElementContainingLabel(in: uiState, containing: "Tap Count:")
-        #expect(tapCountElement?.label == "Tap Count: 0", "A refused tap must not reach the app")
+        #expect(result.output.contains("SIM_USE_HID_TRANSPORT"))
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let ui = try await TestHelpers.getUIState()
+        #expect(UIStateParser.findElementContainingLabel(in: ui, containing: "Tap Count:")?.label == "Tap Count: 0")
     }
 
     @Test("Tap by AXUniqueId navigates back to home")

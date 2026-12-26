@@ -55,6 +55,14 @@ struct AccessibilityTreeReaderTests {
         ]
     }
 
+    @Test("the reader keeps all trait names, including an unknown bit")
+    func multipleTraits() {
+        var attributes = values(role: 2)
+        attributes[.traits] = (UInt64(1) << 63) | 9
+        let result = AccessibilityTreeReader.dictionary(attributes, pid: 7, includeRaw: true)
+        #expect(result["traits"] as? [String] == ["Button", "Selected", "Unknown"])
+    }
+
     @Test("each value has its place in the dictionary")
     func allValues() throws {
         let compact = AccessibilityTreeReader.dictionary(values(role: 2), pid: 7, includeRaw: false)

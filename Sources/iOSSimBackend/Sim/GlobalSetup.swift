@@ -11,19 +11,13 @@ public func performGlobalSetup(logger: SimUseLogger) async throws {
 
     // Check Xcode availability
     logger.info().log("Checking Xcode availability...")
-    do {
-        let xcodePath = try FBXcodeDirectory.xcodeSelectDeveloperDirectory()
-        if xcodePath.isEmpty {
-            let errorMessage = "Xcode is not available (xcode-select path is empty). FBSimulatorControl may not function correctly."
-            logger.error().log(errorMessage)
-            throw CLIError(errorDescription: errorMessage)
-        }
-        logger.info().log("Xcode is available at: \(xcodePath)")
-    } catch {
-        let errorMessage = "Failed to check Xcode availability: \(error.localizedDescription)"
-        logger.error().log(errorMessage)
-        throw CLIError(errorDescription: errorMessage)
+    let xcodePath = XcodeConfiguration.developerDirectory
+    guard !xcodePath.isEmpty else {
+        let message = "Xcode is not available (xcode-select path is empty). FBSimulatorControl may not function correctly."
+        logger.error().log(message)
+        throw CLIError(errorDescription: message)
     }
+    logger.info().log("Xcode is available at: \(xcodePath)")
 
     // Load essential private frameworks
     logger.info().log("Loading essential private frameworks via FBSimulatorControlFrameworkLoader...")

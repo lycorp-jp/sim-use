@@ -6,17 +6,15 @@ import FBSimulatorControl
 // MARK: - Utility Functions
 public func getSimulatorSet(
     deviceSetPath: String?,
-    logger: SimUseLogger,
-    reporter: EventReporter
+    logger: ControlCoreLogger
 ) async throws -> SimulatorSet {
     let configuration = SimulatorControlConfiguration(
         deviceSetPath: deviceSetPath,
-        logger: logger,
-        reporter: reporter
+        logger: logger
     )
 
     do {
-        let controlSet = try FBSimulatorControl.withConfiguration(configuration)
+        let controlSet = try SimulatorControlBootstrap(configuration: configuration)
         return controlSet.set
     } catch {
         logger.info().log("FBSimulatorControl failed to initialize.")

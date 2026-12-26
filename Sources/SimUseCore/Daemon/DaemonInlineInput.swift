@@ -6,10 +6,8 @@ import Foundation
 ///
 /// The daemon runs with stdin on `/dev/null` and in its own working
 /// directory, so `--stdin` and a caller-relative `--file` cannot be read
-/// there. Running such a command in-process instead is not an option: on
-/// the CoreDevice (`dtuhidd`) HID transport, a short-lived process exits
-/// before `dtuhidd` activates its new connection, and the events it sent
-/// are dropped. A command reads that input in the client and rewrites its
+/// there. Keep the same session and transport as a command with inline
+/// input. The client reads the content and rewrites its
 /// arguments with these helpers in `daemonArguments(from:)`.
 ///
 /// Every helper scans only up to a `--` terminator; tokens after it are

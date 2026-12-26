@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import CompanionUtilities
 import FBControlCore
 import AccessibilityPlatformTranslation
 import FBSimulatorControl
@@ -133,8 +132,7 @@ public struct AccessibilityFetcher {
 
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         perf.stage("getSimulatorSet")
 
@@ -380,13 +378,17 @@ public struct AccessibilityFetcher {
             perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
         }
+        var barAdvisory: CommandAdvisory?
         if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
             let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
             if remaining.count > 0 {
                 tree = remaining.roots as NSArray
-                cutOffAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+                barAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
             }
         }
+        let advisory = CollapsedAddressBar.advisory(
+            barAdvisory, remote: remoteAdvisory, others: [recovered.advisory, webAdvisory, cutOffAdvisory]
+        )
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {
@@ -395,7 +397,7 @@ public struct AccessibilityFetcher {
         }
         perf.finish()
         return FetchResult(
-            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory ?? webAdvisory ?? cutOffAdvisory, routing: routing,
+            data: data, calibration: calibration, advisory: advisory, routing: routing,
             displayTag: displayTag, deepRead: deepReport
         )
     }
@@ -624,8 +626,7 @@ public struct AccessibilityFetcher {
         let perf = PerfLog.start()
         let simulatorSet = try await getSimulatorSet(
             deviceSetPath: nil,
-            logger: logger,
-            reporter: EmptyEventReporter.shared
+            logger: logger
         )
         guard let target = simulatorSet.allSimulators.first(where: { $0.udid == simulatorUDID }) else {
             throw CLIError(errorDescription: "Simulator with UDID \(simulatorUDID) not found in set.")

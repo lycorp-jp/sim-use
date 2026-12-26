@@ -73,9 +73,7 @@ and no command was left for the tap. The additional scroll is the cost.
 
 ## Known limits
 
-- `SFSafariViewController` has a strip too: 47 points at the bottom on iPhone 17
-  Pro (iOS 26.5) after its toolbar collapsed. It has no element there, so this
-  rule does not apply, and it is not fixed here.
+- `SFSafariViewController` has a strip too. See [001](001-safari-view-controller.md).
 - A `WKWebView` has no strip.
 - `ui` gives one advisory for a read. On a page with more than 500 visible web
   elements, the advisory about that limit can replace the one about the bar. The
