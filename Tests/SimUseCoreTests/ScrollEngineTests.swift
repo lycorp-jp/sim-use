@@ -23,18 +23,24 @@ private final class ScrollFixture {
     var changing = false
     var pages = [["First"], ["Second"], ["Goal"]]
     var region = ScrollRegion()
-    /// The list of each row. More than one list makes the area to scroll ambiguous.
+    /// The list of each row.
     var lists: [Int] = []
+    var listsAfterSwipe: [Int]?
+    var barAfterSwipe: Outline.Entry?
+    /// Lists that are not in one column make the area to scroll ambiguous.
+    var twoColumns = false
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
     func screen(_ names: [String], deep: String? = nil) -> ScrollScreen {
+        let lists = sent > 0 ? listsAfterSwipe ?? lists : lists
         var entries = names.enumerated().map { index, name in
             Outline.Entry(aliases: .init(at: index + 1, list: lists.indices.contains(index) ? .init(scope: lists[index], index: 1)
                                              : hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
-                          frame: .init(x: 10, y: index * 50 + 100, width: 100, height: 40),
+                          frame: .init(x: twoColumns && index % 2 == 1 ? 210 : 10, y: index * 50 + 100, width: 100, height: 40),
                           region: .init(kind: "Content"), states: [], uniqueId: name, deep: name == deep ? true : nil)
         }
+        if sent > 0, let barAfterSwipe { entries.append(barAfterSwipe) }
         if hasCover {
             entries.append(.init(aliases: .init(at: entries.count + 1), role: "Button", label: "Toolbar",
                                  frame: .init(x: coverX, y: 265, width: 50, height: 20),
@@ -93,6 +99,7 @@ struct ScrollEngineTests {
 
     @Test func aVisibleTargetNeedsNoClearArea() async throws {
         let fixture = ScrollFixture()
+        fixture.twoColumns = true
         fixture.lists = [1, 2, 3]
         fixture.pages = [["Sound", "Theme", "Goal"]]
         let result = try await fixture.run(["down", "--until", "Goal"])
@@ -102,9 +109,44 @@ struct ScrollEngineTests {
         #expect(try OutlineCache.read(udid: fixture.udid, home: fixture.home).entries.count == 3)
     }
 
+    /// The target is a text below the last row, so it is outside the area for the swipe.
+    @Test(arguments: [0, 1], [1, 2])
+    func aTargetBelowJoinedListsCounts(_ scrolls: Int, listsAtTheEnd: Int) async throws {
+        guard scrolls == 1 || listsAtTheEnd == 2 else { return }
+        let fixture = ScrollFixture()
+        fixture.lists = [1, 1, 2, 2]
+        fixture.listsAfterSwipe = listsAtTheEnd == 1 ? [1, 1, 1, 1] : nil
+        let last = ["Theme", "Size", "Color", "Mode", "Goal"]
+        fixture.pages = scrolls == 0 ? [last] : [["Sound", "Theme", "Size", "Color"], last]
+        let result = try await fixture.run(["down", "--until", "Goal"])
+        #expect(result.scrolls == scrolls)
+        #expect(fixture.sent == scrolls)
+    }
+
+    /// The first screen has one list, so its toolbar does not count. A second list changes nothing.
+    /// The other bars come or move while the page scrolls.
+    @Test(arguments: ["stays", "NavBar", "Toolbar", "TabBar", "beside the rows"])
+    func aBarOutsideJoinedListsDoesNotCount(_ bar: String) async throws {
+        let fixture = ScrollFixture()
+        fixture.hasCover = bar == "stays"
+        fixture.lists = [1, 1]
+        fixture.listsAfterSwipe = [1, 1, 2, 2]
+        if bar != "stays" {
+            fixture.barAfterSwipe = .init(aliases: .init(at: 9), role: "Button", label: "Toolbar",
+                                          frame: .init(x: bar == "beside the rows" ? 200 : 20, y: 40, width: 60, height: 20),
+                                          region: .init(kind: bar == "beside the rows" ? "Top" : bar), states: [])
+        }
+        fixture.pages = [["A", "B"], ["B", "C", "D", "E"], ["C", "D", "E", "F"]]
+        let error = await #expect(throws: ScrollFailure.self) {
+            try await fixture.run(["down", "--until", "Toolbar", "--max-scrolls", "2"])
+        }
+        #expect(error?.errorDescription?.hasPrefix("scroll_limit") == true)
+    }
+
     @Test(arguments: ["absent", "off the screen", "obscured", "behind the keyboard", "different panels", "no target"])
     func anUnclearAreaStillFails(_ reason: String) async throws {
         let fixture = ScrollFixture()
+        fixture.twoColumns = true
         fixture.lists = [1, 2, 3]
         fixture.pages = [["Sound", "Theme", "Goal"]]
         var arguments = ["down", "--until", "Goal"]

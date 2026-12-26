@@ -50,21 +50,69 @@ package struct ScrollRegion {
             return requested
         }
         let front = try front(in: outline)
-        let areas = containers.map { $0.intersection(front) }.filter { !$0.isEmpty }
-        guard areas.allSatisfy({ $0 == areas.first }) else { throw Self.unclear }
-        if let area = areas.first { return area }
+        if let area = try container(in: front) { return area }
 
         // UIKit can flatten a sheet to its visible controls. A list's
         // bbox includes offscreen rows, so derive the stroke from the
         // rows actually printed by ui, after its clipping checks.
-        var bounds: [Int: CGRect] = [:]
+        let lists = Self.lists(in: outline, front: front).values.map { $0.map(\.frame) }
+        let bounds = lists.map { $0.reduce(CGRect.null) { $0.union($1) } }
+        guard bounds.count > 1 else { return bounds.first ?? front }
+        guard Self.areOneColumn(bounds), front.width < ScrollColumn.minPageWidth || Self.areMixed(lists) else { throw Self.unclear }
+        return bounds.reduce(CGRect.null) { $0.union($1) }
+    }
+
+    /// Where a swipe can start when `resolve` joined more than one list. Empty in all other cases.
+    func joinedRows(in outline: Outline) -> [CGRect] {
+        guard let front = try? front(in: outline), case .success(nil) = Result(catching: { try container(in: front) }) else { return [] }
+        let lists = Self.lists(in: outline, front: front)
+        guard lists.count > 1 else { return [] }
+        let rows = lists.values.flatMap { $0 }
+        let content = rows.filter { !$0.isHeading }
+        return (content.isEmpty ? rows : content).map(\.frame)
+    }
+
+    /// The one area that the platform says can scroll.
+    private func container(in front: CGRect) throws -> CGRect? {
+        let areas = containers.map { $0.intersection(front) }.filter { !$0.isEmpty }
+        guard areas.allSatisfy({ $0 == areas.first }) else { throw Self.unclear }
+        return areas.first
+    }
+
+    /// The visible rows of each list in the outline.
+    private static func lists(in outline: Outline, front: CGRect) -> [Int: [(frame: CGRect, isHeading: Bool)]] {
+        var lists: [Int: [(frame: CGRect, isHeading: Bool)]] = [:]
         for entry in outline.entries {
             guard let scope = entry.aliases.list?.scope else { continue }
             let row = entry.frame.scrollRect.intersection(front)
-            if !row.isEmpty { bounds[scope] = (bounds[scope] ?? .null).union(row) }
+            if !row.isEmpty { lists[scope, default: []].append((row, entry.role == "Heading")) }
         }
-        guard bounds.count <= 1 else { throw Self.unclear }
-        return bounds.values.first ?? front
+        return lists
+    }
+
+    /// The outline makes a separate list of each kind of row, such as links, switches and headings,
+    /// also when one view scrolls them all. That view has them in one column.
+    private static func areOneColumn(_ lists: [CGRect]) -> Bool {
+        lists.enumerated().allSatisfy { index, a in
+            lists[(index + 1)...].allSatisfy { b in
+                min(a.maxX, b.maxX) - max(a.minX, b.minX) >= min(a.width, b.width) / 2
+            }
+        }
+    }
+
+    /// Lists above each other can be two views, although a narrow page seldom has room for both.
+    /// In one view, a row of one list is between two rows of another. The bounds do not show this:
+    /// a row that the lower edge of a view cuts off still has its full frame, over the next view.
+    static func areMixed(_ lists: [[CGRect]]) -> Bool {
+        func isBetween(_ rows: [CGRect], _ others: [CGRect]) -> Bool {
+            rows.contains { row in others.contains { $0.maxY <= row.minY } && others.contains { $0.minY >= row.maxY } }
+        }
+        // Compare whole lists, not the rows joined so far: the lists come in any order.
+        var joined = [lists[0]], rest = Array(lists.dropFirst())
+        while let next = rest.firstIndex(where: { list in joined.contains { isBetween(list, $0) || isBetween($0, list) } }) {
+            joined.append(rest.remove(at: next))
+        }
+        return rest.isEmpty
     }
 
     /// The area for the first swipe. `isColumn` means that later screens must use the same area,
@@ -141,15 +189,31 @@ package struct ScrollRegion {
     /// A smaller area has no room for a safe swipe.
     package static func canScroll(_ area: CGRect) -> Bool { min(area.width, area.height) >= 24 }
 
-    static func stroke(in area: CGRect, direction: ScrollDirection, short: Bool = false) throws -> (CGPoint, CGPoint) {
+    /// With `rows`, the stroke moves to start on the nearest one.
+    static func stroke(
+        in area: CGRect, direction: ScrollDirection, short: Bool = false, rows: [CGRect] = []
+    ) throws -> (CGPoint, CGPoint) {
         guard canScroll(area) else {
             throw ScrollFailure("scroll_region: The area is too small to swipe safely.", "Choose a larger --in rectangle.")
         }
         let factor = short ? 0.10 : 0.25
         let dx = direction == .right ? area.width * factor : direction == .left ? -area.width * factor : 0
         let dy = direction == .down ? area.height * factor : direction == .up ? -area.height * factor : 0
-        return (CGPoint(x: area.midX + dx, y: area.midY + dy), CGPoint(x: area.midX - dx, y: area.midY - dy))
+        let middle = CGPoint(x: area.midX + dx, y: area.midY + dy)
+        let end = CGPoint(x: area.midX - dx, y: area.midY - dy)
+        let starts = rows.map { nearest(to: middle, in: $0) }
+        guard let start = starts.min(by: { distance($0, middle) < distance($1, middle) }) else { return (middle, end) }
+        // The last points of a rectangle are not inside it, and can be outside the screen.
+        return (start, nearest(to: CGPoint(x: start.x - 2 * dx, y: start.y - 2 * dy), in: area))
     }
+
+    /// Not at the edge, where a touch can belong to a neighbour.
+    private static func nearest(to point: CGPoint, in row: CGRect) -> CGPoint {
+        let inner = row.insetBy(dx: min(8, row.width / 2), dy: min(8, row.height / 2))
+        return CGPoint(x: min(max(point.x, inner.minX), inner.maxX), y: min(max(point.y, inner.minY), inner.maxY))
+    }
+
+    private static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
 }
 
 extension Outline.Frame {
