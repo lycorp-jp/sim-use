@@ -1,0 +1,45 @@
+{
+  "result": {
+    "backlightState": "activeOn",
+    "displays": [
+      {
+        "backlightState": "activeOn",
+        "bounds": [
+          [
+            0,
+            0
+          ],
+          [
+            1206,
+            2622
+          ]
+        ],
+        "chromeIdentifier": "com.apple.dt.devicekit.chrome.phone11",
+        "currentOrientation": "rot0",
+        "displayId": 1,
+        "framebufferMaskIdentifier": "4E5532ED-1470-47D1-BDF4-7AA90C26957A",
+        "name": "LCD",
+        "nativeOrientation": "rot0",
+        "nativeSize": [
+          1206,
+          2622
+        ],
+        "physicalSize": [
+          2.621739149093628,
+          5.699999809265137
+        ],
+        "pointScale": 3,
+        "primary": true,
+        "type": {
+          "integrated": {}
+        },
+        "uniqueId": "0D7C89A5-EEBB-448B-918B-A6686A27728F"
+      }
+    ],
+    "orientation": {
+      "currentDeviceNonFlatOrientation": "portrait",
+      "currentDeviceOrientation": "unknown",
+      "currentDeviceOrientationLocked": false
+    }
+  }
+}
