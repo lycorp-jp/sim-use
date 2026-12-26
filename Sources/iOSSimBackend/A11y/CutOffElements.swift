@@ -31,6 +31,12 @@ enum CutOffElements {
         let identifier: String?
     }
 
+    struct HiddenBelow: Equatable {
+        let frame: CGRect
+        /// The visible element before it in reading order, when its frame is known.
+        let previous: CGRect?
+    }
+
     private enum Verdict { case reached, cutOff, notChecked, outside }
 
     static func leafCount(of nodes: [[String: Any]]) -> Int {
@@ -46,14 +52,14 @@ enum CutOffElements {
     /// element outside `display`. So a long list costs no more than a short one. An element that
     /// touches `keyboard` is not checked.
     ///
-    /// `hiddenBelow` gets the frame of each hidden element that comes after a visible one in `all` and
-    /// is lower on the screen or below it. Its frame is read anyway, so this costs no request.
+    /// `hiddenBelow` gets each hidden element that comes after a visible one in `all` and is lower on the
+    /// screen or below it. It only has frames that are read anyway, so this costs no request.
     static func find<ID: Hashable>(
         all: [ID], visible: Set<ID>, display: CGRect, keyboard: CGRect? = nil,
         roots: [[String: Any]] = [],
         frame: (ID) throws -> CGRect?,
         hitTest: (CGPoint) throws -> ID?,
-        hiddenBelow: (CGRect) -> Void = { _ in }
+        hiddenBelow: (HiddenBelow) -> Void = { _ in }
     ) throws -> [Int] {
         try Task.checkCancellation()
         var verdicts: [Int: Verdict] = [:]
@@ -87,12 +93,16 @@ enum CutOffElements {
             var next = hidden
             while all.indices.contains(next), !isVisible[next], let found = try verdict(at: next), found != .outside { next += step }
             guard let first = verdicts[hidden] else { continue }
-            if step == 1, let frame = frames[hidden], frame.midY >= display.maxY { hiddenBelow(frame) }
+            if step == 1, let frame = frames[hidden], frame.midY >= display.maxY {
+                hiddenBelow(HiddenBelow(frame: frame, previous: frames[hidden - 1]))
+            }
             guard first == .cutOff || first == .reached else { continue }
             next = hidden - step
             while all.indices.contains(next), isVisible[next], try verdict(at: next) == .cutOff { next -= step }
             if step == 1, let outer = frames[hidden], outer.midY < display.maxY,
-               let inner = frames[hidden - 1], outer.midY >= inner.maxY { hiddenBelow(outer) }
+               let inner = frames[hidden - 1], outer.midY >= inner.maxY {
+                hiddenBelow(HiddenBelow(frame: outer, previous: inner))
+            }
 
             guard step == -1, verdicts[next] == .reached,
                   let outer = frames[hidden], let inner = frames[hidden + 1],

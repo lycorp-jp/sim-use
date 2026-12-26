@@ -20,11 +20,13 @@ struct IOSSimMoreBelowTests {
         node("Button", "Row \(index)", (x, y, width, 60))
     }
 
-    private func hint(_ children: [[String: Any]], hiddenBelow: [CGRect] = [], appPackage: String = "com.example.app") throws -> String? {
+    private func hint(
+        _ children: [[String: Any]], hiddenBelow: [CGRect] = [], previous: CGRect? = nil, appPackage: String = "com.example.app"
+    ) throws -> String? {
         let data = try JSONSerialization.data(withJSONObject: [node("Application", "App", (0, 0, 402, 874), children: children)])
         let roots = try JSONDecoder().decode([AccessibilityElement].self, from: data)
         return IOSSimMoreBelow.hint(
-            roots: roots, hiddenBelow: hiddenBelow, outline: OutlineFormatter.render(tree: roots), appPackage: appPackage)
+            roots: roots, hiddenBelow: hiddenBelow.map { .init(frame: $0, previous: previous) }, outline: OutlineFormatter.render(tree: roots), appPackage: appPackage)
     }
 
     @Test("a row that the lower edge cuts")
@@ -74,24 +76,32 @@ struct IOSSimMoreBelowTests {
         let sheet = node("Sheet", "", (0, 400, 402, 474), children: [row(0, y: 420, x: 20, width: 362)])
         #expect(try hint([sheet, button]) == nil)
         #expect(try hint([sheet, button], hiddenBelow: hidden) == nil)
-        #expect(try hint([sheet], hiddenBelow: [CGRect(x: 20, y: 880, width: 362, height: 60)]) != nil)
+        let next = [CGRect(x: 20, y: 880, width: 362, height: 60)]
+        #expect(try hint([sheet], hiddenBelow: next, previous: CGRect(x: 20, y: 420, width: 362, height: 60)) != nil)
 
         let list = node("ScrollArea", "", (0, 100, 402, 774), children: [row(0, y: 120), row(1, y: 760)])
-        #expect(try hint([list], hiddenBelow: hidden) != nil)
-        // Nothing in the list is in its column.
-        #expect(try hint([list], hiddenBelow: [CGRect(x: 100, y: 880, width: 100, height: 60)]) == nil)
+        let last = CGRect(x: 0, y: 760, width: 402, height: 60)
+        #expect(try hint([list], hiddenBelow: hidden, previous: last) != nil)
+        #expect(try hint([list], hiddenBelow: hidden) == nil, "nothing tells that it is in the list")
+
+        // Below the page, after an element of the page, and in the same column as the list.
+        let text = row(2, y: 600)
+        #expect(try hint([short, text], hiddenBelow: hidden, previous: CGRect(x: 0, y: 600, width: 402, height: 60)) == nil)
+        // The app has the same frame as the list, but the button is not in the list.
+        let full = node("ScrollArea", "", (0, 0, 402, 874), children: [row(0, y: 120)])
+        #expect(try hint([full, button]) == nil)
     }
 
     // MARK: - The hidden element
 
-    private func hiddenBelow(_ frames: [CGRect], visible: Set<Int>, open: ClosedRange<CGFloat>) throws -> (frames: [CGRect], reads: Int) {
-        var found: [CGRect] = [], reads = 0
+    private func hiddenBelow(_ frames: [CGRect], visible: Set<Int>, open: ClosedRange<CGFloat>) throws -> (frames: [CGRect], previous: [CGRect?], reads: Int) {
+        var found: [CutOffElements.HiddenBelow] = [], reads = 0
         _ = try CutOffElements.find(
             all: Array(frames.indices), visible: visible, display: CGRect(x: 0, y: 0, width: 402, height: 874),
             frame: { reads += 1; return frames[$0] },
             hitTest: { point in open.contains(point.y) ? frames.firstIndex { $0.contains(point) } : nil },
             hiddenBelow: { found.append($0) })
-        return (found, reads)
+        return (found.map(\.frame), found.map(\.previous), reads)
     }
 
     private func column(from y: CGFloat, count: Int) -> [CGRect] {
@@ -101,9 +111,15 @@ struct IOSSimMoreBelowTests {
     @Test("the element after the visible ones is below the screen, or behind a bar at its end")
     func boundary() throws {
         let rows = column(from: 634, count: 8)
-        #expect(try hiddenBelow(rows, visible: [0, 1, 2, 3], open: 0...874).frames == [rows[4]])
+        // The first hidden row is outside the screen. Only its frame is read, not that of the row before.
+        let outside = try hiddenBelow(rows, visible: [0, 1, 2, 3], open: 0...874)
+        #expect(outside.frames == [rows[4]])
+        #expect(outside.previous == [nil])
+        #expect(outside.reads == 1)
         // A tab bar covers the rows from 754 on.
-        #expect(try hiddenBelow(rows, visible: [0, 1], open: 0...754).frames == [rows[2]])
+        let covered = try hiddenBelow(rows, visible: [0, 1], open: 0...754)
+        #expect(covered.frames == [rows[2]])
+        #expect(covered.previous == [rows[1]])
         #expect(try hiddenBelow(rows, visible: Set(rows.indices), open: 0...874).frames.isEmpty)
     }
 

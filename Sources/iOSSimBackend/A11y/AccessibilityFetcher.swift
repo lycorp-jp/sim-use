@@ -46,8 +46,8 @@ public struct AccessibilityFetcher {
         public let deepRead: DeepReadReport?
         /// The elements that the tree had and a tap cannot reach. They are not in `data`.
         let leftOut: [AccessibilityElement]
-        /// The frames of elements below the visible ones, which iOS does not call visible.
-        let hiddenBelow: [CGRect]
+        /// Elements below the visible ones, which iOS does not call visible.
+        let hiddenBelow: [CutOffElements.HiddenBelow]
 
         /// The active Resize Mode session, when `routing` is one.
         public var resizableSession: ResizableAppSession? {
@@ -76,7 +76,7 @@ public struct AccessibilityFetcher {
             displayTag: String?,
             deepRead: DeepReadReport?,
             leftOut: [AccessibilityElement],
-            hiddenBelow: [CGRect]
+            hiddenBelow: [CutOffElements.HiddenBelow]
         ) {
             self.hiddenBelow = hiddenBelow
             self.leftOut = leftOut
@@ -393,7 +393,7 @@ public struct AccessibilityFetcher {
         // The list of all elements takes seconds on a long web page.
         var cutOffAdvisory: CommandAdvisory?
         var leftOut: [AccessibilityElement] = []
-        var hiddenBelow: [CGRect] = []
+        var hiddenBelow: [CutOffElements.HiddenBelow] = []
         if maxProbes > 0, alert == nil, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
             let remaining = try await CutOffElements.leaveOut(of: roots, udid: target.udid, logger: logger) {
@@ -463,7 +463,7 @@ public struct AccessibilityFetcher {
     /// The elements of the frontmost app that have a place on the screen but do not get a touch there.
     private static func cutOffElements(
         of target: Simulator, roots: [[String: Any]], display: CGRect, displayId: UInt32, calibration: OrientationCalibration,
-        hiddenBelow: (CGRect) -> Void
+        hiddenBelow: (CutOffElements.HiddenBelow) -> Void
     ) throws -> [CutOffElements.Element] {
         struct ID: Hashable {
             let pid: Int32

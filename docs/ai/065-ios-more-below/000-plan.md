@@ -33,9 +33,11 @@ The line and the JSON key `data.moreBelow` are the same as on Android.
 - **The home screen.** The edge can cut a widget, and nothing scrolls it.
 - **A keyboard.** It covers the end of the list.
 - **`scroll down` cannot choose an area, or takes another one** than that with
-  the sign. In a sheet or a list, a cut element must be inside it in the tree. A
-  hidden element has no place in the tree, so a row of the list must be in the
-  same column. This also leaves out two lists side by side, as in Settings on an
+  the sign. In a panel or a scroll container, a cut element must be inside it in
+  the tree. A hidden element has no place in the tree, so the visible element
+  before it must be inside. When the frame of that one was not read, there is no
+  hint. For a list that only the outline knows, a row in the same column is
+  enough. This also leaves out two lists side by side, as in Settings on an
   iPad. Android adds `--in` there.
 - **Only an image is cut.** It can be a background that is larger than the screen.
 - With more than 500 elements or `--max-probes 0`, only the second sign works.
