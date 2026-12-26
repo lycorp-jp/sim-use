@@ -265,29 +265,38 @@ final class RemoteFrameCorrector {
         return frame
     }
 
-    // The grid can hit only the bottom of the page. Include the links already
-    // in the flat remote tree, but keep the same five-element limit (docs/ai/039).
+    // A scene root can prove an offset even when every wide link still covers
+    // its reported centre. Leave mixed scenes to the original offset search.
     private func checkEdgeLinks(_ wrong: [Sample], than first: Sample, of pid: Int) async -> Bool {
-        let flatChildren = app?["children"] as? [[String: Any]] ?? []
-        var seen = Set([CollapsedChildrenRecovery.identityKey(for: first.hit)])
-        var fitting = 0, failing = 0
-        for node in flatChildren + wrong.map(\.hit) {
-            guard let frame = edgeLink(node, of: pid), display.contains(frame),
-                  let key = CollapsedChildrenRecovery.identityKey(for: node), seen.insert(key).inserted else { continue }
-            var matches = true
-            for corner in Self.corners(of: frame) {
-                let point = CGPoint(x: frame.midX, y: corner.y)
-                guard let hit = try? await rawProbe(point), edgeLink(hit, of: pid) == frame,
-                      (hit["AXUniqueId"] as? String) == (node["AXUniqueId"] as? String),
-                      CollapsedChildrenRecovery.identityKey(for: hit) == key else {
-                    matches = false
-                    break
-                }
-            }
-            if matches { fitting += 1 } else { failing += 1 }
-            if fitting + failing == Self.otherElements || max(fitting, failing) > Self.otherElements / 2 { break }
+        let flat = (app?["children"] as? [[String: Any]] ?? []).filter { Self.pid(of: $0) == pid }
+        guard (samples[pid] ?? []).allSatisfy({ $0.hit["role"] as? String == "AXLink" }),
+              flat.allSatisfy({ $0["role"] as? String == "AXLink" }),
+              let firstKey = CollapsedChildrenRecovery.identityKey(for: first.hit),
+              await matchesLink(first.hit, key: firstKey, of: pid, at: Self.middle(of: first.frame)) else { return false }
+
+        // The grid can hit just one link. Check the flat tree too, counting
+        // the first link against the five-element budget (docs/ai/039).
+        var seen = Set([firstKey])
+        // The narrowest links are most sensitive to a horizontal offset.
+        let links = (flat + wrong.map(\.hit)).compactMap { node -> ([String: Any], CGRect)? in
+            guard let frame = edgeLink(node, of: pid), display.contains(frame) else { return nil }
+            return (node, frame)
         }
-        return fitting >= 2 && fitting > failing
+        for (node, frame) in links.sorted(by: { $0.1.width < $1.1.width }) {
+            guard let key = CollapsedChildrenRecovery.identityKey(for: node), seen.insert(key).inserted else { continue }
+            for y in [frame.midY] + Self.corners(of: frame).map(\.y) {
+                let point = CGPoint(x: frame.midX, y: y)
+                guard await matchesLink(node, key: key, of: pid, at: point) else { return false }
+            }
+            if seen.count == Self.otherElements { break }
+        }
+        return seen.count >= 3
+    }
+
+    private func matchesLink(_ node: [String: Any], key: String, of pid: Int, at point: CGPoint) async -> Bool {
+        guard let hit = try? await rawProbe(point), Self.pid(of: hit) == pid, WebControlRecovery.isWebContent(hit) else { return false }
+        return (hit["AXUniqueId"] as? String) == (node["AXUniqueId"] as? String)
+            && CollapsedChildrenRecovery.identityKey(for: hit) == key
     }
 
     /// The elements of a process without its root. The root contains most

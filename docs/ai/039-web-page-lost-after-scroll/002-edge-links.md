@@ -33,29 +33,40 @@ Do not copy this device's cutoff into the check. Only try the alternative if a
 corner with no object is closer to the screen edge than to the horizontal centre
 of a web link. Keep the original check for a hit on another element. The search
 can hit just one or two links at the bottom, so include links in the flat remote
-tree. Check at most five other distinct links of the same process. At each link's
-horizontal centre, keep the two original heights. Both hits must agree with the
-link's role, label, identifier and frame. At least two links and a majority must
-match. The ordinary offset search is still available if this fails.
+tree.
 
-This replaces, rather than follows, the vote on five other elements. It costs
-at most two point queries per link, instead of two plus a possible movement
-check. A successful read can now list visible web controls, so count those
-requests too. The point-query budget of the grid is unchanged.
+A wide link can contain its reported centre even with a real horizontal offset.
+In a scene shifted 30 points to the right, the centres of two 100-point links
+still hit them. The centre of a 40-point link misses. If that link is 80 points
+wide, all three centres hit. In both cases the scene root shows the offset.
+When the samples or the flat tree include a non-link from the same process,
+leave the correction to the ordinary offset search.
+
+Otherwise, check the centre of the first link, then up to four distinct links,
+narrowest first. Check the centre and both original heights on each of those
+links. Every hit must match the process, role, label, identifier and frame.
+Any miss sends the read to the offset search. Require at least two other links.
+This replaces the vote on five other elements, with at most 1 + 4 × 3 point
+queries instead of 5 × 3. The grid limit is unchanged. A successful read can
+also query visible web controls, so count those requests too.
 
 ## Results
 
 With the same page on iOS 27.2, alternate the original CLI and the change
 without moving the page. On the cover in landscape with the toolbar on the
-right, the first read went from 0 links to 13, with 68 to 45 point queries.
-On the inner display it went from 0 to 20, with 92 to 61 point queries. A tap
+right, the first read went from 0 links to 13, with 68 to 52 point queries.
+On the inner display it went from 0 to 20, with 92 to 68 point queries. A tap
 by label on the second link produced one touch and one click on each display.
-Moving the page 50 px to the right gave the same links with both builds.
+On the cover, margins of 4 and 21 px also gave 0 links before the change
+and 13 after. With no margin, the total number of requests went from 70 to
+76 on the cover and from 94 to 99 on the inner display.
 
 After a swipe, an iPhone 17 Pro in portrait also lost the links on some reads.
-With the page at rest, four alternating reads gave 0, 24, 0 and 24 links. Each
-original read had 17 link labels but no frames. Point queries went from 45
-to 30, but total requests went from 47 to 64 as the controls came back.
+Before the offset guard, four alternating reads with the page at rest gave
+0, 24, 0 and 24 links. Each original read had 17 link labels but no frames.
+After the guard, both builds returned the same number of links on five paired
+swipes with no margin. The original build did not lose the links on those
+swipes, so the comparison did not reproduce the earlier failure.
 
 For short numeric links at the edge, neither build could verify the frames.
 The read now reports the missing frames instead of the general note about

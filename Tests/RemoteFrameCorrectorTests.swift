@@ -293,6 +293,40 @@ struct RemoteFrameCorrectorTests {
         #expect(page.extraProbes == 2)
     }
 
+    @Test("Wide links cannot hide a horizontal offset of the remote scene", arguments: [40, 80])
+    func horizontalOffset(narrowWidth: Int) async throws {
+        let screen = FakeScreen()
+        let root = CGRect(x: 0, y: 0, width: 340, height: 874)
+        screen.controls = [.init(pid: 2, label: "page", area: root.offsetBy(dx: 30, dy: 0), frame: root, role: "AXGroup")]
+        for (index, width) in [narrowWidth, 100, 100].enumerated() {
+            let frame = CGRect(x: 0, y: (index + 1) * 100, width: width, height: 20)
+            screen.controls.append(.init(pid: 2, label: "Link \(index)", area: frame.offsetBy(dx: 30, dy: 0), frame: frame, role: "AXLink"))
+        }
+        let result = try await RemoteFrameCorrector.recover(in: FakeScreen().tree, display: FakeScreen.display, probe: { point in
+            guard var hit = screen.hit(point) else { return nil }
+            if hit["role"] as? String == "AXLink" { hit["traits"] = ["WebContent", "Link"] }
+            return hit
+        }) { _, probe in
+            var hits: [[String: Any]] = []
+            for (x, y) in [(200, 450), (narrowWidth + 15, 110), (112, 210), (112, 310)] {
+                if let hit = try await probe(CGPoint(x: x, y: y)) { hits.append(hit) }
+            }
+            return hits as NSArray
+        }
+        let hits = try #require(result.tree as? [[String: Any]])
+        #expect(result.advisory == nil)
+        #expect(hits.dropFirst().compactMap { CollapsedChildrenRecovery.rect(of: $0)?.minX } == [30, 30, 30])
+    }
+
+    @Test("A failed centre check rules out the inset even when other links fit", arguments: [0, 2])
+    func missingCentre(index: Int) async throws {
+        let page = FakePage()
+        page.missingEdge = true
+        page.links = (0..<5).map { CGRect(x: 0, y: 64 + $0 * 40, width: 80 + $0, height: 20) }
+        page.covered = [index]
+        #expect(try await page.read() == .remoteFramesUnknown)
+    }
+
     @Test("A missing hit near a display edge does not hide the links", arguments: [false, true], [0, 4, 21])
     func edgeLinks(right: Bool, margin: Int) async throws {
         let page = FakePage()
