@@ -49,10 +49,15 @@ private func tree(_ elements: [Element], width: Double, height: Double) -> [[Str
     [["role": "AXApplication", "frame": ["x": 0.0, "y": 0.0, "width": width, "height": height], "children": elements.map(node)]]
 }
 
+private actor Counter {
+    private(set) var count = 0
+    func add() { count += 1 }
+}
+
 @MainActor
 private func find(
     _ elements: [Element], _ native: NativePortraitSize, portrait: Bool = false, screen: [Element]? = nil,
-    reported: DisplayOrientation? = nil
+    reported: DisplayOrientation? = nil, queries: Counter? = nil
 ) async -> (alert: PortraitAxesAlert?, probes: Int) {
     var probes = 0
     let alert = await PortraitAxesAlert.find(
@@ -62,13 +67,16 @@ private func find(
             probes += 1
             return (screen ?? elements).first { $0.frame.contains(point) }.map(node)
         },
-        authoritative: { reported }
+        authoritative: {
+            await queries?.add()
+            return reported
+        }
     )
     return (alert, probes)
 }
 
-private func frames(_ alert: PortraitAxesAlert, _ elements: [Element], _ native: NativePortraitSize) -> [String: CGRect] {
-    let placed = alert.placed(tree(elements, width: native.height, height: native.width))
+private func frames(_ alert: PortraitAxesAlert, _ elements: [Element], _ native: NativePortraitSize, portrait: Bool = false) -> [String: CGRect] {
+    let placed = alert.placed(tree(elements, width: portrait ? native.width : native.height, height: portrait ? native.height : native.width))
     var result: [String: CGRect] = [:]
     for child in placed[0]["children"] as? [[String: Any]] ?? [] {
         result[child["AXLabel"] as? String ?? ""] = OrientationCalibrator.frameRect(of: child)
@@ -125,9 +133,131 @@ struct PortraitAxesAlertTests {
         let landscape = await find(page, iPhone)
         #expect(landscape.alert == nil)
         #expect(landscape.probes == 0)
-        let portrait = await find(location, iPhone, portrait: true)
+        let portrait = await find(location, iPhone, portrait: true, reported: .portrait)
         #expect(portrait.alert == nil)
         #expect(portrait.probes == 0)
+    }
+
+    @Test("A root marked as portrait is turned when the simulator reports landscape", arguments: [false, true])
+    func portraitRoot(isTurned: Bool) async throws {
+        let elements = isTurned ? turned(location, iPhone) : location
+        let side: DisplayOrientation = isTurned ? .landscapeRight : .landscapeLeft
+        let (found, probes) = await find(elements, iPhone, portrait: true, reported: side)
+        let alert = try #require(found)
+        #expect(probes == 0)
+        #expect(alert.calibration.orientation == side)
+        #expect(alert.calibration.advisory == nil)
+        let places = frames(alert, elements, iPhone, portrait: true)
+        #expect(places["Don’t Allow"] == CGRect(x: 293, y: 310, width: 288, height: 48))
+        let root = alert.placed(tree(elements, width: 402, height: 874))[0]
+        #expect(OrientationCalibrator.frameRect(of: root) == CGRect(x: 0, y: 0, width: 874, height: 402))
+    }
+
+    @Test("Upright texts on a real portrait screen stay as they are", arguments: [DisplayOrientation.portrait, .portraitUpsideDown])
+    func realPortrait(reported: DisplayOrientation) async {
+        let (alert, probes) = await find(location, iPhone, portrait: true, reported: reported)
+        #expect(alert == nil)
+        #expect(probes == 0)
+    }
+
+    @Test("A root marked as portrait stays as it is, with a warning, when there is no answer")
+    func portraitRootWithoutAnswer() async throws {
+        let alert = try #require(await find(location, iPhone, portrait: true).alert)
+        #expect(alert.calibration.orientation == .portrait)
+        #expect(alert.calibration.advisory?.kind == .orientationCalibrationFallback)
+        let roots = tree(location, width: 402, height: 874)
+        let root = alert.placed(roots)[0]
+        #expect(OrientationCalibrator.frameRect(of: root) == CGRect(x: 0, y: 0, width: 402, height: 874))
+        #expect(root["children"] as? NSArray == roots[0]["children"] as? NSArray)
+        let button = try #require(location.first { $0.label == "Don’t Allow" })
+        let hit = alert.placedHit(node(button), at: CGPoint(x: button.frame.midX, y: button.frame.midY))
+        #expect(OrientationCalibrator.frameRect(of: hit) == button.frame)
+    }
+
+    @Test("A display with an unknown rotation and no simctl answer gives the warning")
+    func unknownRotation() async throws {
+        let display = SimulatorDisplayTopologyProbe.display(from: [
+            "displayId": 1, "primary": true, "nativeSize": [1206, 2622], "currentOrientation": "unknown",
+        ])!
+        let monitor = SimulatorDisplayTopologyMonitor(
+            probe: { _ in .available(SimulatorDisplayTopology(displays: [display], deviceOrientation: nil)) }, environment: [:]
+        )
+        let alert = await PortraitAxesAlert.find(
+            in: tree(location, width: 402, height: 874), native: iPhone, probe: { _ in nil },
+            authoritative: CoreDeviceOrientation.provider(udid: "x", monitor: monitor, simctl: { nil })
+        )
+        #expect(alert?.calibration.advisory?.kind == .orientationCalibrationFallback)
+    }
+
+    @Test("Ordinary pages do not ask for the orientation")
+    func orientationQueries() async {
+        let button: Element = ("AXButton", "Done", CGRect(x: 300, y: 200, width: 80, height: 44))
+        let pages: [[Element]] = [
+            [("AXStaticText", "Title", CGRect(x: 60, y: 20, width: 200, height: 30)), button],
+            [("AXStaticText", "0", CGRect(x: 350, y: 100, width: 12, height: 30)), button],
+            [button],
+        ]
+        let queries = Counter()
+        for page in pages {
+            for portrait in [true, false] {
+                _ = await find(page, iPhone, portrait: portrait, reported: .landscapeLeft, queries: queries)
+            }
+        }
+        #expect(await queries.count == 0)
+        _ = await find(location, iPhone, portrait: true, reported: .landscapeLeft, queries: queries)
+        #expect(await queries.count == 1)
+    }
+
+    @Test("An input page with a keyboard on the portrait axes is not an alert", arguments: [false, true])
+    func inputPage(isTurned: Bool) async {
+        let editor = CGRect(x: 20, y: 94, width: 200, height: 36)
+        var keyboard: [Element] = [
+            ("AXButton", "Undo", CGRect(x: 520, y: 1078, width: 20, height: 40)),
+            ("AXButton", "Redo", CGRect(x: 520, y: 1033, width: 20, height: 40)),
+            ("AXButton", "9", CGRect(x: 688, y: 389, width: 32, height: 370)),
+            ("AXButton", "00", CGRect(x: 688, y: 759, width: 32, height: 370)),
+        ]
+        if isTurned { keyboard = turned(keyboard, iPad) }
+        var field = node(("AXTextField", "Amount", editor))
+        field["traits"] = ["TextEntry", "IsEditing"]
+        let page: [Element] = [
+            ("AXStaticText", "$", CGRect(x: 5, y: 100, width: 12, height: 20)),
+            ("AXButton", "Back", CGRect(x: 10, y: 32, width: 44, height: 44)),
+        ]
+        var root = tree(page, width: iPad.height, height: iPad.width)[0]
+        root["children"] = [field] + page.map(node) + keyboard.map { key in
+            var result = node(key)
+            result["AXUniqueId"] = ["Undo": "assistantUndo", "Redo": "assistantRedo"][key.label]
+            return result
+        }
+        let display = CGRect(x: 0, y: 0, width: iPad.height, height: iPad.width)
+        var probes = 0
+        let alert = await PortraitAxesAlert.find(in: [root], native: iPad, probe: { point in
+            probes += 1
+            return keyboard.first { $0.frame.contains(point) }.map(node)
+        })
+        #expect(alert == nil)
+        #expect(probes == 0)
+        #expect(LandscapeInputEditor.frame(in: [root], display: display) == editor)
+    }
+
+    @Test("Undo and Redo side by side, or no field that is edited, is not such an input page")
+    func otherInputPages() {
+        func root(traits: [String], redo: CGRect) -> [String: Any] {
+            var field = node(("AXTextField", "Amount", CGRect(x: 20, y: 94, width: 200, height: 36)))
+            field["traits"] = traits
+            var undo = node(("AXButton", "Undo", CGRect(x: 28, y: 510, width: 22, height: 49))), redo = node(("AXButton", "Redo", redo))
+            undo["AXUniqueId"] = "assistantUndo"
+            redo["AXUniqueId"] = "assistantRedo"
+            var root = tree([], width: iPad.height, height: iPad.width)[0]
+            root["children"] = [field, undo, redo]
+            return root
+        }
+        let display = CGRect(x: 0, y: 0, width: iPad.height, height: iPad.width)
+        let beside = CGRect(x: 74, y: 510, width: 22, height: 49), stacked = CGRect(x: 28, y: 570, width: 22, height: 49)
+        #expect(LandscapeInputEditor.frame(in: [root(traits: ["IsEditing"], redo: beside)], display: display) == nil)
+        #expect(LandscapeInputEditor.frame(in: [root(traits: [], redo: stacked)], display: display) == nil)
+        #expect(LandscapeInputEditor.frame(in: [root(traits: ["IsEditing"], redo: stacked)], display: display) != nil)
     }
 
     @Test("Upright texts are not enough: the button must be at its raw frame")

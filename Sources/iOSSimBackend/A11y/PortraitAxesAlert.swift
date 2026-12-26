@@ -5,8 +5,10 @@ import Foundation
 /// A system alert on a landscape screen whose elements have their frames on
 /// the portrait axes (docs/ai/058).
 ///
-/// The root has the landscape size, so without this the frames are converted a
-/// second time for the touch, and the tap goes to another place.
+/// When the root has the landscape size, the frames would be converted a second
+/// time for the touch, and the tap would go to another place. The root can also
+/// have the portrait size (docs/ai/059); then the frames fit a portrait screen
+/// that is not there.
 struct PortraitAxesAlert {
     typealias Node = [String: Any]
 
@@ -14,7 +16,11 @@ struct PortraitAxesAlert {
     private let canvas: NativePortraitSize
     private let elements: [(label: String?, frame: CGRect)]
 
-    /// Nil on every other screen. Sends one hit-test, and only when the texts stand upright.
+    /// The texts of an alert are as long as the alert is wide, about 260 pt.
+    private static let minTextLength: CGFloat = 100
+
+    /// Nil on every other screen. Only when the texts stand upright, sends one
+    /// hit-test, or asks for the orientation if the root has the portrait size.
     static func find(
         in roots: [Node],
         native: NativePortraitSize?,
@@ -22,11 +28,13 @@ struct PortraitAxesAlert {
         authoritative: AuthoritativeOrientation? = nil
     ) async -> PortraitAxesAlert? {
         guard let native, roots.count == 1, roots[0]["role"] as? String == "AXApplication",
-              let display = OrientationCalibrator.frameRect(of: roots[0]), display.width > display.height
+              let display = OrientationCalibrator.frameRect(of: roots[0])
         else { return nil }
         let scale = OrientationCalibrator.uiPointScale(native: native, uiScreenSize: (width: Double(display.width), height: Double(display.height)))
         let canvas = native.uiMetric(scale)
-        guard abs(display.width - canvas.height) <= 1, abs(display.height - canvas.width) <= 1 else { return nil }
+        let isPortrait = display.height > display.width
+        let size = isPortrait ? display.size : CGSize(width: display.height, height: display.width)
+        guard abs(size.width - canvas.width) <= 1, abs(size.height - canvas.height) <= 1 else { return nil }
 
         var texts: [CGRect] = [], buttons: [(node: Node, frame: CGRect)] = []
         var elements: [(label: String?, frame: CGRect)] = []
@@ -43,7 +51,26 @@ struct PortraitAxesAlert {
         }
         let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height).insetBy(dx: -1, dy: -1)
         guard !texts.isEmpty, texts.allSatisfy({ $0.height > $0.width }),
-              (texts + buttons.map(\.frame)).allSatisfy(area.contains) else { return nil }
+              (texts + buttons.map(\.frame)).allSatisfy(area.contains),
+              // Here only the keyboard is on the portrait axes.
+              LandscapeInputEditor.frame(in: roots, display: display) == nil else { return nil }
+
+        if isPortrait {
+            // A hit-test proves nothing here: on a real portrait screen the frames
+            // are correct too. A short text such as "0" is also taller than wide.
+            guard !buttons.isEmpty, texts.contains(where: { $0.height >= minTextLength }),
+                  let authoritative else { return nil }
+            let reported = await authoritative()
+            if let reported, !reported.swapsDimensions { return nil }
+            // Without an answer the frames stay, and the warning says that they can be wrong.
+            return PortraitAxesAlert(
+                calibration: OrientationCalibration(
+                    orientation: reported ?? .portrait, native: native, uiScale: scale, probesUsed: 0,
+                    advisory: reported == nil ? OrientationCalibrator.unconfirmed(.portrait, probesUsed: 0) : nil
+                ),
+                canvas: canvas, elements: elements
+            )
+        }
 
         // A hit at the raw centre proves the portrait axes only when a landscape
         // frame at the same place would not get that touch too.
@@ -79,6 +106,9 @@ struct PortraitAxesAlert {
     func placed(_ roots: [Node]) -> [Node] {
         roots.map { root in
             var root = root
+            let size = calibration.orientation.uiSize(native: canvas)
+            root["frame"] = ["x": 0.0, "y": 0.0, "width": size.width, "height": size.height]
+            root["AXFrame"] = NSStringFromRect(CGRect(x: 0, y: 0, width: size.width, height: size.height))
             root["children"] = Self.children(of: root).map(placed)
             return root
         }
@@ -101,6 +131,7 @@ struct PortraitAxesAlert {
     }
 
     private func placed(_ node: Node) -> Node {
+        guard calibration.orientation.swapsDimensions else { return node }
         var result = node
         if let frame = OrientationCalibrator.frameRect(of: node) {
             let center = ui(Self.center(frame))
