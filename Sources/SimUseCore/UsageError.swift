@@ -7,6 +7,11 @@ struct UsageError: LocalizedError, HintProviding {
     let errorDescription: String?
     let hint: String?
 
+    init(message: String, hint: String?) {
+        errorDescription = message
+        self.hint = hint
+    }
+
     /// `text` is what the terminal gets: `Error: ` and the message, then
     /// the usage or a hint. Without `message`, the message is the first line.
     init(text: String, message: String? = nil) {
@@ -17,8 +22,7 @@ struct UsageError: LocalizedError, HintProviding {
         let message = message ?? String(body.prefix { $0 != "\n" })
         let rest = drop(message, from: body).drop(while: \.isNewline)
         let hint = String(drop("Hint: ", from: rest)).trimmingCharacters(in: .newlines)
-        errorDescription = message
-        self.hint = hint.isEmpty ? nil : hint
+        self.init(message: message, hint: hint.isEmpty ? nil : hint)
     }
 
     /// True for `--json` at any place, also where the parser refuses it.

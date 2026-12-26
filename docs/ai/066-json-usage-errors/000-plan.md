@@ -27,6 +27,19 @@ The text on stderr and the exit code do not change. The redirects that come
 before the parser do the same (`sim-use key`, and the verbs that the Linux build
 does not have).
 
+A `--json` that the root or a namespace does not have stops the parser with
+`Unknown option '--json'`, also when the real mistake is another one. stderr
+keeps that text. For the envelope the arguments are parsed again, first with
+`--json` at the end and then without it, to give the mistake to correct:
+
+| Command line | `error` |
+| --- | --- |
+| `no-such-command --json` | `Unexpected argument 'no-such-command'` |
+| `--json devices --nope` | `Unknown option '--nope'` |
+| `--json devices` | `` `--json` must come after the command. `` |
+| `ios --json` | `` `--json` needs a command. `` |
+| `daemon start --json` | `Unknown option '--json'`, as it really has none |
+
 ## Decisions
 
 | Decision | Options considered | Chosen because |

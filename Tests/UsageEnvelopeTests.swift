@@ -42,8 +42,6 @@ struct UsageEnvelopeTests {
         (["devices", "--json", "--bad"], "Unknown option '--bad'", "sim-use devices"),
         (["tap", "--json", "--label"], "Missing value for '--label", "sim-use tap"),
         (["swipe", "--start-x", "abc", "--json"], "The value 'abc' is invalid", "sim-use swipe"),
-        (["--json", "tap", "@1"], "Unknown option '--json'", "sim-use <subcommand>"),
-        (["no-such-command", "--json"], "Unknown option '--json'", "sim-use <subcommand>"),
         // The only verb that refuses --json. No video has been written yet.
         (["stream-video", "--json"], "--json is not available on stream-video", "sim-use stream-video"),
         // Never gets to the parser
@@ -61,6 +59,23 @@ struct UsageEnvelopeTests {
         #expect(json["usage"] as? Bool == true)
         #expect((json["error"] as? String)?.contains(error) == true)
         #expect((json["hint"] as? String)?.contains(hint) == true)
+    }
+
+    // The parser says "Unknown option '--json'" for all of these.
+    @Test("the envelope gives the mistake to correct, not the unknown --json", arguments: [
+        (["no-such-command", "--json"], "Unexpected argument 'no-such-command'", "sim-use <subcommand>"),
+        (["android", "--json", "no-such-command"], "Unexpected argument 'no-such-command'", "sim-use android <subcommand>"),
+        (["--json", "devices", "--nope"], "Unknown option '--nope'", "sim-use devices"),
+        (["--json", "devices"], "`--json` must come after the command", "sim-use ui --json"),
+        (["ios", "--json", "tap", "@1"], "`--json` must come after the command", "sim-use ui --json"),
+        (["--json"], "`--json` needs a command", "sim-use <subcommand>"),
+        (["ios", "--json"], "`--json` needs a command", "sim-use ios <subcommand>"),
+        // This command really has no --json.
+        (["daemon", "start", "--json"], "Unknown option '--json'", "sim-use daemon start"),
+    ])
+    func misplacedJSON(arguments: [String], error: String, hint: String) async throws {
+        try await envelope(arguments: arguments, error: error, hint: hint)
+        #expect(try await run(arguments).stderr.hasPrefix("Error: Unknown option '--json'"))
     }
 
     @Test("without a request for JSON, stdout stays empty and stderr is the same", arguments: [

@@ -19,8 +19,7 @@ public enum CommandLineEntry {
         } catch {
             // `--help` and `--version` are thrown too, and stay plain text.
             if Root.exitCode(for: error) != .success {
-                // The width of the terminal must not break lines in JSON.
-                writeEnvelope(UsageError(text: Root.fullMessage(for: error, columns: 100_000), message: Root.message(for: error)))
+                writeEnvelope(usageError(error, of: Root.self))
             }
             Root.exit(withError: error)
         }
@@ -42,8 +41,42 @@ public enum CommandLineEntry {
         Darwin.exit(ExitCode.validationFailure.rawValue)
     }
 
-    private static func writeEnvelope(_ error: UsageError) {
+    private static func writeEnvelope(_ error: @autoclosure () -> UsageError) {
         guard UsageError.wantsJSON(CommandLine.arguments.dropFirst()) else { return }
-        JSONEnvelopeWriter.writeError(error)
+        JSONEnvelopeWriter.writeError(error())
+    }
+
+    /// The parser stops at a `--json` that the root or a namespace does not
+    /// have, also when the real mistake is another one, such as a command
+    /// that does not exist. Then parse again to find what to correct.
+    private static func usageError<Root: ParsableCommand>(_ error: Error, of _: Root.Type) -> UsageError {
+        func describe(_ error: Error) -> UsageError {
+            // The width of the terminal must not break lines in JSON.
+            UsageError(text: Root.fullMessage(for: error, columns: 100_000), message: Root.message(for: error))
+        }
+        func rejectsJSON(_ error: Error) -> Bool {
+            Root.message(for: error).hasPrefix("Unknown option '--json'")
+        }
+        guard rejectsJSON(error) else { return describe(error) }
+
+        let arguments = CommandLine.arguments.dropFirst()
+        let command = arguments.prefix { $0 != "--" }.filter { $0 != "--json" }
+        let values = arguments.drop { $0 != "--" }
+        do {
+            _ = try Root.parseAsRoot(command + ["--json"] + values)
+            return UsageError(message: "`--json` must come after the command.", hint: "For example: `sim-use ui --json`.")
+        } catch where !rejectsJSON(error) && Root.exitCode(for: error) != .success {
+            return describe(error)
+        } catch {}
+        do {
+            let parsed = try Root.parseAsRoot(command + values)
+            if !type(of: parsed).configuration.subcommands.isEmpty {
+                return UsageError(message: "`--json` needs a command.", hint: describe(error).hint)
+            }
+        } catch where Root.exitCode(for: error) != .success {
+            return describe(error)
+        } catch {}
+        // The command does not have the flag.
+        return describe(error)
     }
 }
