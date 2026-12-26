@@ -9,7 +9,14 @@ struct UsageEnvelopeTests {
         let code: Int32, stdout: String, stderr: String
     }
 
-    private func run(_ arguments: [String]) throws -> Result {
+    /// Not on the cooperative pool: the reads block until the CLI exits.
+    private func run(_ arguments: [String]) async throws -> Result {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global().async { continuation.resume(with: Swift.Result { try Self.runBlocking(arguments) }) }
+        }
+    }
+
+    private static func runBlocking(_ arguments: [String]) throws -> Result {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
         process.arguments = arguments
@@ -42,8 +49,8 @@ struct UsageEnvelopeTests {
         // Never gets to the parser
         (["key", "40", "--json"], "Did you mean `sim-use ios key`?", "sim-use ios key 40 --json"),
     ])
-    func envelope(arguments: [String], error: String, hint: String) throws {
-        let result = try run(arguments)
+    func envelope(arguments: [String], error: String, hint: String) async throws {
+        let result = try await run(arguments)
         #expect(result.code == 64)
         #expect(result.stderr.hasPrefix("Error: "))
         #expect(result.stdout.hasSuffix("}\n"))
@@ -61,18 +68,29 @@ struct UsageEnvelopeTests {
         // After the terminator it is text to type.
         (["type", "--bad"], ["--", "--json"]),
     ])
-    func plainText(arguments: [String], rest: [String]) throws {
-        let plain = try run(arguments + rest)
+    func plainText(arguments: [String], rest: [String]) async throws {
+        let plain = try await run(arguments + rest)
         #expect(plain.code == 64)
         #expect(plain.stdout.isEmpty)
-        #expect(try run(arguments + ["--json"] + rest).stderr == plain.stderr)
+        let json = try await run(arguments + ["--json"] + rest)
+        #expect(json.stderr == plain.stderr)
     }
 
     @Test("--help and --version stay plain text", arguments: ["--help", "--version"])
-    func cleanExit(flag: String) throws {
-        let result = try run(["tap", "--json", flag])
+    func cleanExit(flag: String) async throws {
+        let result = try await run(["tap", "--json", flag])
         #expect(result.code == 0)
         #expect(!result.stdout.isEmpty && !result.stdout.hasPrefix("{"))
         #expect(result.stderr.isEmpty)
+    }
+
+    @Test("a mistake that run() finds keeps its one envelope, without usage")
+    func runtimeError() async throws {
+        let result = try await run(["init", "--json"])
+        #expect(result.code == 1)
+        #expect(result.stderr.isEmpty)
+        #expect(result.stdout.filter { $0 == "\n" }.count == 1)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
+        #expect(Set(json.keys) == ["ok", "error"])
     }
 }
