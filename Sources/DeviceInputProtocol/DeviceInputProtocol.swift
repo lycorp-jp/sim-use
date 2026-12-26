@@ -2,8 +2,8 @@
 
 /// What sim-use and sim-use-device-input share.
 public enum DeviceInputProtocol {
-    /// Each program gives this version to the other. Both link this module, so
-    /// one build always has one value. `VERSION` of their own targets can
-    /// differ after an incremental build.
+    /// The version that the caller must give to sim-use-device-input. Do not
+    /// use `VERSION` of another target: after an incremental build the two can
+    /// differ.
     public static let version = VERSION
 }
