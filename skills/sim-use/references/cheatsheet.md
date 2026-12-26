@@ -255,6 +255,8 @@ Every command supports `--json`. Shape: `{ "ok": true/false, "data": {...}, "err
 
 The `hint` field on errors contains actionable guidance (e.g. each match as `'label' [Type] #id` on `multipleMatches`). Use it for self-correcting retries.
 
+`"usage": true` (exit code 64) means that the command line is wrong and nothing ran. Correct the command from `error` and `hint`; do not retry it as it is. Older versions print this error only on stderr.
+
 Frames (`entries[].frame`, `screen`) are in platform units: iOS points, Android pixels. Check the `platform` field before you do math on coordinates.
 
 For `ui --json`, prefer `data.outline` / `data.entries` / `data.lists`. The `data.raw` field is the full AX tree (~3x larger); pass `--no-raw` to omit it in agent loops (on older binaries without the flag, use `jq 'del(.data.raw)'`).
