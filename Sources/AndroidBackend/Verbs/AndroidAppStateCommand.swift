@@ -58,11 +58,15 @@ public struct AndroidAppStateCommand: SimUseExecutableCommand {
                 "Could not read the running-process list from \(serial). " +
                 "The device may be busy, mid-boot, or disconnected — retry in a moment.")
         }
-        if reset {
-            DaemonDispatch.processTracker.reset(to: snapshot, now: Date())
-        }
+        return report(snapshot: snapshot, bundleId: bundleId, resetting: reset ? DaemonDispatch.processTracker : nil)
+    }
+
+    static func report(
+        snapshot: AppSnapshot, bundleId: String?, resetting tracker: ProcessLivenessTracker?
+    ) -> ExecutionResult {
+        tracker?.reset(to: AndroidProcessLister.forLiveness(snapshot), now: Date())
         return AppStateReport.buildResult(
-            platform: "android", snapshot: snapshot, bundleId: bundleId, didReset: reset
+            platform: "android", snapshot: snapshot, bundleId: bundleId, didReset: tracker != nil
         )
     }
 

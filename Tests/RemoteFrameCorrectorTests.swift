@@ -330,6 +330,46 @@ struct RemoteFrameCorrectorTests {
         #expect(screen.advisory?.kind == .remoteFramesUnknown)
     }
 
+    /// The signal icon on the inner display of an iPhone Duo in landscape. Its frame is in portrait space.
+    private func readIcon(
+        label: Any = NSNull(), value: Any = NSNull(), role: String = "AXGenericElement", size: CGSize = CGSize(width: 6.7, height: 23.7)
+    ) async throws -> RemoteFrameCorrector.Result {
+        let display = CGRect(x: 0, y: 0, width: 951, height: 669)
+        let app = FakeScreen.node(.init(pid: 1, label: "App", area: display, frame: display, role: "AXApplication"))
+        var icon = FakeScreen.node(.init(pid: 3, label: "", area: .zero, frame: CGRect(origin: CGPoint(x: 91.7, y: 36), size: size), role: role))
+        icon["AXLabel"] = label
+        icon["AXValue"] = value
+        icon["AXUniqueId"] = "STUIStatusBarCombined.cellularPrimary"
+        let area = CGRect(x: 891.3, y: 91.7, width: 23.7, height: 6.7)
+        return try await RemoteFrameCorrector.recover(
+            in: [app] as NSArray, display: display, probe: { area.contains($0) ? icon : app }
+        ) { _, probe in
+            var root = app
+            root["children"] = [try #require(try await probe(CGPoint(x: 913.25, y: 92.75)))]
+            return [root] as NSArray
+        }
+    }
+
+    @Test("A small icon without a name loses its frame without a note")
+    func unnamedIcon() async throws {
+        let result = try await readIcon()
+        let root = try #require((result.tree as? [[String: Any]])?.first)
+        let icon = try #require((root["children"] as? [[String: Any]])?.first)
+        #expect(icon["frame"] == nil)
+        #expect(result.advisory == nil)
+        // The other checks of the read can go on: all frames that are left are right.
+        #expect(!result.hasMovedFrames)
+    }
+
+    @Test("Another element that loses its frame gives the note")
+    func namedElement() async throws {
+        for result in [try await readIcon(label: "Wi-Fi"), try await readIcon(value: "3 bars"), try await readIcon(value: 3), try await readIcon(role: "AXButton"),
+                       try await readIcon(role: "AXGroup"), try await readIcon(size: CGSize(width: 300, height: 20))] {
+            #expect(result.advisory?.kind == .remoteFramesUnknown)
+            #expect(result.hasMovedFrames)
+        }
+    }
+
     @Test("A point query gets the place on the screen")
     func pointQuery() async throws {
         let screen = FakeScreen()

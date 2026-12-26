@@ -5,6 +5,7 @@ import SimUseCore
 import Testing
 
 private let iPhone = NativePortraitSize(width: 402, height: 874)
+private let duo = NativePortraitSize(width: 669, height: 951)
 private let iPad = NativePortraitSize(width: 744, height: 1133)
 
 private typealias Element = (role: String, label: String, frame: CGRect)
@@ -16,6 +17,24 @@ private let location: [Element] = [
     ("AXButton", "Allow Once", CGRect(x: 198, y: 293, width: 48, height: 288)),
     ("AXButton", "Allow While Using App", CGRect(x: 254, y: 293, width: 48, height: 288)),
     ("AXButton", "Don’t Allow", CGRect(x: 310, y: 293, width: 48, height: 288)),
+]
+
+/// Raw frames of the same alert on the open iPhone Duo / iOS 27.2, landscape-left. The labels are translated.
+private let duoLeft: [Element] = [
+    ("AXStaticText", "Allow “Maps” to use your location?", CGRect(x: 177.33, y: 345.33, width: 20.33, height: 260)),
+    ("AXStaticText", "Your location is used to show your position.", CGRect(x: 205.33, y: 345.33, width: 78, height: 260)),
+    ("AXButton", "Allow Once", CGRect(x: 303.67, y: 331.33, width: 48, height: 288)),
+    ("AXButton", "Allow While Using App", CGRect(x: 359.67, y: 331.33, width: 48, height: 288)),
+    ("AXButton", "Don’t Allow", CGRect(x: 415.67, y: 331.33, width: 48, height: 288)),
+]
+
+/// landscape-right.
+private let duoRight: [Element] = [
+    ("AXStaticText", "Allow “Maps” to use your location?", CGRect(x: 471.33, y: 345.67, width: 20.33, height: 260)),
+    ("AXStaticText", "Your location is used to show your position.", CGRect(x: 385.67, y: 345.67, width: 78, height: 260)),
+    ("AXButton", "Allow Once", CGRect(x: 317.33, y: 331.67, width: 48, height: 288)),
+    ("AXButton", "Allow While Using App", CGRect(x: 261.33, y: 331.67, width: 48, height: 288)),
+    ("AXButton", "Don’t Allow", CGRect(x: 205.33, y: 331.67, width: 48, height: 288)),
 ]
 
 /// Raw frames of the contacts alert of Calendar, iPad mini / iPadOS 27.2. The buttons are side by side.
@@ -73,6 +92,28 @@ private func find(
         }
     )
     return (alert, probes)
+}
+
+/// `find` on a display whose orientation is known. The main screen is the closed Duo.
+@MainActor
+private func findKnown(
+    _ roots: [[String: Any]], _ screen: [Element], _ side: DisplayOrientation
+) async -> (alert: PortraitAxesAlert?, probes: Int, queries: Int) {
+    var probes = 0
+    let queries = Counter()
+    let alert = await PortraitAxesAlert.find(
+        in: roots, native: NativePortraitSize(width: 466, height: 678),
+        known: OrientationCalibration(orientation: side, native: duo, probesUsed: 0, advisory: nil),
+        probe: { point in
+            probes += 1
+            return screen.first { $0.frame.contains(point) }.map(node)
+        },
+        authoritative: {
+            await queries.add()
+            return nil
+        }
+    )
+    return (alert, probes, await queries.count)
 }
 
 private func frames(_ alert: PortraitAxesAlert, _ elements: [Element], _ native: NativePortraitSize, portrait: Bool = false) -> [String: CGRect] {
@@ -206,6 +247,51 @@ struct PortraitAxesAlertTests {
         #expect(await queries.count == 0)
         _ = await find(location, iPhone, portrait: true, reported: .landscapeLeft, queries: queries)
         #expect(await queries.count == 1)
+    }
+
+    @Test("The open Duo: the reported side is used, whatever size the root has", arguments: [DisplayOrientation.landscapeLeft, .landscapeRight])
+    func knownLandscape(side: DisplayOrientation) async throws {
+        let elements = side == .landscapeLeft ? duoLeft : duoRight
+        for root in [CGSize(width: 466, height: 678), CGSize(width: 951, height: 669)] {
+            let roots = tree(elements, width: root.width, height: root.height)
+            let (found, probes, queries) = await findKnown(roots, elements, side)
+            let alert = try #require(found)
+            #expect(probes == 1)
+            #expect(queries == 0)
+            #expect(alert.calibration.orientation == side)
+            #expect(alert.calibration.advisory == nil)
+            let placed = alert.placed(roots)[0]
+            #expect(OrientationCalibrator.frameRect(of: placed) == CGRect(x: 0, y: 0, width: 951, height: 669))
+            let button = try #require((placed["children"] as? [[String: Any]])?.first { $0["AXLabel"] as? String == "Don’t Allow" })
+            let place = try #require(OrientationCalibrator.frameRect(of: button))
+            // The alert looks the same on both sides.
+            #expect(abs(place.minX - 331.67) < 0.1 && abs(place.minY - 415.67) < 0.1)
+            #expect(place.size == CGSize(width: 288, height: 48))
+            let touch = alert.calibration.probeCGPoint(CGPoint(x: place.midX, y: place.midY))
+            #expect(elements.last?.frame.contains(touch) == true)
+        }
+    }
+
+    @Test("The open Duo: a portrait screen and an ordinary landscape page get no hit-test")
+    func knownOtherScreens() async {
+        let page: [Element] = [
+            ("AXStaticText", "Title", CGRect(x: 60, y: 20, width: 200, height: 30)),
+            ("AXButton", "Done", CGRect(x: 300, y: 200, width: 80, height: 44)),
+        ]
+        for (elements, side) in [(duoLeft, DisplayOrientation.portrait), (duoLeft, .portraitUpsideDown), (page, .landscapeLeft)] {
+            let (alert, probes, queries) = await findKnown(tree(elements, width: 466, height: 678), elements, side)
+            #expect(alert == nil)
+            #expect(probes == 0)
+            #expect(queries == 0)
+        }
+    }
+
+    @Test("The open Duo: a hit-test that does not find the button at the raw place leaves the tree as it is")
+    func knownWithoutProof() async {
+        let roots = tree(duoLeft, width: 466, height: 678)
+        let (alert, probes, _) = await findKnown(roots, [], .landscapeLeft)
+        #expect(alert == nil)
+        #expect(probes == 1)
     }
 
     @Test("An input page with a keyboard on the portrait axes is not an alert", arguments: [false, true])
