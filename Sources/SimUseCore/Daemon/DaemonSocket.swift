@@ -141,7 +141,7 @@ public enum DaemonSocket {
     }
 
     /// Reads the request of a client. Unlike `readLine(fd:limit:)`, it returns
-    /// nil for a line that has no `\n` at the end of the input or at `limit`.
+    /// nil for a line that has no `\n` at the end of the input or within `limit`.
     /// The client relies on this: when its write fails, the last byte is
     /// missing, so the command was not executed.
     ///
@@ -149,7 +149,10 @@ public enum DaemonSocket {
     /// time does not start again with each byte.
     static func readRequest(fd: Int32, limit: Int = 8 * 1024 * 1024, timeout: Duration) throws -> Data? {
         let line = try read(fd: fd, limit: limit, deadline: .now + timeout)
-        return line.isComplete ? line.data : nil
+        // One read can take more than what is left of `limit`. Without this
+        // check, how the bytes arrive would decide about a line that is too long.
+        guard line.isComplete, let data = line.data, data.count < limit else { return nil }
+        return data
     }
 
     private static func read(

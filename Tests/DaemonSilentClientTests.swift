@@ -146,6 +146,18 @@ struct DaemonSilentClientTests {
         #expect(try DaemonSocket.readRequest(fd: fds[1], limit: limit, timeout: .seconds(30)) == nil)
     }
 
+    @Test("the newline counts for the limit, also when the line arrives at once", arguments: [-1, 0, 1])
+    func newlineAtLimit(spare: Int) throws {
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        defer { fds.forEach { Darwin.close($0) } }
+        let request = try JSONEncoder().encode(DaemonRequest(cmd: "_stop"))
+        let line = request + Data("\n".utf8)
+        #expect(DaemonSocket.writeAll(fd: fds[0], data: line).ok)
+        let read = try DaemonSocket.readRequest(fd: fds[1], limit: line.count + spare, timeout: .seconds(30))
+        #expect(read == (spare < 0 ? nil : request))
+    }
+
     /// A client that was suspended between the connect and the write finds its
     /// connection closed. The daemon is healthy, and a new one would take its
     /// socket and leave it running.
