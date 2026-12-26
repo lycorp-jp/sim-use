@@ -83,9 +83,12 @@ enum WebControlRecovery {
     /// Whether the search found an element of a web page. Without one there is nothing to complete.
     static func hasWebContent(_ nodes: [[String: Any]]) -> Bool {
         nodes.contains { node in
-            (node["traits"] as? [String])?.contains("WebContent") == true
-                || hasWebContent(node["children"] as? [[String: Any]] ?? [])
+            isWebContent(node) || hasWebContent(node["children"] as? [[String: Any]] ?? [])
         }
+    }
+
+    static func isWebContent(_ node: [String: Any]) -> Bool {
+        (node["traits"] as? [String])?.contains("WebContent") == true
     }
 
     /// The controls among `elements` that `roots` does not have. Texts stay out: a page has one
