@@ -49,4 +49,36 @@ struct CollapsedAddressBarTests {
         let own = node("AXGenericElement", "Mine", CGRect(x: 0, y: 700, width: 50, height: 14), id: "TabBarItemTitle", traits: ["WebContent"])
         #expect(labels(own, [781, 864], display: phone).count == 0)
     }
+
+    // MARK: SFSafariViewController
+
+    private func urlLabel(y: CGFloat, traits: [String] = []) -> [String: Any] {
+        node("AXGenericElement", "Address", CGRect(x: 175, y: y, width: 51, height: 14), id: "URL", traits: traits)
+    }
+
+    @Test("with the toolbar collapsed, the elements in the strip at the bottom are left out", arguments: [
+        (CGRect(x: 0, y: 0, width: 402, height: 874), 63.85 as CGFloat, [825, 826, 864] as [CGFloat]),
+        (CGRect(x: 0, y: 0, width: 375, height: 667), 23.15, [618, 619, 657]),
+    ])
+    func safariView(display: CGRect, label: CGFloat, rows: [CGFloat]) {
+        let result = labels(urlLabel(y: label), rows, display: display)
+        #expect(result.labels == ["Address", "Row \(Int(rows[0]))"])
+        #expect(result.count == 2)
+    }
+
+    @Test("with the toolbar open, nothing is left out", arguments: ["ShareButton", "OpenInSafariButton"])
+    func safariViewOpen(button: String) {
+        let toolbar = node("AXGroup", "Toolbar", CGRect(x: 0, y: 791, width: 402, height: 83))
+            .merging(["children": [node("AXButton", "Share", CGRect(x: 180, y: 800, width: 44, height: 44), id: button)]]) { $1 }
+        let app: [String: Any] = ["role": "AXApplication", "children": [urlLabel(y: 63.85), toolbar, row(864)]]
+        #expect(CollapsedAddressBar.leaveOut(of: [app], display: phone).count == 0)
+    }
+
+    @Test("landscape and an iPad have no strip, and a page can use the identifier itself")
+    func safariViewOthers() {
+        #expect(labels(urlLabel(y: 4.85), [392], display: CGRect(x: 0, y: 0, width: 874, height: 402)).count == 0)
+        #expect(labels(urlLabel(y: 32), [1100], display: CGRect(x: 0, y: 0, width: 744, height: 1133)).count == 0)
+        #expect(labels(urlLabel(y: 32), [735], display: CGRect(x: 0, y: 0, width: 1133, height: 744)).count == 0)
+        #expect(labels(urlLabel(y: 63.85, traits: ["WebContent"]), [864], display: phone).count == 0)
+    }
 }
