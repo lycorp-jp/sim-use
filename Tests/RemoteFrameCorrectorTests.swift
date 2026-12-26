@@ -104,18 +104,26 @@ private final class FakePage {
     /// One link every 40 points. The first one is under the status bar.
     var links = (0..<20).map { CGRect(x: 51, y: 34 + $0 * 40, width: $0 == 0 ? 60 : 44 + $0 % 3, height: 20) }
     var covered: Set<Int> = []
+    var flatLinks = false
+    var missingEdge = false
+    var webContent = true
+    var coveredEdge = false
     /// The page scrolls a little before each of these probes.
     var movingProbes = 0..<0
     private(set) var reads = 0
     private(set) var published: [CGRect] = []
     /// Added to each reported frame, as in a scene with its own space.
     var reportedOffset: CGFloat = 0
-    private var probes = 0
-    var extraProbes: Int { probes - Self.points.count }
+    private(set) var probePoints: [CGPoint] = []
+    var extraProbes: Int { probePoints.count - (flatLinks ? 1 : Self.points.count) }
 
     private func hit(_ point: CGPoint) -> [String: Any]? {
-        if movingProbes.contains(probes) { links = links.map { $0.offsetBy(dx: 0, dy: -0.01) } }
-        probes += 1
+        if movingProbes.contains(probePoints.count) { links = links.map { $0.offsetBy(dx: 0, dy: -0.01) } }
+        probePoints.append(point)
+        if missingEdge, point.x < 24 || point.x > FakeScreen.display.width - 24 {
+            guard coveredEdge else { return nil }
+            return FakeScreen.node(.init(pid: 3, label: "cover", area: .zero, frame: FakeScreen.display))
+        }
         if point.y < 62 {
             return FakeScreen.node(.init(pid: 3, label: "clock", area: .zero, frame: CGRect(x: 0, y: 0, width: 402, height: 62)))
         }
@@ -126,17 +134,23 @@ private final class FakePage {
             max(frame.minY - point.y, 0, point.y - frame.maxY)
         }
         let index = links.indices.min { distance(links[$0]) < distance(links[$1]) }!
-        return FakeScreen.node(.init(
+        var node = FakeScreen.node(.init(
             pid: Self.pid, label: "Link \(index)", area: .zero, frame: links[index].offsetBy(dx: 0, dy: reportedOffset), role: "AXLink"))
+        if webContent { node["traits"] = ["WebContent", "Link"] }
+        return node
     }
 
     /// The advisory of one read. Nil when the frames stay.
     func read() async throws -> CommandAdvisory.Kind? {
-        probes = 0
-        let result = try await RemoteFrameCorrector.recover(in: FakeScreen().tree, display: FakeScreen.display, probe: { self.hit($0) }) { _, probe in
+        let flat = flatLinks ? Self.points.dropFirst().compactMap { hit($0) } : []
+        let points = flatLinks ? Array(Self.points.prefix(1)) : Self.points
+        var root = try #require((FakeScreen().tree as? [[String: Any]])?.first)
+        if flatLinks { root["children"] = flat }
+        probePoints = []
+        let result = try await RemoteFrameCorrector.recover(in: [root] as NSArray, display: FakeScreen.display, probe: { self.hit($0) }) { _, probe in
             self.reads += 1
-            var nodes: [[String: Any]] = []
-            for point in Self.points { if let node = try await probe(point) { nodes.append(node) } }
+            var nodes = flat
+            for point in points { if let node = try await probe(point) { nodes.append(node) } }
             return nodes as NSArray
         }
         let nodes = try #require(result.tree as? [[String: Any]])
@@ -277,6 +291,132 @@ struct RemoteFrameCorrectorTests {
         let page = FakePage()
         #expect(try await page.read() == nil)
         #expect(page.extraProbes == 2)
+    }
+
+    @Test("Wide links cannot hide a horizontal offset of the remote scene", arguments: [40, 80])
+    func horizontalOffset(narrowWidth: Int) async throws {
+        try await checkScene(dx: 30, dy: 0, widths: [narrowWidth, 100, 100], sampleRoot: true)
+    }
+
+    @Test("A link sampled inside both frames must not hide an offset")
+    func overlap() async throws {
+        try await checkScene(dx: 30, dy: 0, widths: [80, 100, 100, 40])
+    }
+
+    @Test("A shifted page is corrected or loses its frames", arguments: [-30, -8, -4, 0, 4, 8, 30], [-14, -5, 0, 5, 14])
+    func shiftedLinks(dx: Int, dy: Int) async throws {
+        guard dx != 0 || dy != 0 else { return }
+        for widths in [[80, 100, 100], [40, 100, 100], [96, 140, 124, 40]] {
+            try await checkScene(dx: dx, dy: dy, widths: widths, requireCorrection: false)
+        }
+    }
+
+    private func checkScene(dx: Int, dy: Int, widths: [Int], sampleRoot: Bool = false, requireCorrection: Bool = true) async throws {
+        let screen = FakeScreen()
+        let root = CGRect(x: dx < 0 ? 62 : 0, y: dy == 0 ? 0 : 40, width: 340, height: dy == 0 ? 874 : 794)
+        func moved(_ frame: CGRect) -> CGRect { frame.offsetBy(dx: CGFloat(dx), dy: CGFloat(dy)) }
+        screen.controls = [.init(pid: 2, label: "page", area: moved(root), frame: root, role: "AXGroup")]
+        var points: [CGPoint] = []
+        for (index, width) in widths.enumerated() {
+            let frame = CGRect(x: dx < 0 ? 402 - width : 0, y: (index + 1) * 100, width: width, height: 20)
+            screen.controls.append(.init(pid: 2, label: "Link \(index)", area: moved(frame), frame: frame, role: "AXLink"))
+            // Sample the fourth link in the overlap, the others outside the reported frame.
+            let x: Int
+            if dx == 0 { x = width / 2 }
+            else if index == 3 { x = (width + abs(dx)) / 2 }
+            else { x = width + min(abs(dx) - 1, index == 0 ? 15 : 12) }
+            let y = 110 + index * 100 + dy + (abs(dy) == 5 ? dy.signum() * 8 : 0)
+            let point = CGPoint(x: dx < 0 ? 402 - x : x, y: y)
+            points.insert(point, at: index == 3 ? 0 : points.count)
+        }
+        // Without a direct hit on the scene root, only the offset search sees it.
+        if sampleRoot { points.insert(CGPoint(x: 200, y: 450), at: 0) }
+        let result = try await RemoteFrameCorrector.recover(in: FakeScreen().tree, display: FakeScreen.display, probe: { point in
+            guard var hit = screen.hit(point) else { return nil }
+            if hit["role"] as? String == "AXLink" { hit["traits"] = ["WebContent", "Link"] }
+            return hit
+        }) { _, probe in
+            var hits: [[String: Any]] = []
+            for point in points { hits.append(try #require(try await probe(point))) }
+            return hits as NSArray
+        }
+        let hits = try #require(result.tree as? [[String: Any]])
+        if !requireCorrection, result.advisory?.kind == .remoteFramesUnknown {
+            #expect(hits.allSatisfy { $0["frame"] == nil })
+            return
+        }
+        #expect(result.advisory == nil)
+        let expected = screen.controls.dropFirst().map(\.area).sorted { $0.minY < $1.minY }
+        let actual = hits.dropFirst(sampleRoot ? 1 : 0).compactMap(CollapsedChildrenRecovery.rect).sorted { $0.minY < $1.minY }
+        #expect(actual.count == expected.count)
+        // The display limits are one point inside the screen.
+        #expect(zip(actual, expected).allSatisfy { abs($0.minX - $1.minX) <= 1 && abs($0.minY - $1.minY) <= 1 })
+    }
+
+    @Test("A failed centre check rules out the inset even when other links fit", arguments: [0, 2])
+    func missingCentre(index: Int) async throws {
+        let page = FakePage()
+        page.missingEdge = true
+        page.links = (0..<5).map { CGRect(x: 0, y: 64 + $0 * 40, width: 80 + $0, height: 20) }
+        page.covered = [index]
+        #expect(try await page.read() == .remoteFramesUnknown)
+    }
+
+    @Test("One link at the edge does not hide the other links or start an offset search")
+    func mixedMargins() async throws {
+        let page = FakePage()
+        page.missingEdge = true
+        page.links = (0..<20).map { index in
+            CGRect(x: index == 3 ? 0 : 50, y: 54 + 40 * index, width: index == 3 ? 60 : 90, height: 20)
+        }
+        #expect(try await page.read() == nil)
+        #expect(page.published.count == FakePage.points.count)
+        #expect(page.probePoints.count == 28)
+    }
+
+    @Test("A missing hit near a display edge does not hide the links", arguments: [false, true], [0, 4, 21])
+    func edgeLinks(right: Bool, margin: Int) async throws {
+        let page = FakePage()
+        page.links = page.links.map { frame in
+            let width = frame.width + 40
+            let x = right ? FakeScreen.display.width - width - CGFloat(margin) : CGFloat(margin)
+            return CGRect(x: x, y: frame.minY + 20, width: width, height: frame.height)
+        }
+        page.missingEdge = true
+        #expect(try await page.read() == nil)
+        #expect(!page.published.isEmpty)
+        // The offset search must reach the display edge before the first inset.
+        let edge = try #require(page.probePoints.firstIndex { $0.x == 1 })
+        let centres = page.links.map { CGPoint(x: $0.midX, y: $0.midY) }
+        let inset = try #require(page.probePoints.firstIndex { centres.contains($0) })
+        #expect(edge < inset)
+        #expect(page.probePoints.count - inset <= 1 + 4 * 3)
+        // Include the 19 grid probes and the original checks. On the right,
+        // each of the six links needs both corners before the inset check.
+        #expect(page.probePoints.count <= (right ? 76 : 70))
+
+        page.reportedOffset = 18
+        #expect(try await page.read() == .remoteFramesUnknown)
+        page.reportedOffset = 0
+        page.coveredEdge = true
+        #expect(try await page.read() == .remoteFramesUnknown)
+        page.coveredEdge = false
+        page.webContent = false
+        #expect(try await page.read() == .remoteFramesUnknown)
+        page.webContent = true
+        page.links = Array(page.links.prefix(2))
+        #expect(try await page.read() == .remoteFramesUnknown)
+    }
+
+    @Test("One grid hit can be checked against other links in a flat remote tree")
+    func sparseHits() async throws {
+        let page = FakePage()
+        page.flatLinks = true
+        page.missingEdge = true
+        page.links = page.links.map { CGRect(x: 4, y: $0.minY + 20, width: $0.width + 40, height: $0.height) }
+        #expect(try await page.read() == nil)
+        page.covered = Set(1..<20)
+        #expect(try await page.read() == .remoteFramesUnknown)
     }
 
     @Test("One link that fits by chance does not prove that the frames are right")

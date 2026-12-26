@@ -55,7 +55,10 @@ enum CollapsedAddressBar {
     /// The only advisory that a read shows. Each read of an `SFSafariViewController` has the one
     /// about remote content, which would always hide the one about the bar.
     static func advisory(_ bar: CommandAdvisory?, remote: CommandAdvisory?, others: [CommandAdvisory?]) -> CommandAdvisory? {
-        if let remote { return bar ?? remote }
+        if let remote {
+            if let frames = others.first(where: { $0?.kind == .remoteFramesUnknown }) { return frames }
+            return bar ?? remote
+        }
         // The bar replaces only the last one, about cut-off elements.
         return others.dropLast().compactMap { $0 }.first ?? bar ?? others.last ?? nil
     }
