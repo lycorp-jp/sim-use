@@ -93,6 +93,7 @@ docs/ai/NNN-<slug>/
 | 060 | [duo-landscape-alert](060-duo-landscape-alert/000-plan.md) | 2026-12-26 | Put the elements of a system alert at their visible place on the open iPhone Duo in landscape. |
 | 061 | [duo-unturned-tree](061-duo-unturned-tree/000-plan.md) | 2026-12-26 | Put the elements of the home screen and other system screens at their visible place on the open iPhone Duo in landscape. |
 | 062 | [off-screen-tap](062-off-screen-tap/000-plan.md) | 2026-12-26 | Refuse a tap on an element whose tap point is outside the screen, and say how to scroll to it. |
+| 065 | [ios-more-below](065-ios-more-below/000-plan.md) | 2026-12-26 | Say at the end of `ui` on an iOS Simulator that a list goes on below the screen. |
 | 066 | [json-usage-errors](066-json-usage-errors/000-plan.md) | 2026-12-26 | Give a wrong command line a `--json` envelope too (#125). |
 
 ## History

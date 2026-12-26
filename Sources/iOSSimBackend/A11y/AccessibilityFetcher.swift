@@ -46,6 +46,8 @@ public struct AccessibilityFetcher {
         public let deepRead: DeepReadReport?
         /// The elements that the tree had and a tap cannot reach. They are not in `data`.
         let leftOut: [AccessibilityElement]
+        /// Elements below the visible ones, which iOS does not call visible.
+        let hiddenBelow: [CutOffElements.HiddenBelow]
 
         /// The active Resize Mode session, when `routing` is one.
         public var resizableSession: ResizableAppSession? {
@@ -63,7 +65,7 @@ public struct AccessibilityFetcher {
         ) {
             self.init(
                 data: data, calibration: calibration, advisory: advisory, routing: routing,
-                displayTag: displayTag, deepRead: deepRead, leftOut: [])
+                displayTag: displayTag, deepRead: deepRead, leftOut: [], hiddenBelow: [])
         }
 
         init(
@@ -73,8 +75,10 @@ public struct AccessibilityFetcher {
             routing: RoutingDisplay,
             displayTag: String?,
             deepRead: DeepReadReport?,
-            leftOut: [AccessibilityElement]
+            leftOut: [AccessibilityElement],
+            hiddenBelow: [CutOffElements.HiddenBelow]
         ) {
+            self.hiddenBelow = hiddenBelow
             self.leftOut = leftOut
             self.data = data
             self.calibration = calibration
@@ -389,12 +393,14 @@ public struct AccessibilityFetcher {
         // The list of all elements takes seconds on a long web page.
         var cutOffAdvisory: CommandAdvisory?
         var leftOut: [AccessibilityElement] = []
+        var hiddenBelow: [CutOffElements.HiddenBelow] = []
         if maxProbes > 0, alert == nil, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots),
            !WebControlRecovery.hasWebContent(roots), CutOffElements.leafCount(of: roots) <= CutOffElements.maxLeaves {
             let remaining = try await CutOffElements.leaveOut(of: roots, udid: target.udid, logger: logger) {
                 try cutOffElements(
                     of: target, roots: roots, display: display,
-                    displayId: routing.accessibilityDisplayID, calibration: calibration)
+                    displayId: routing.accessibilityDisplayID, calibration: calibration,
+                    hiddenBelow: { hiddenBelow.append($0) })
             }
             tree = remaining.roots as NSArray
             cutOffAdvisory = CutOffElements.advisory(count: remaining.removed.count)
@@ -430,7 +436,7 @@ public struct AccessibilityFetcher {
         perf.finish()
         return FetchResult(
             data: data, calibration: calibration, advisory: advisory, routing: routing,
-            displayTag: displayTag, deepRead: deepReport, leftOut: leftOut
+            displayTag: displayTag, deepRead: deepReport, leftOut: leftOut, hiddenBelow: hiddenBelow
         )
     }
 
@@ -456,7 +462,8 @@ public struct AccessibilityFetcher {
 
     /// The elements of the frontmost app that have a place on the screen but do not get a touch there.
     private static func cutOffElements(
-        of target: Simulator, roots: [[String: Any]], display: CGRect, displayId: UInt32, calibration: OrientationCalibration
+        of target: Simulator, roots: [[String: Any]], display: CGRect, displayId: UInt32, calibration: OrientationCalibration,
+        hiddenBelow: (CutOffElements.HiddenBelow) -> Void
     ) throws -> [CutOffElements.Element] {
         struct ID: Hashable {
             let pid: Int32
@@ -497,7 +504,8 @@ public struct AccessibilityFetcher {
                 known[id] = try elements[id].flatMap(read)
                 return known[id]?.frame
             },
-            hitTest: { try hitTest($0).map(ID.init) })
+            hitTest: { try hitTest($0).map(ID.init) },
+            hiddenBelow: hiddenBelow)
         let cutOff = found.compactMap { known[ID(all[$0])] }
         let suspects = CoveredElements.suspects(in: roots, except: cutOff, display: display, keyboard: keyboard)
         return cutOff + (try CoveredElements.confirm(suspects) { try hitTest($0).flatMap(read) })
