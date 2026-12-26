@@ -92,6 +92,8 @@ docs/ai/NNN-<slug>/
 | 059 | [orientation-from-simctl](059-orientation-from-simctl/000-plan.md) | 2026-12-26 | Ask simctl for the orientation when hit-tests and CoreDevice cannot give it. |
 | 060 | [duo-landscape-alert](060-duo-landscape-alert/000-plan.md) | 2026-12-26 | Put the elements of a system alert at their visible place on the open iPhone Duo in landscape. |
 | 061 | [duo-unturned-tree](061-duo-unturned-tree/000-plan.md) | 2026-12-26 | Put the elements of the home screen and other system screens at their visible place on the open iPhone Duo in landscape. |
+| 062 | [off-screen-tap](062-off-screen-tap/000-plan.md) | 2026-12-26 | Refuse a tap on an element whose tap point is outside the screen, and say how to scroll to it. |
+| 066 | [json-usage-errors](066-json-usage-errors/000-plan.md) | 2026-12-26 | Give a wrong command line a `--json` envelope too (#125). |
 
 ## History
 
