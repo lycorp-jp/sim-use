@@ -40,13 +40,17 @@ struct IOSDeviceBackendTests {
         #expect(element == root)
     }
 
+    // Even a zero-delay retry can wait for a busy CI worker. Give the read-count
+    // tests an effectively unlimited budget. The slow null test covers expiry.
+    private static let readLimitOnlyBudget = Duration.nanoseconds(Int64.max)
+
     @Test("persistent null roots exhaust the five-read limit")
     func persistentNullRootExhaustsReadLimit() async {
-        // No pause and a budget these instant reads cannot reach, so the
-        // five-read cap stops the loop, not the scheduling budget.
         let transport = ScriptedRootTransport(Array(repeating: .value(.null), count: 5))
         await expectNoRoot(reads: 5, from: transport) {
-            try await AXAuditClient(transport: transport).rootElement(delay: .zero, budget: .seconds(30))
+            try await AXAuditClient(transport: transport).rootElement(
+                delay: .zero, budget: Self.readLimitOnlyBudget
+            )
         }
     }
 
@@ -88,9 +92,9 @@ struct IOSDeviceBackendTests {
         let transport = ScriptedRootTransport([
             .value(.null), .value(.null), .value(.null), .value(.null), .value(root.encoded),
         ])
-        // No pause and a budget these instant reads cannot reach, so only the
-        // read limit decides whether the fifth reply is used.
-        let element = try await AXAuditClient(transport: transport).rootElement(delay: .zero, budget: .seconds(30))
+        let element = try await AXAuditClient(transport: transport).rootElement(
+            delay: .zero, budget: Self.readLimitOnlyBudget
+        )
 
         #expect(element == root)
         #expect(await transport.reads == 5)
