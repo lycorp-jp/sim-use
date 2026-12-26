@@ -29,6 +29,7 @@ public final class DTXConnection: DTXInvoking, Sendable {
     }
 
     private let socket: Int32
+    private let wakeReader: @Sendable (Int32) -> Void
     private let state = OSAllocatedUnfairLock(initialState: State())
     /// Held across the blocking write so two senders cannot interleave frames.
     private let writeGate = OSAllocatedUnfairLock(initialState: ())
@@ -45,7 +46,8 @@ public final class DTXConnection: DTXInvoking, Sendable {
         try self.init(borrowing: connection.calls.ServiceConnectionGetSocket(reference))
     }
 
-    init(borrowing socket: Int32) throws {
+    /// `wakeReader` is for tests of a reader that it does not wake.
+    init(borrowing socket: Int32, wakeReader: @escaping @Sendable (Int32) -> Void = { _ = shutdown($0, SHUT_RDWR) }) throws {
         guard socket >= 0 else { throw DTXError.connectionClosed }
         // A shutdown racing a write must fail that write, not kill the CLI.
         var enabled: Int32 = 1
@@ -53,10 +55,11 @@ public final class DTXConnection: DTXInvoking, Sendable {
             throw DTXError.connectionClosed
         }
         self.socket = socket
+        self.wakeReader = wakeReader
     }
 
-    /// The service owns the descriptor. Wake a reader parked in read(2),
-    /// then join it before the service can recycle the descriptor number.
+    /// The service owns the descriptor. Wake the reader, then join it before
+    /// the service can recycle the descriptor number.
     func finish() async {
         let reader = state.withLock { $0.reader }
         close()
@@ -119,7 +122,7 @@ public final class DTXConnection: DTXInvoking, Sendable {
         let (waiting, reader) = state.withLock { state -> ([CheckedContinuation<DTXFraming.Reply, Error>], Task<Void, Never>?) in
             guard !state.isClosed else { return ([], nil) }
             state.isClosed = true
-            _ = shutdown(socket, SHUT_RDWR)
+            wakeReader(socket)
             let waiting = Array(state.pending.values)
             state.pending.removeAll()
             let reader = state.reader
@@ -155,22 +158,38 @@ public final class DTXConnection: DTXInvoking, Sendable {
         }
     }
 
+    /// How long the reader waits before it looks again whether the connection
+    /// is closed, in milliseconds.
+    ///
+    /// On macOS, `shutdown` of a Unix domain socket can miss a thread that is
+    /// just entering a blocking `read`. That thread then sleeps until the peer
+    /// closes, and `finish()` with it. So no call here blocks without a limit.
+    private static let closeCheckInterval: Int32 = 100
+
     private func read(exactly count: Int) throws -> Data {
         guard count > 0 else { return Data() }
         var buffer = [UInt8](repeating: 0, count: count)
         var offset = 0
         while offset < count {
+            guard !state.withLock({ $0.isClosed }) else { throw DTXError.connectionClosed }
             let received = buffer.withUnsafeMutableBytes { raw in
-                Darwin.read(socket, raw.baseAddress!.advanced(by: offset), count - offset)
+                recv(socket, raw.baseAddress!.advanced(by: offset), count - offset, MSG_DONTWAIT)
             }
-            guard received > 0 else { throw DTXError.connectionClosed }
-            offset += received
+            if received > 0 {
+                offset += received
+                continue
+            }
+            guard received < 0, errno == EAGAIN || errno == EINTR else { throw DTXError.connectionClosed }
+            var waiting = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+            guard poll(&waiting, 1, Self.closeCheckInterval) >= 0 || errno == EINTR else {
+                throw DTXError.connectionClosed
+            }
         }
         return Data(buffer)
     }
 
-    /// Detached because the loop parks in a blocking `read(2)` for the life of
-    /// the session; leaving it on a structured child would hold whichever task
+    /// Detached because the loop occupies its thread for the life of the
+    /// session; leaving it on a structured child would hold whichever task
     /// spawned it hostage.
     private func startReading() {
         let reader = Task.detached(priority: .userInitiated) { [self] in
