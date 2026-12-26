@@ -25,12 +25,14 @@ private final class ScrollFixture {
     var region = ScrollRegion()
     /// The list of each row.
     var lists: [Int] = []
+    var listsAfterSwipe: [Int]?
     /// Lists that are not in one column make the area to scroll ambiguous.
     var twoColumns = false
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
     func screen(_ names: [String], deep: String? = nil) -> ScrollScreen {
+        let lists = sent > 0 ? listsAfterSwipe ?? lists : lists
         var entries = names.enumerated().map { index, name in
             Outline.Entry(aliases: .init(at: index + 1, list: lists.indices.contains(index) ? .init(scope: lists[index], index: 1)
                                              : hasCover ? .init(scope: 1, index: index + 1) : nil), role: "Button", label: name,
@@ -105,14 +107,18 @@ struct ScrollEngineTests {
         #expect(try OutlineCache.read(udid: fixture.udid, home: fixture.home).entries.count == 3)
     }
 
-    /// The area is only the rows, but the outline shows that the title is already there.
-    @Test func aVisibleTargetOutsideJoinedListsNeedsNoSwipe() async throws {
+    /// The target is a text below the last row, so it is outside the area for the swipe.
+    @Test(arguments: [0, 1], [1, 2])
+    func aTargetBelowJoinedListsCounts(_ scrolls: Int, listsAtTheEnd: Int) async throws {
+        guard scrolls == 1 || listsAtTheEnd == 2 else { return }
         let fixture = ScrollFixture()
         fixture.lists = [1, 1, 2, 2]
-        fixture.pages = [["Sound", "Theme", "Size", "Color", "Goal"]]
+        fixture.listsAfterSwipe = listsAtTheEnd == 1 ? [1, 1, 1, 1] : nil
+        let last = ["Theme", "Size", "Color", "Mode", "Goal"]
+        fixture.pages = scrolls == 0 ? [last] : [["Sound", "Theme", "Size", "Color"], last]
         let result = try await fixture.run(["down", "--until", "Goal"])
-        #expect(result.scrolls == 0)
-        #expect(fixture.sent == 0)
+        #expect(result.scrolls == scrolls)
+        #expect(fixture.sent == scrolls)
     }
 
     @Test(arguments: ["absent", "off the screen", "obscured", "behind the keyboard", "different panels", "no target"])

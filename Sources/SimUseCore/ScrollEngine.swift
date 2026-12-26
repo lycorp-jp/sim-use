@@ -234,9 +234,15 @@ package enum ScrollEngine {
         var advanced = false
         var correction: ScrollFailure?
         var previous: ScrollScreen?
+        var joined = false
         while let current = latest {
             guard now() < deadline else { throw timeout() }
-            let matches = selector.isEmpty ? [] : try selector.matches(in: current.entries(in: area))
+            // Joined lists do not include a text above or below them, which still scrolls with them.
+            // The end of such a page can show only one list.
+            let rows = fixed == nil ? current.region.joinedRows(in: current.outline) : []
+            joined = joined || !rows.isEmpty
+            let shown = !joined ? area : try current.region.front(in: current.outline)
+            let matches = selector.isEmpty ? [] : try selector.matches(in: current.entries(in: shown))
             if let correction, matches.isEmpty { throw correction }
             let blocked = matches.lazy.compactMap {
                 current.region.obstruction(of: $0, in: area, outline: current.outline, previous: previous?.outline)
@@ -269,7 +275,6 @@ package enum ScrollEngine {
             guard now() < deadline else { throw timeout() }
             try Task.checkCancellation()
             correction = blocked
-            let rows = fixed == nil ? current.region.joinedRows(in: current.outline) : []
             let (from, to) = try ScrollRegion.stroke(in: area, direction: options.direction, short: blocked != nil, rows: rows)
             previous = current
             count += 1
