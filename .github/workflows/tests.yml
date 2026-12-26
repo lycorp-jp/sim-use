@@ -215,3 +215,69 @@ jobs:
       # regressions that compilation alone would miss.
       - name: Smoke-check built binary
         run: .build/debug/sim-use --help
+
+      # The CoreDevice of this image can be too old for input on a device. The
+      # helper must report that, not stop in dyld.
+      - name: Smoke-check the device input helper
+        run: |
+          helper=.build/debug/sim-use-device-input
+          version="$(.build/debug/sim-use --version)"
+          "${helper}" "${version}" version
+          "${helper}" "${version}" check || [[ $? -eq 1 ]]
+
+  # Input for physical devices needs the private CoreDevice framework of
+  # Xcode 27.1 or later. A Mac has one copy, installed by an Xcode package.
+  # Work record: docs/ai/067-device-input-helper/000-plan.md
+  device-input:
+    name: Device input helper (oldest and newest CoreDevice)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Find the oldest and the newest supported Xcode
+        id: xcode
+        run: |
+          apps="$(ls -d /Applications/Xcode_27.*.*.app | grep -v '/Xcode_27\.0\.' | sort -V)"
+          newest="$(tail -n 1 <<< "${apps}")"
+          sudo xcode-select -s "${newest}/Contents/Developer"
+          xcodebuild -version
+          {
+            echo "oldest=$(head -n 1 <<< "${apps}")"
+            echo "newest=${newest}"
+            echo "version=$(xcodebuild -version | awk 'NR==1 {v=$2} /^Build version/ {b=$3} END {print v "-" b}')"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Cache FB XCFrameworks
+        id: xcframeworks-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            build_products/XCFrameworks
+            build_products/PrivateHeaders
+          key: fb-xcframeworks-${{ runner.arch }}-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('scripts/build.sh', 'patches/idb/**') }}
+
+      - name: Build FB XCFrameworks
+        if: steps.xcframeworks-cache.outputs.cache-hit != 'true'
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          ./scripts/build.sh dev
+
+      - name: Build the helper
+        run: SIM_USE_VERSION=ci swift build --product sim-use-device-input
+
+      # The package keeps a newer framework that is already installed. Remove
+      # all of them first, or the frameworks of two Xcodes are mixed.
+      - name: Check with each CoreDevice
+        shell: bash
+        run: |
+          replies=()
+          for app in "${{ steps.xcode.outputs.oldest }}" "${{ steps.xcode.outputs.newest }}"; do
+            echo "== ${app}"
+            sudo rm -rf /Library/Developer/PrivateFrameworks
+            sudo installer -pkg "${app}/Contents/Resources/Packages/XcodeSystemResources.pkg" -target / >/dev/null
+            replies+=("$(.build/debug/sim-use-device-input ci check)")
+            echo "${replies[${#replies[@]}-1]}"
+          done
+          [[ "${replies[0]}" != "${replies[1]}" ]] || { echo "::error::Both checks used the same CoreDevice"; exit 1; }
