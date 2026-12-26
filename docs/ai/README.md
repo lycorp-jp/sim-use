@@ -75,6 +75,7 @@ docs/ai/NNN-<slug>/
 | 040 | [panel-edge-rows](040-panel-edge-rows/000-investigation.md) | 2026-12-25 | Check the outer rows of a clipped column on a simulator sheet. |
 | 041 | [scroll-timeout](041-scroll-timeout/000-plan.md) | 2026-12-25 | Use the remaining search time to confirm each scroll. |
 | 042 | [android-list-labels](042-android-list-labels/000-plan.md) | 2026-12-25 | Show passive labels on their Android list row in text UI output. |
+| 043 | [android-init-settings](043-android-init-settings/000-investigation.md) | 2026-12-25 | Preserve enabled accessibility services and wait for Android to restore the global switch after an APK update. |
 | 045 | [safari-collapsed-bar](045-safari-collapsed-bar/000-investigation.md) | 2026-12-26 | Leave out the web elements that the collapsed address bar of Safari covers, and those under the collapsed toolbar of `SFSafariViewController`. |
 | 046 | [launch-front-app](046-launch-front-app/000-investigation.md) | 2026-12-25 | Wait for the launched app to come to the front before its first screen is read. |
 | 047 | [preflight-recovery](047-preflight-recovery/000-plan.md) | 2026-12-25 | Limit preflight recovery to the selected device and show UI errors. |

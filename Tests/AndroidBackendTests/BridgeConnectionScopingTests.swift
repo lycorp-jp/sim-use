@@ -646,6 +646,43 @@ final class BridgeConnectionScopingTests: XCTestCase {
 
     // MARK: - Init
 
+    private var bridgeService: String {
+        let options = AndroidDeviceController.InitOptions()
+        return "\(options.packageName)/\(options.serviceClass)"
+    }
+
+    func testInitSkipsSecureWritesWhenAlreadyEnabled() throws {
+        _ = try initialize(removals: 0, startsAt: 0, services: "com.example/.Reader:\(bridgeService)")
+        XCTAssertFalse(adbCalls().contains { $0.contains("settings put") || $0.contains("settings delete") })
+    }
+
+    func testInitWaitsForAndroidToReenableTheServiceAfterInstall() throws {
+        _ = try initialize(
+            removals: 0, startsAt: 0, services: bridgeService, enabled: "0", denyWrites: true,
+            reenableAfterFirstRead: true)
+        XCTAssertFalse(adbCalls().contains { $0.contains("settings put") })
+    }
+
+    func testInitAppendsOnlyTheMissingService() throws {
+        let existing = "com.example/.Reader$Service:\(bridgeService)Extra"
+        _ = try initialize(removals: 0, startsAt: 1, services: existing)
+        XCTAssertEqual(adbCalls().filter { $0.contains("settings put") }, [
+            "-s \(serial) shell settings put secure enabled_accessibility_services '\(existing):\(bridgeService)'"
+        ])
+    }
+
+    func testInitEnablesAccessibilityWithoutRewritingServices() throws {
+        _ = try initialize(removals: 0, startsAt: 0, services: bridgeService, enabled: "0")
+        XCTAssertEqual(adbCalls().filter { $0.contains("settings put") }, [
+            "-s \(serial) shell settings put secure accessibility_enabled '1'"
+        ])
+    }
+
+    func testInitExplainsDeniedSecureWrite() throws {
+        try assertInitFails("Allow restricted settings", try initialize(removals: 0, denyWrites: true))
+        XCTAssertFalse(adbCalls().contains { $0.contains("content query") })
+    }
+
     /// Android can process the install after the settings read back correctly.
     /// It then removes the service again, and the bridge never starts.
     func testInitRegistersTheServiceAgainWhenAndroidRemovesIt() throws {
@@ -720,21 +757,41 @@ final class BridgeConnectionScopingTests: XCTestCase {
     /// registrations. The bridge does not start before registration `startsAt`.
     private func initialize(
         removals: Int, startsAt: Int = 2, otherServices: String = "",
-        registrationTimeout: TimeInterval = 10, serverError: String? = nil
+        registrationTimeout: TimeInterval = 10, serverError: String? = nil,
+        services initialServices: String = "null", enabled: String = "1", denyWrites: Bool = false,
+        reenableAfterFirstRead: Bool = false
     ) throws -> AndroidDeviceController.InitReport {
         let client = try makeClient(environment: [:])
         let script = root.appendingPathComponent("adb")
         let services = root.appendingPathComponent("services").path
         let puts = root.appendingPathComponent("puts").path
+        let toggle = root.appendingPathComponent("enabled").path
+        try initialServices.write(toFile: services, atomically: true, encoding: .utf8)
+        try enabled.write(toFile: toggle, atomically: true, encoding: .utf8)
+        try "".write(toFile: puts, atomically: true, encoding: .utf8)
         let rules = """
             #!/bin/sh
             case "$*" in
-              *"settings put secure enabled_accessibility_services"*) for last; do :; done; echo "$last\(otherServices)" > '\(services)'; echo x >> '\(puts)' ;;
+              *"settings put secure"*)
+                if \(denyWrites); then
+                  echo 'java.lang.SecurityException: Permission denial: WRITE_SECURE_SETTINGS' >&2
+                  exit 255
+                fi ;;
+            esac
+            case "$*" in
+              *"settings delete secure enabled_accessibility_services"*) echo null > '\(services)' ;;
+              *"settings put secure enabled_accessibility_services"*)
+                for last; do :; done
+                echo "$last\(otherServices)" | tr -d "'" > '\(services)'
+                echo x >> '\(puts)' ;;
               *"settings get secure enabled_accessibility_services"*) cat '\(services)' ;;
-              *"settings get secure accessibility_enabled"*) echo 1 ;;
+              *"settings put secure accessibility_enabled"*) echo 1 > '\(toggle)' ;;
+              *"settings get secure accessibility_enabled"*)
+                cat '\(toggle)'
+                if \(reenableAfterFirstRead); then echo 1 > '\(toggle)'; fi ;;
               *"content query"*)
                 count=$(wc -l < '\(puts)')
-                [ "$count" -gt \(removals) ] || echo null > '\(services)'
+                [ "$count" -eq 0 ] || [ "$count" -gt \(removals) ] || echo null > '\(services)'
                 if [ "$count" -lt \(startsAt) ]; then
                   echo "$*" >> '\(adbLog.path)'
                   echo 'Row: 0 result={"result":"token-B","server_state":"stopped"\(serverError.map { ",\"server_error\":\"\($0)\"" } ?? "")}'
