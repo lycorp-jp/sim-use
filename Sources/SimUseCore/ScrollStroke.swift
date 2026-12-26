@@ -29,16 +29,19 @@ extension ScrollRegion {
             return min(a, b)...max(a, b)
         }
 
-        func interval(_ entry: Outline.Entry) -> ClosedRange<CGFloat>? {
-            let frame = entry.frame.scrollRect
-            guard !frame.isEmpty, vertical ? (frame.minX...frame.maxX).contains(start.x)
-                : (frame.minY...frame.maxY).contains(start.y) else { return nil }
-            return span(frame)
+        // A touch on either edge can still belong to the control.
+        func covers(_ frame: CGRect, _ point: CGPoint, margin: CGFloat = 0) -> Bool {
+            (frame.minX - margin...frame.maxX + margin).contains(point.x)
+                && (frame.minY - margin...frame.maxY + margin).contains(point.y)
         }
-        let controls = outline.entries.filter { controlRoles.contains($0.role) }.compactMap(interval)
+        let controls = outline.entries.compactMap { entry -> CGRect? in
+            guard controlRoles.contains(entry.role) else { return nil }
+            let frame = entry.frame.scrollRect
+            return frame.isEmpty ? nil : frame
+        }
         let length = position(end)
         // A SwiftUI link still fired on release 70 points beyond its edge.
-        guard let edge = controls.filter({ $0.contains(0) }).map(\.upperBound).max(),
+        guard let edge = controls.filter({ covers($0, start) }).map({ span($0).upperBound }).max(),
               length < edge + 80 else { return stroke }
         // A longer correction can scroll the covered match out of sight.
         if let correction { throw correction }
@@ -49,11 +52,13 @@ extension ScrollRegion {
         // Keep the swipe on the same line through the pane. A gap alone
         // gives no evidence that the touch will reach the list.
         let alternative = outline.entries.compactMap { entry -> CGFloat? in
-            guard entry.role == "StaticText" || entry.role == "Heading",
-                  let range = interval(entry) else { return nil }
-            let middle = (range.lowerBound + range.upperBound) / 2
+            guard entry.role == "StaticText" || entry.role == "Heading" else { return nil }
+            let frame = entry.frame.scrollRect
+            let middle = position(CGPoint(x: frame.midX, y: frame.midY))
+            let candidate = point(middle)
             guard middle >= bounds.lowerBound + 8, middle <= limit - 24,
-                  !controls.contains(where: { $0.overlaps((middle - 8)...(middle + 8)) }) else { return nil }
+                  frame.contains(candidate),
+                  !controls.contains(where: { covers($0, candidate, margin: 8) }) else { return nil }
             return middle
         }.min { abs($0) < abs($1) }
         guard let alternative else {

@@ -17,8 +17,9 @@ Check each proposed simulator stroke against the current outline before
 sending it. Prefer the original start. Allow 80 points beyond the far
 edge of every control under the finger, with 12 points left inside the
 area when extending. If there is no room, use the nearest static text or
-heading along the same line. Require its midpoint to clear the controls
-by more than 8 points and leave at least 24 points for the swipe. A gap
+heading along the same line. Require the new start to lie inside
+the text frame and outside every control frame expanded by 8 points
+on all sides. Leave at least 24 points for the swipe. A gap
 between rows may not receive a scroll. If neither option works, fail
 with `scroll_region` before sending that swipe. Keep `scroll_obscured` for
 an unsafe short correction. A zero-swipe match needs no check.

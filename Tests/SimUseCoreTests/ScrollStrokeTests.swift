@@ -60,6 +60,25 @@ struct ScrollStrokeTests {
         #expect(throws: ScrollFailure.self) { try plan(rows) }
     }
 
+    @Test(arguments: [ScrollDirection.down, .right])
+    func textMustContainTheStartAndClearNearbyControls(_ direction: ScrollDirection) throws {
+        let horizontal = direction == .right
+        func middle(_ role: String, _ start: Int, _ size: Int) -> Outline.Entry {
+            let frame = horizontal ? Outline.Frame(x: 64, y: start, width: 36, height: size)
+                                   : Outline.Frame(x: start, y: 64, width: size, height: 36)
+            return .init(aliases: .init(at: 1), role: role, label: "", frame: frame, region: .init(kind: "Content"), states: [])
+        }
+        let rows = [row(20, 44, horizontal: horizontal), row(100, 76, horizontal: horizontal)]
+        // The swipe line is at 98. A text frame ending there excludes the point.
+        #expect(throws: ScrollFailure.self) { try plan(rows + [middle("StaticText", 20, 78)], direction) }
+        let text = rows + [middle("StaticText", 20, 79)]
+        for start in [100, 106] {
+            #expect(throws: ScrollFailure.self) { try plan(text + [middle("Button", start, 60)], direction) }
+        }
+        let (a, _) = try plan(text + [middle("Button", 107, 60)], direction)
+        #expect(a == (horizontal ? CGPoint(x: 82, y: 98) : CGPoint(x: 98, y: 82)))
+    }
+
     @Test func anUnsafeCorrectionKeepsTheOriginalFailure() {
         let blocked = ScrollFailure("scroll_obscured: covered", "Choose another area.")
         let error = #expect(throws: ScrollFailure.self) { try plan([row(100, 40)], correction: blocked) }
