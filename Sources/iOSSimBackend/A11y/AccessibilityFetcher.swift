@@ -385,11 +385,12 @@ public struct AccessibilityFetcher {
             perf.note("cut off found=\(remaining.found) removed=\(remaining.count)")
             perf.stage("cut off elements")
         }
+        var barAdvisory: CommandAdvisory?
         if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
             let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
             if remaining.count > 0 {
                 tree = remaining.roots as NSArray
-                cutOffAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+                barAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
             }
         }
         // Recovery probes still return portrait key frames. Normalize the
@@ -398,6 +399,9 @@ public struct AccessibilityFetcher {
            let input = LandscapeInputView(roots: roots, display: rootFrame) {
             tree = [try await input.place(roots[0], using: calibration, probe: recoveryProbe)] as NSArray
         }
+        let advisory = CollapsedAddressBar.advisory(
+            barAdvisory, remote: remoteAdvisory, others: [recovered.advisory, webAdvisory, cutOffAdvisory]
+        )
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {
@@ -406,7 +410,7 @@ public struct AccessibilityFetcher {
         }
         perf.finish()
         return FetchResult(
-            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory ?? webAdvisory ?? cutOffAdvisory, routing: routing,
+            data: data, calibration: calibration, advisory: advisory, routing: routing,
             displayTag: displayTag, deepRead: deepReport
         )
     }
