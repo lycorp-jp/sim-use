@@ -339,7 +339,7 @@ When several lists compete, a target that is already visible is found without
 A page such as Settings › Accessibility mixes links, switches and headings, and
 `ui` numbers each kind as its own list. When these lists are in one column,
 `scroll` treats them as one area. On a page that is 600 points wide or more, this
-is only so when they share a part of their height.
+is only so when a row of one list is between two rows of another.
 
 On an iOS Simulator page that is 600 points wide or more, such as on an iPad or
 an open iPhone Duo, `scroll up` and `scroll down` look for panes side by side.

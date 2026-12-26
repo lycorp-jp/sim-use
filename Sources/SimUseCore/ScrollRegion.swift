@@ -55,10 +55,11 @@ package struct ScrollRegion {
         // UIKit can flatten a sheet to its visible controls. A list's
         // bbox includes offscreen rows, so derive the stroke from the
         // rows actually printed by ui, after its clipping checks.
-        let lists = Self.lists(in: outline, front: front).values.map { $0.map(\.frame).reduce(CGRect.null) { $0.union($1) } }
-        guard lists.count > 1 else { return lists.first ?? front }
-        guard Self.areOneColumn(lists, pageWidth: front.width) else { throw Self.unclear }
-        return lists.reduce(CGRect.null) { $0.union($1) }
+        let lists = Self.lists(in: outline, front: front).values.map { $0.map(\.frame) }
+        let bounds = lists.map { $0.reduce(CGRect.null) { $0.union($1) } }
+        guard bounds.count > 1 else { return bounds.first ?? front }
+        guard Self.areOneColumn(bounds), front.width < ScrollColumn.minPageWidth || Self.areMixed(lists) else { throw Self.unclear }
+        return bounds.reduce(CGRect.null) { $0.union($1) }
     }
 
     /// Where a swipe can start when `resolve` joined more than one list. Empty in all other cases.
@@ -90,23 +91,27 @@ package struct ScrollRegion {
     }
 
     /// The outline makes a separate list of each kind of row, such as links, switches and headings,
-    /// also when one view scrolls them all.
-    ///
-    /// Lists that share a part of their height are one view. Lists above each other can be two
-    /// views, but a narrow page seldom has room for both.
-    private static func areOneColumn(_ lists: [CGRect], pageWidth: CGFloat) -> Bool {
-        for (index, a) in lists.enumerated() {
-            for b in lists[(index + 1)...] where min(a.maxX, b.maxX) - max(a.minX, b.minX) < min(a.width, b.width) / 2 {
-                return false
+    /// also when one view scrolls them all. That view has them in one column.
+    private static func areOneColumn(_ lists: [CGRect]) -> Bool {
+        lists.enumerated().allSatisfy { index, a in
+            lists[(index + 1)...].allSatisfy { b in
+                min(a.maxX, b.maxX) - max(a.minX, b.minX) >= min(a.width, b.width) / 2
             }
         }
-        if pageWidth < ScrollColumn.minPageWidth { return true }
-        var bottom = CGFloat.infinity
-        for list in lists.sorted(by: { $0.minY < $1.minY }) {
-            guard list.minY < bottom else { return false }
-            bottom = bottom.isInfinite ? list.maxY : max(bottom, list.maxY)
+    }
+
+    /// Lists above each other can be two views, although a narrow page seldom has room for both.
+    /// In one view, a row of one list is between two rows of another. The bounds do not show this:
+    /// a row that the lower edge of a view cuts off still has its full frame, over the next view.
+    private static func areMixed(_ lists: [[CGRect]]) -> Bool {
+        func isBetween(_ rows: [CGRect], _ others: [CGRect]) -> Bool {
+            rows.contains { row in others.contains { $0.maxY <= row.minY } && others.contains { $0.minY >= row.maxY } }
         }
-        return true
+        var joined = lists[0], rest = Array(lists.dropFirst())
+        while let next = rest.firstIndex(where: { isBetween($0, joined) || isBetween(joined, $0) }) {
+            joined += rest.remove(at: next)
+        }
+        return rest.isEmpty
     }
 
     /// The area for the first swipe. `isColumn` means that later screens must use the same area,

@@ -20,11 +20,14 @@ is inside the other.
 
 | Lists in one column | Page below 600 points | Wider page |
 | --- | --- | --- |
-| Share a part of their height, directly or through another list | One area | One area |
+| Mixed: a row of one is between two rows of the other | One area | One area |
 | One above the other | One area | `scroll_region` error, as before |
 
 The limit of 600 points is that of [052](../052-scroll-columns/000-plan.md),
-which keeps the error for two lists in the only pane of a wide page.
+which keeps the error for two lists in the only pane of a wide page. The bounds
+of the lists are not enough to see that they are mixed: a row that the lower
+edge of a view cuts off still has its full frame, over the first row of the next
+view.
 
 - The area is the bounds of the visible rows of all these lists.
 - The swipe moves to start on the nearest visible row that is not a heading. The

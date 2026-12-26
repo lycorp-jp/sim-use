@@ -151,12 +151,17 @@ struct ScrollColumnTests {
         }
     }
 
-    @Test(arguments: ["mixed", "above each other", "beside each other", "partly beside each other"], [402, 951])
+    @Test(arguments: ["mixed", "above each other", "cut row", "tall cut row", "beside each other", "partly beside each other"], [402, 951])
     func listsInOneColumnAreOneArea(_ order: String, width: Int) throws {
         let first = F.rows("Link", x: 20, y: 100, width: 300, count: 3, list: 1)
         let second = switch order {
         case "mixed": F.rows("Switch", x: 30, y: 160, width: 280, count: 5, list: 2)
         case "above each other": F.rows("Switch", x: 30, y: 400, width: 280, count: 5, list: 2)
+        // The last link ends at 270, and only its first points are visible above the second view.
+        case "cut row": F.rows("Switch", x: 30, y: 268, width: 280, count: 5, list: 2)
+        case "tall cut row": F.rows("Switch", x: 30, y: 224, width: 280, count: 5, list: 2).map { row in
+            F.entry(row.label, row.role, 30, 224 + (row.frame.y - 224) / 3, 280, 16, list: 2)
+        }
         case "beside each other": F.rows("Switch", x: 330, y: 100, width: 60, count: 5, list: 2)
         default: F.rows("Switch", x: 250, y: 400, width: 150, count: 5, list: 2)
         }
@@ -165,6 +170,7 @@ struct ScrollColumnTests {
         switch (order, width) {
         case ("mixed", _): #expect(area == CGRect(x: 20, y: 100, width: 300, height: 350))
         case ("above each other", 402): #expect(area == CGRect(x: 20, y: 100, width: 300, height: 590))
+        case ("cut row", 402), ("tall cut row", 402): #expect(area != nil)
         default: #expect(area == nil)
         }
     }
@@ -239,10 +245,12 @@ struct ScrollColumnTests {
         }
     }
 
-    /// The pane is clear, but not which of its lists must move.
-    @Test func twoListsInTheOnlyPaneStayAnError() async throws {
+    /// The pane is clear, but not which of its lists must move. The last upper row ends at 320, and
+    /// has its full frame also when the second list cuts it off.
+    @Test(arguments: [390, 318, 285])
+    func twoListsInTheOnlyPaneStayAnError(_ lowerTop: Int) async throws {
         let fixture = F()
-        let page = F.rows("Upper", x: 20, y: 90, width: 280, count: 4, list: 1) + F.rows("Lower", x: 20, y: 390, width: 280, count: 4, list: 2)
+        let page = F.rows("Upper", x: 20, y: 90, width: 280, count: 4, list: 1) + F.rows("Lower", x: 20, y: lowerTop, width: 280, count: 4, list: 2)
             + [F.entry("Text", "StaticText", 570, 300, 180, 40)]
         fixture.pages = [page, page + [F.entry("Goal", "Button", 20, 330, 280, 40)]]
         let error = await #expect(throws: ScrollFailure.self) { try await fixture.run(["down", "--until", "Goal"]) }
