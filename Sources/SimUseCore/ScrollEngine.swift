@@ -75,6 +75,20 @@ package struct ScrollScreen {
         }
     }
 
+    /// Joined lists do not include a text above or below them, which still scrolls with them.
+    /// A bar does not scroll: it has its own region, or is still where the first screen had it.
+    func textsAroundRows(in area: CGRect, first: ScrollScreen) throws -> [Outline.Entry] {
+        let bars = ["NavBar", "Toolbar", "TabBar", "SearchBar", "StatusBar", "Leading", "Trailing"]
+        return entries(in: try region.front(in: outline)).filter { entry in
+            let frame = entry.frame.scrollRect
+            return (area.minX...area.maxX).contains(frame.midX) && !(area.minY...area.maxY).contains(frame.midY)
+                && !bars.contains(entry.region.kind) && !bars.contains(entry.role)
+                && !first.outline.entries.contains {
+                    $0.frame == entry.frame && $0.role == entry.role && $0.uniqueId == entry.uniqueId && $0.label == entry.label
+                }
+        }
+    }
+
     func progress(in area: CGRect) -> [WaitSnapshot.Signature] {
         let content = entries(in: area).filter { $0.region.kind != "Top" && $0.role != "StatusBar" }
         return WaitSnapshot(appLabel: outline.appLabel, entries: content).signature
@@ -237,20 +251,10 @@ package enum ScrollEngine {
         var joined = false
         while let current = latest {
             guard now() < deadline else { throw timeout() }
-            // Joined lists do not include a text above or below them, which still scrolls with them.
-            // The end of such a page can show only one list.
             let rows = fixed == nil ? current.region.joinedRows(in: current.outline) : []
+            // The end of a page with joined lists can show only one list.
             joined = joined || !rows.isEmpty
-            var shown = current.entries(in: area)
-            if joined {
-                // A bar does not scroll. It is still where the first screen had it.
-                let inside = Set(shown.map(\.aliases.at))
-                shown = try current.entries(in: current.region.front(in: current.outline)).filter { entry in
-                    inside.contains(entry.aliases.at) || !first.outline.entries.contains {
-                        $0.frame == entry.frame && $0.role == entry.role && $0.uniqueId == entry.uniqueId && $0.label == entry.label
-                    }
-                }
-            }
+            let shown = current.entries(in: area) + (joined ? try current.textsAroundRows(in: area, first: first) : [])
             let matches = selector.isEmpty ? [] : try selector.matches(in: shown)
             if let correction, matches.isEmpty { throw correction }
             let blocked = matches.lazy.compactMap {

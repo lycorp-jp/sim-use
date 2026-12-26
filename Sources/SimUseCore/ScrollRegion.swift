@@ -195,11 +195,11 @@ package struct ScrollRegion {
         let dy = direction == .down ? area.height * factor : direction == .up ? -area.height * factor : 0
         let middle = CGPoint(x: area.midX + dx, y: area.midY + dy)
         let start = rows.map { nearest(to: middle, in: $0) }.min { distance($0, middle) < distance($1, middle) } ?? middle
-        return (start, CGPoint(x: min(max(start.x - 2 * dx, area.minX), area.maxX),
-                               y: min(max(start.y - 2 * dy, area.minY), area.maxY)))
+        // The last points of a rectangle are not inside it, and can be outside the screen.
+        return (start, nearest(to: CGPoint(x: start.x - 2 * dx, y: start.y - 2 * dy), in: area))
     }
 
-    /// Not at the edge of the row, where a touch can belong to its neighbour.
+    /// Not at the edge, where a touch can belong to a neighbour.
     private static func nearest(to point: CGPoint, in row: CGRect) -> CGPoint {
         let inner = row.insetBy(dx: min(8, row.width / 2), dy: min(8, row.height / 2))
         return CGPoint(x: min(max(point.x, inner.minX), inner.maxX), y: min(max(point.y, inner.minY), inner.maxY))

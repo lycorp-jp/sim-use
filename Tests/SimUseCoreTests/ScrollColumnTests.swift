@@ -184,6 +184,20 @@ struct ScrollColumnTests {
         #expect(fixture.swipes == [CGPoint(x: 170, y: 598)])
     }
 
+    /// The only rows are near the edge where the swipe ends.
+    @Test(arguments: ScrollDirection.allCases)
+    func aSwipeOnJoinedListsStaysInTheArea(_ direction: ScrollDirection) throws {
+        let area = CGRect(x: 20, y: 100, width: 360, height: 774)
+        let row = switch direction {
+        case .up: CGRect(x: 20, y: 730, width: 360, height: 144)
+        case .down: CGRect(x: 20, y: 100, width: 360, height: 144)
+        case .left: CGRect(x: 320, y: 100, width: 60, height: 774)
+        case .right: CGRect(x: 20, y: 100, width: 60, height: 774)
+        }
+        let (start, end) = try ScrollRegion.stroke(in: area, direction: direction, rows: [row])
+        #expect(row.contains(start) && area.contains(end) && start != end)
+    }
+
     @Test func aGridBesideAnEmptyPaneScrolls() async throws {
         let fixture = F()
         let empty = F.entry("Nothing selected", "StaticText", 567, 300, 166, 40)

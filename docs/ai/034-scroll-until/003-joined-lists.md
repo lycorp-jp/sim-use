@@ -27,13 +27,14 @@ The limit of 600 points is that of [052](../052-scroll-columns/000-plan.md),
 which keeps the error for two lists in the only pane of a wide page.
 
 - The area is the bounds of the visible rows of all these lists.
-- The swipe has the same length as before, but moves to start on the nearest
-  visible row that is not a heading. The middle of the area can be a space
-  between two lists.
-- A target above or below the rows counts, because it scrolls with them. An
-  example is a link in the last footer. This stays so for the whole search,
-  because the end of a page can show only one list. An element outside the rows that
-  is still where the first screen had it, such as a tab, does not count.
+- The swipe moves to start on the nearest visible row that is not a heading. The
+  middle of the area can be a space between two lists. The swipe is as long as
+  before, or shorter when it would leave the area.
+- After a swipe, a target above or below the rows, in the same column, also
+  counts, because it scrolls with them. An example is a link in the last footer.
+  This stays so for the whole search, because the end of a page can show only
+  one list. Elements in a bar do not count, and neither do those that are still
+  where the first screen had them.
 - With one list, everything is as before. The `#N` numbers and the output of
   `ui` do not change, and no request is added.
 
@@ -54,4 +55,3 @@ area, and on each the swipe starts on a row. The tests also cover each cell of t
 that are not in one column, and the start of the swipe.
 [ScrollEngineTests](../../../Tests/SimUseCoreTests/ScrollEngineTests.swift)
 covers a target below the rows.
-

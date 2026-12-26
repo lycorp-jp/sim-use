@@ -26,6 +26,7 @@ private final class ScrollFixture {
     /// The list of each row.
     var lists: [Int] = []
     var listsAfterSwipe: [Int]?
+    var barAfterSwipe: Outline.Entry?
     /// Lists that are not in one column make the area to scroll ambiguous.
     var twoColumns = false
 
@@ -39,6 +40,7 @@ private final class ScrollFixture {
                           frame: .init(x: twoColumns && index % 2 == 1 ? 210 : 10, y: index * 50 + 100, width: 100, height: 40),
                           region: .init(kind: "Content"), states: [], uniqueId: name, deep: name == deep ? true : nil)
         }
+        if sent > 0, let barAfterSwipe { entries.append(barAfterSwipe) }
         if hasCover {
             entries.append(.init(aliases: .init(at: entries.count + 1), role: "Button", label: "Toolbar",
                                  frame: .init(x: coverX, y: 265, width: 50, height: 20),
@@ -122,11 +124,18 @@ struct ScrollEngineTests {
     }
 
     /// The first screen has one list, so its toolbar does not count. A second list changes nothing.
-    @Test func aBarOutsideJoinedListsDoesNotCount() async throws {
+    /// The other bars come or move while the page scrolls.
+    @Test(arguments: ["stays", "NavBar", "Toolbar", "TabBar", "beside the rows"])
+    func aBarOutsideJoinedListsDoesNotCount(_ bar: String) async throws {
         let fixture = ScrollFixture()
-        fixture.hasCover = true
+        fixture.hasCover = bar == "stays"
         fixture.lists = [1, 1]
         fixture.listsAfterSwipe = [1, 1, 2, 2]
+        if bar != "stays" {
+            fixture.barAfterSwipe = .init(aliases: .init(at: 9), role: "Button", label: "Toolbar",
+                                          frame: .init(x: bar == "beside the rows" ? 200 : 20, y: 40, width: 60, height: 20),
+                                          region: .init(kind: bar == "beside the rows" ? "Top" : bar), states: [])
+        }
         fixture.pages = [["A", "B"], ["B", "C", "D", "E"], ["C", "D", "E", "F"]]
         let error = await #expect(throws: ScrollFailure.self) {
             try await fixture.run(["down", "--until", "Toolbar", "--max-scrolls", "2"])
