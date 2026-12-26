@@ -77,7 +77,19 @@ struct DeepReadTests {
         let udid = try TestHelpers.requireSimulatorUDID()
         try await open(page.name, udid: udid)
 
-        let normal = try await read("off", udid: udid)
+        // A permission prompt can cover Maps after it settles or between the two reads.
+        func readPage(_ mode: String) async throws -> Read {
+            let snapshot = try await read(mode, udid: udid)
+            if page.name == "com.apple.Maps" {
+                try #require(snapshot.app == page.name, """
+                Expected Maps in the foreground for --deep-read \(mode), but got \(snapshot.app ?? "no app identifier"). \
+                Check for a permission prompt before you run the test again.
+                """)
+            }
+            return snapshot
+        }
+
+        let normal = try await readPage("off")
         let expected = normal.isPad ? page.iPad : page.iPhone
         #expect(normal.signals == expected, """
         \(page.name) on \(normal.isPad ? "iPad" : "iPhone"): the signs changed from \(expected) to \(normal.signals). \
@@ -85,11 +97,11 @@ struct DeepReadTests {
         """)
         #expect(normal.outcome == "not_read")
 
-        let automatic = try await read("auto", udid: udid)
+        let automatic = try await readPage("auto")
         #expect(automatic.outcome == (expected.isEmpty ? "not_read" : "read"), "\(page.name): auto")
 
         guard page.gains else { return }
-        let deep = try await read("on", udid: udid)
+        let deep = try await readPage("on")
         #expect(deep.outcome == "read", "\(page.name): on")
         #expect(deep.marked == deep.elements.subtracting(normal.elements), "\(page.name): the elements with the mark `deep`")
         #expect(!deep.elements.subtracting(normal.elements).isEmpty,

@@ -29,14 +29,24 @@ public enum AndroidOutlineRenderer {
 
     public struct RendererOptions: Sendable {
         public var filterOffscreen: Bool
+        /// Group labels in text only. Leave entries and their aliases intact.
+        package var compactListRows = false
+
         public init(filterOffscreen: Bool = true) {
             self.filterOffscreen = filterOffscreen
+        }
+
+        package init(filterOffscreen: Bool = true, compactListRows: Bool) {
+            self.init(filterOffscreen: filterOffscreen)
+            self.compactListRows = compactListRows
         }
         public static let `default` = RendererOptions()
     }
 
     struct Working {
         var sourceIndex: Int = 0
+        // Preorder interval before folding, deduplication and visual sorting.
+        var subtree: Range<Int> = 0..<0
         let node: ElementNode
         let frame: Outline.Frame
         let depth: Int
@@ -267,7 +277,8 @@ public enum AndroidOutlineRenderer {
             screen: screen,
             entries: canonical,
             indentDepths: indentDepths,
-            inWebView: { deduped[indices[$0]].inWebView }
+            compactListRows: options.compactListRows,
+            item: { deduped[indices[$0]] }
         )
         var outline = Outline(text: text, entries: canonical, lists: summaries, screen: screen, appLabel: appLabel)
         outline.sourceIndices = indices.map { deduped[$0].sourceIndex }
@@ -375,6 +386,7 @@ public enum AndroidOutlineRenderer {
         let role = AndroidClassifier.role(for: node)
         let label = primaryLabel(for: node)
 
+        let start = collected.count
         let isRegionWrapper = newRegion != nil
         if !isRegionWrapper && includeNode(node, frame: frame, screen: screen, label: label, role: role, options: options, siblingIdRepeats: siblingIdRepeats) {
             collected.append(Working(
@@ -382,6 +394,13 @@ public enum AndroidOutlineRenderer {
                 declaredRegion: effective, role: role, label: label,
                 uniqueId: node.uniqueId
             ))
+        }
+
+        let included = collected.count > start
+        defer {
+            if included && options.compactListRows {
+                collected[start].subtree = start..<collected.count
+            }
         }
 
         // `SlidingPaneLayout` (androidx Material list/detail pattern,
@@ -895,7 +914,8 @@ public enum AndroidOutlineRenderer {
         screen: Outline.Frame,
         entries: [Outline.Entry],
         indentDepths: [Int],
-        inWebView: (Int) -> Bool
+        compactListRows: Bool,
+        item: (Int) -> Working
     ) -> String {
         var out = ""
         if screen.width > 0, screen.height > 0 {
@@ -914,7 +934,8 @@ public enum AndroidOutlineRenderer {
         // each time the region key changes (entries are already
         // bucketed in canonical region order by the reorder pass).
         var previousRegion: RegionKey? = nil
-        for (i, entry) in entries.enumerated() {
+        var nextVisibleIndex = 0
+        for (i, entry) in entries.enumerated() where i >= nextVisibleIndex {
             let regionKey = RegionKey(kind: entry.region.kind, label: entry.region.label)
             if regionKey != previousRegion {
                 out.append("\n")
@@ -923,8 +944,12 @@ public enum AndroidOutlineRenderer {
                 previousRegion = regionKey
             }
             let level = min(indentDepths[i], 2)
-            out.append(elementLine(entry, indent: level * 2))
-            if entry.role == "TextField", entry.label.isEmpty, let hint = entry.hint, inWebView(i) {
+            let labels = compactListRows
+                ? compactLabels(at: i, entries: entries, depths: indentDepths, item: item)
+                : nil
+            if labels != nil { nextVisibleIndex = i + item(i).subtree.count }
+            out.append(elementLine(entry, indent: level * 2, labels: labels))
+            if entry.role == "TextField", entry.label.isEmpty, let hint = entry.hint, item(i).inWebView {
                 let text = TruncationHelpers.escapeAndTruncate(hint, maxGraphemes: 60)
                 // A post-action screen can renumber the alias at the start of this line.
                 out.append("  hint=\"\(text)\" (tap by @N or coordinates)")
@@ -1074,7 +1099,53 @@ public enum AndroidOutlineRenderer {
         }
     }
 
-    private static func elementLine(_ entry: Outline.Entry, indent: Int = 0) -> String {
+    /// Indentation follows screen geometry. Require the whole group to match
+    /// the original subtree too, so an overlapping sibling cannot disappear.
+    private static func compactLabels(
+        at index: Int, entries: [Outline.Entry], depths: [Int], item: (Int) -> Working
+    ) -> [String]? {
+        let row = entries[index]
+        guard row.aliases.list != nil, row.label.isEmpty else { return nil }
+        let parent = item(index)
+        let span = parent.subtree
+        let end = index + span.count
+        guard !parent.inWebView, parent.node.clickable, !parent.node.checkable,
+              pureContainerClasses.contains(parent.node.className),
+              span.count >= 3, end <= entries.count,
+              end == entries.count || depths[end] <= depths[index],
+              parent.node.children.allSatisfy(isStaticContent) else { return nil }
+
+        var labels: [String] = []
+        for i in (index + 1)..<end {
+            let child = entries[i]
+            let childSpan = item(i).subtree
+            guard depths[i] == depths[index] + 1, child.region == row.region,
+                  childSpan.count == 1, span.contains(childSpan.lowerBound),
+                  child.aliases.list == nil, child.states.isEmpty,
+                  child.hint == nil, child.value == nil, child.uniqueId == nil else { return nil }
+            if child.role == "Image", child.label.isEmpty { continue }
+            guard child.role == "TextView", !child.label.isEmpty,
+                  TruncationHelpers.escapeAndTruncate(child.label, maxGraphemes: 60) == child.label
+            else { return nil }
+            labels.append(child.label)
+        }
+        return labels.count >= 2 ? labels : nil
+    }
+
+    // Even a wrapper omitted from the outline can own an action.
+    private static func isStaticContent(_ node: ElementNode) -> Bool {
+        guard !node.clickable, !node.longClickable, !node.checkable, !node.scrollable,
+              !node.focusable, !node.focused, !node.selected, !node.checked, !node.password,
+              node.enabled, node.visibleToUser, node.stateDescription?.isEmpty != false, node.hintText?.isEmpty != false,
+              node.collectionInfo == nil, node.collectionItemInfo == nil else { return false }
+        if node.className == "android.widget.TextView" || node.className == "android.widget.ImageView" {
+            return node.children.isEmpty
+        }
+        return pureContainerClasses.contains(node.className)
+            && primaryLabel(for: node).isEmpty && node.children.allSatisfy(isStaticContent)
+    }
+
+    private static func elementLine(_ entry: Outline.Entry, indent: Int, labels: [String]?) -> String {
         var prefix = "@\(entry.aliases.at)"
         if let list = entry.aliases.list {
             if list.scope <= 1 {
@@ -1083,7 +1154,8 @@ public enum AndroidOutlineRenderer {
                 prefix += " #\(list.index)@\(list.scope)"
             }
         }
-        let label = TruncationHelpers.escapeAndTruncate(entry.label, maxGraphemes: 60)
+        let label = labels?.joined(separator: "\" \"")
+            ?? TruncationHelpers.escapeAndTruncate(entry.label, maxGraphemes: 60)
         let frame = "(\(entry.frame.x),\(entry.frame.y) \(entry.frame.width)x\(entry.frame.height))"
         let pad = indent > 0 ? String(repeating: " ", count: indent) : ""
         var line = "  \(pad)\(prefix)  \(entry.role)  \"\(label)\""
