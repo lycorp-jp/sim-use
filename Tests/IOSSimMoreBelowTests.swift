@@ -84,6 +84,14 @@ struct IOSSimMoreBelowTests {
         #expect(try hint([list], hiddenBelow: hidden, previous: last) != nil)
         #expect(try hint([list], hiddenBelow: hidden) == nil, "nothing tells that it is in the list")
 
+        // The next element in reading order can be in the pane beside the list.
+        let left = node("ScrollArea", "", (0, 100, 201, 774), children: [row(0, y: 700, width: 201)])
+        let before = CGRect(x: 0, y: 700, width: 201, height: 60)
+        for (x, isInList) in [(0.0, true), (201, false)] {
+            let next = CGRect(x: x, y: 880, width: 201, height: 60)
+            #expect((try hint([left], hiddenBelow: [next], previous: before) != nil) == isInList)
+        }
+
         // Below the page, after an element of the page, and in the same column as the list.
         let text = row(2, y: 600)
         #expect(try hint([short, text], hiddenBelow: hidden, previous: CGRect(x: 0, y: 600, width: 402, height: 60)) == nil)

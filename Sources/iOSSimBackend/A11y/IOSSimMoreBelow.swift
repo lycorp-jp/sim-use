@@ -43,7 +43,8 @@ enum IOSSimMoreBelow {
         // too. For a list that only the outline knows, a row in the same column is enough.
         let isHidden = hiddenBelow.contains { hidden in
             let frame = hidden.frame
-            if isPage { return frame.midX >= area.minX && frame.midX < area.maxX }
+            guard frame.midX >= area.minX, frame.midX < area.maxX else { return false }
+            if isPage { return true }
             guard region.containers.isEmpty, region.panels.isEmpty else {
                 return hidden.previous.map { previous in owned.contains { isSame($0.frame, previous) } } ?? false
             }
