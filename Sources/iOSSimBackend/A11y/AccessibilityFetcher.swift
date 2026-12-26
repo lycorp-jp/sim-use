@@ -897,7 +897,9 @@ public enum CollapsedChildrenRecovery {
     ) async throws -> AnyObject {
         guard let rootArray = info as? NSArray else { return info }
 
-        let budget = ProbeBudget(maxProbes)
+        let toolbar = maxProbes > 0 ? SheetToolbar(rootArray) : nil
+        let reserved = toolbar == nil ? 0 : min(maxProbes, 3)
+        let budget = ProbeBudget(maxProbes - reserved)
         let tuning = Tuning(
             minCellSize: max(1, minCellSize),
             seedCellWidth: max(1, seedCellWidth),
@@ -933,7 +935,69 @@ public enum CollapsedChildrenRecovery {
                 )
             )
         }
+        if let toolbar {
+            await toolbar.fillGaps(in: &mutated[0], limit: reserved, probe: probe, seen: seen)
+        }
         return mutated as NSArray
+    }
+
+    // The dismiss region covers nine times the screen area. Its grid can
+    // exhaust the budget before the navigation bar gets a single hit-test.
+    // See docs/ai/051-sheet-toolbar/000-investigation.md.
+    private struct SheetToolbar {
+        let pid: NSNumber
+        let index: Int
+        let frame: CGRect
+
+        @MainActor
+        init?(_ roots: NSArray) {
+            guard roots.count == 1, let app = roots.firstObject as? [String: Any],
+                  app["role"] as? String == "AXApplication", let pid = app["pid"] as? NSNumber,
+                  let children = app["children"] as? [[String: Any]],
+                  let dismiss = children.first(where: {
+                      $0["AXUniqueId"] as? String == "PopoverDismissRegion" && $0["pid"] as? NSNumber == pid
+                  }), let region = rect(of: dismiss), region.minX < 0, region.minY < 0 else { return nil }
+
+            // Use the bar's own coordinates: the app root can still be in portrait.
+            let bars = children.indices.filter { i in
+                let node = children[i]
+                guard node["pid"] as? NSNumber == pid, shouldProbe(node),
+                      (node["children"] as? [[String: Any]])?.isEmpty == true,
+                      (node["traits"] as? [String])?.contains("Scrollable") == true,
+                      (node["AXUniqueId"] as? String)?.isEmpty == false,
+                      let frame = rect(of: node) else { return false }
+                return frame.width >= 4 * frame.height && region.contains(frame)
+            }
+            guard bars.count == 1, let index = bars.first, let frame = rect(of: children[index]) else { return nil }
+            self.pid = pid
+            self.index = index
+            self.frame = frame
+        }
+
+        @MainActor
+        func fillGaps(in app: inout [String: Any], limit: Int, probe: PointProbe, seen: SeenIdentitySet) async {
+            guard var children = app["children"] as? [[String: Any]],
+                  var items = children[index]["children"] as? [[String: Any]] else { return }
+            // The grid can put bar items under the dismiss region instead of the bar.
+            let known = children + children.flatMap { $0["children"] as? [[String: Any]] ?? [] }
+            let points = [frame.minX + frame.height, frame.maxX - frame.height, frame.midX]
+            var remaining = limit
+            for x in points where remaining > 0 {
+                let point = CGPoint(x: x, y: frame.midY)
+                let role = x == frame.midX ? "AXHeading" : "AXButton"
+                if known.contains(where: { $0["role"] as? String == role && rect(of: $0)?.contains(point) == true }) { continue }
+                remaining -= 1
+                guard var hit = try? await probe(point), hit["pid"] as? NSNumber == pid,
+                      hit["role"] as? String == role, let bounds = rect(of: hit),
+                      bounds.contains(point), frame.contains(bounds),
+                      let key = identityKey(for: hit), !seen.contains(key) else { continue }
+                seen.insert(key)
+                hit["synthesized"] = true
+                items.append(hit)
+            }
+            children[index]["children"] = items
+            app["children"] = children
+        }
     }
 
     /// Identity key for cross-parent dedup of synthesized hits. Returns `nil`
