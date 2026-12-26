@@ -3,9 +3,10 @@ import Foundation
 
 /// Helpers for the auto-generated `VERSION` constant emitted by
 /// `Plugins/VersionPlugin`. `VERSION` is whatever
-/// `git describe --tags --always --dirty` returned at build time, so
-/// it can be either a clean release tag (`v0.6.0`) or a dev-build
-/// descriptor (`v0.5.1-130-gabc-dirty`, `dev`, an SHA, …).
+/// `git describe --tags --always --dirty` returned at build time,
+/// without the `v` of the tag name, so it can be either a release
+/// version (`0.6.0`) or a dev-build descriptor
+/// (`0.5.1-130-gabc-dirty`, `dev`, an SHA, …).
 public enum ReleaseVersion {
 
     /// Normalise `raw` down to the "is this a clean release tag?"

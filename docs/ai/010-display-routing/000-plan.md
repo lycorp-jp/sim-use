@@ -1,5 +1,8 @@
 # 010 — Display routing (iPhone Duo, Resize Mode) and device rotation: Plan
 
+> Updated 2026-12-25: the session query can create the `Resizable` display.
+> See [008-resize-discovery.md](008-resize-discovery.md).
+
 > Updated 2026-12-07: on the iPhone Duo, Indigo touch input is lost on the cover
 > too, not only off the main display. S6 now applies to every Duo display. See [007-duo-cover-indigo-touch.md](007-duo-cover-indigo-touch.md).
 
@@ -453,3 +456,4 @@ Result: works (E48–E52). dtuhidd can be started on demand; Indigo cannot route
 - Updated 2026-11-14: explicitly capture the Duo cover display — see [005-cover-screenshot.md](005-cover-screenshot.md).
 - Updated 2026-11-19: record transient Duo black screens and fold-confirmation failures, with manual recovery and deferred mitigation — see [006-transient-fold-black-screen.md](006-transient-fold-black-screen.md).
 - Updated 2026-12-07: Duo touch input needs DTUHID on every display; S6 starts dtuhidd for the cover too — see [007-duo-cover-indigo-touch.md](007-duo-cover-indigo-touch.md).
+- Updated 2026-12-25: check the display list before the session query — see [008-resize-discovery.md](008-resize-discovery.md).

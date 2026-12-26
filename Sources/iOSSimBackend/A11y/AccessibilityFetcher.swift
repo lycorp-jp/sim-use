@@ -262,8 +262,9 @@ public struct AccessibilityFetcher {
         }
 
         let calibration: OrientationCalibration
-        let alert = fixedCalibration == nil
-            ? await PortraitAxesAlert.find(in: rawRoots(of: info), native: native, probe: probe, authoritative: authoritative) : nil
+        let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        )
         if let alert {
             logger.info().log("The alert has frames on the portrait axes; the screen is \(alert.calibration.orientation.rawValue)")
             calibration = alert.calibration
@@ -400,6 +401,17 @@ public struct AccessibilityFetcher {
             perf.note("cut off found=\(remaining.found) removed=\(remaining.removed.count)")
             perf.stage("cut off elements")
         }
+        var barAdvisory: CommandAdvisory?
+        if !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
+            let remaining = CollapsedAddressBar.leaveOut(of: roots, display: display)
+            if remaining.count > 0 {
+                tree = remaining.roots as NSArray
+                barAdvisory = CollapsedAddressBar.advisory(count: remaining.count)
+            }
+        }
+        let advisory = CollapsedAddressBar.advisory(
+            barAdvisory, remote: remoteAdvisory, others: [recovered.advisory, webAdvisory, cutOffAdvisory]
+        )
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {
@@ -408,7 +420,7 @@ public struct AccessibilityFetcher {
         }
         perf.finish()
         return FetchResult(
-            data: data, calibration: calibration, advisory: remoteAdvisory ?? recovered.advisory ?? webAdvisory ?? cutOffAdvisory, routing: routing,
+            data: data, calibration: calibration, advisory: advisory, routing: routing,
             displayTag: displayTag, deepRead: deepReport, leftOut: leftOut
         )
     }
@@ -676,7 +688,14 @@ public struct AccessibilityFetcher {
             return raw as? [String: Any]
         }
         defer { perf.finish() }
-        if let fixed = routing.fixedCalibration(sceneSize: rootFrame?.size) {
+        let fixedCalibration = routing.fixedCalibration(sceneSize: rootFrame?.size)
+        let authoritative = CoreDeviceOrientation.provider(udid: simulatorUDID)
+        if let alert = await PortraitAxesAlert.find(
+            in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
+        ) {
+            return alert.calibration
+        }
+        if let fixed = fixedCalibration {
             let roots = rawRoots(of: info)
             return await OrientationCalibrator.resolveSceneOffset(
                 fixed,
@@ -685,10 +704,6 @@ public struct AccessibilityFetcher {
                 probe: probe,
                 logger: logger
             )
-        }
-        let authoritative = CoreDeviceOrientation.provider(udid: simulatorUDID)
-        if let alert = await PortraitAxesAlert.find(in: rawRoots(of: info), native: native, probe: probe, authoritative: authoritative) {
-            return alert.calibration
         }
         return await calibrate(info: info, native: native, probe: probe, logger: logger, authoritative: authoritative)
     }
