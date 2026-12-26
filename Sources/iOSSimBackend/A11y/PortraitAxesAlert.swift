@@ -9,12 +9,17 @@ import Foundation
 /// time for the touch, and the tap would go to another place. The root can also
 /// have the portrait size (docs/ai/059); then the frames fit a portrait screen
 /// that is not there.
+///
+/// On the open iPhone Duo in landscape, the whole tree of the system can be like
+/// this: the home screen, Control Center and also an alert (docs/ai/061).
 struct PortraitAxesAlert {
     typealias Node = [String: Any]
 
     let calibration: OrientationCalibration
     private let canvas: NativePortraitSize
     private let elements: [(label: String?, frame: CGRect)]
+    /// Elements that only a hit-test finds are on the portrait axes too.
+    private var isWholeTree = false
 
     /// The texts of an alert are as long as the alert is wide, about 260 pt.
     private static let minTextLength: CGFloat = 100
@@ -23,7 +28,7 @@ struct PortraitAxesAlert {
     /// hit-test, or asks for the orientation if the root has the portrait size.
     ///
     /// `known` is the calibration of a display whose orientation CoreDevice gives,
-    /// such as the open iPhone Duo (docs/ai/060). Its panel then replaces `native`.
+    /// such as the open iPhone Duo. `native` is then the size of the closed one.
     static func find(
         in roots: [Node],
         native: NativePortraitSize?,
@@ -31,32 +36,16 @@ struct PortraitAxesAlert {
         probe: OrientationCalibrator.HitTestProbe,
         authoritative: AuthoritativeOrientation? = nil
     ) async -> PortraitAxesAlert? {
-        // On a portrait screen the frames of an alert are correct.
-        guard known?.orientation.swapsDimensions != false, let native = known == nil ? native : known?.native,
-              roots.count == 1, roots[0]["role"] as? String == "AXApplication",
-              // The root of an alert on the open Duo has the size of the other screen.
-              let display = known == nil ? OrientationCalibrator.frameRect(of: roots[0])
-                  : CGRect(x: 0, y: 0, width: native.height, height: native.width)
-        else { return nil }
+        if let known { return await findOnOpenDuo(in: roots, closed: native, known: known, probe: probe) }
+        guard let native, roots.count == 1, roots[0]["role"] as? String == "AXApplication",
+              let display = OrientationCalibrator.frameRect(of: roots[0]) else { return nil }
         let scale = OrientationCalibrator.uiPointScale(native: native, uiScreenSize: (width: Double(display.width), height: Double(display.height)))
         let canvas = native.uiMetric(scale)
         let isPortrait = display.height > display.width
         let size = isPortrait ? display.size : CGSize(width: display.height, height: display.width)
         guard abs(size.width - canvas.width) <= 1, abs(size.height - canvas.height) <= 1 else { return nil }
 
-        var texts: [CGRect] = [], buttons: [(node: Node, frame: CGRect)] = []
-        var elements: [(label: String?, frame: CGRect)] = []
-        var queue = children(of: roots[0])
-        while let node = queue.popLast() {
-            queue += children(of: node)
-            guard let frame = OrientationCalibrator.frameRect(of: node) else { continue }
-            elements.append((node["AXLabel"] as? String, frame))
-            switch node["role"] as? String {
-            case "AXStaticText": texts.append(frame)
-            case "AXButton": buttons.append((node, frame))
-            default: break
-            }
-        }
+        let (texts, buttons, elements) = contents(of: roots[0])
         let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height).insetBy(dx: -1, dy: -1)
         guard !texts.isEmpty, texts.allSatisfy({ $0.height > $0.width }),
               (texts + buttons.map(\.frame)).allSatisfy(area.contains),
@@ -82,23 +71,10 @@ struct PortraitAxesAlert {
 
         // A hit at the raw centre proves the portrait axes only when a landscape
         // frame at the same place would not get that touch too.
-        let landscapes: [DisplayOrientation] = known.map { [$0.orientation] } ?? [.landscapeRight, .landscapeLeft]
+        let landscapes: [DisplayOrientation] = [.landscapeRight, .landscapeLeft]
         guard let target = buttons.first(where: { button in
-            landscapes.allSatisfy {
-                !button.frame.insetBy(dx: -1, dy: -1).contains($0.framebufferToUI(center(button.frame), native: canvas))
-            }
-        }), let hit = try? await probe(center(target.frame)),
-            hit["AXLabel"] as? String == target.node["AXLabel"] as? String,
-            let hitFrame = OrientationCalibrator.frameRect(of: hit),
-            hitFrame.insetBy(dx: -1, dy: -1).contains(target.frame), target.frame.insetBy(dx: -1, dy: -1).contains(hitFrame)
-        else { return nil }
-
-        if let known {
-            return PortraitAxesAlert(
-                calibration: OrientationCalibration(orientation: known.orientation, native: native, uiScale: scale, probesUsed: 1, advisory: nil),
-                canvas: canvas, elements: elements
-            )
-        }
+            landscapes.allSatisfy { isDecisive(button.frame, orientation: $0, canvas: canvas) }
+        }), await isAtRawPlace(target.node, frame: target.frame, probe: probe) else { return nil }
 
         // The text of an alert is above its buttons. Buttons can be side by side,
         // so their own order says nothing.
@@ -117,6 +93,68 @@ struct PortraitAxesAlert {
         )
     }
 
+    /// The tree of an app that has turned to landscape has a root with the size of
+    /// the open screen. A root with the size of the closed one is on the portrait
+    /// axes. An app that is only for portrait has a root of 469x669 and correct
+    /// frames, so the size must be the same, not only similar.
+    private static func findOnOpenDuo(
+        in roots: [Node], closed: NativePortraitSize?, known: OrientationCalibration,
+        probe: OrientationCalibrator.HitTestProbe
+    ) async -> PortraitAxesAlert? {
+        guard known.orientation.swapsDimensions, let closed, let canvas = known.native, closed != canvas,
+              roots.count == 1, roots[0]["role"] as? String == "AXApplication",
+              let display = OrientationCalibrator.frameRect(of: roots[0]),
+              abs(display.width - closed.width) < 0.5, abs(display.height - closed.height) < 0.5 else { return nil }
+
+        let (texts, buttons, elements) = contents(of: roots[0])
+        if buttons.isEmpty {
+            // Only the status bar, for example. A hit-test does not find its elements.
+            guard !texts.isEmpty, texts.allSatisfy({ $0.height > $0.width }) else { return nil }
+        } else {
+            // A hit-test finds nothing at a widget of the home screen, and widgets are large.
+            let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height).insetBy(dx: -1, dy: -1)
+            let targets = buttons.filter { area.contains($0.frame) && isDecisive($0.frame, orientation: known.orientation, canvas: canvas) }
+            guard let target = targets.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
+                  await isAtRawPlace(target.node, frame: target.frame, probe: probe) else { return nil }
+        }
+        return PortraitAxesAlert(
+            calibration: OrientationCalibration(
+                orientation: known.orientation, native: canvas, probesUsed: buttons.isEmpty ? 0 : 1, advisory: nil
+            ),
+            canvas: canvas, elements: elements, isWholeTree: true
+        )
+    }
+
+    private static func contents(of root: Node) -> (
+        texts: [CGRect], buttons: [(node: Node, frame: CGRect)], elements: [(label: String?, frame: CGRect)]
+    ) {
+        var texts: [CGRect] = [], buttons: [(node: Node, frame: CGRect)] = []
+        var elements: [(label: String?, frame: CGRect)] = []
+        var queue = children(of: root)
+        while let node = queue.popLast() {
+            queue += children(of: node)
+            guard let frame = OrientationCalibrator.frameRect(of: node) else { continue }
+            elements.append((node["AXLabel"] as? String, frame))
+            switch node["role"] as? String {
+            case "AXStaticText": texts.append(frame)
+            case "AXButton": buttons.append((node, frame))
+            default: break
+            }
+        }
+        return (texts, buttons, elements)
+    }
+
+    /// False when a landscape element with this frame would get a touch at the raw centre too.
+    private static func isDecisive(_ frame: CGRect, orientation: DisplayOrientation, canvas: NativePortraitSize) -> Bool {
+        !frame.insetBy(dx: -1, dy: -1).contains(orientation.framebufferToUI(center(frame), native: canvas))
+    }
+
+    private static func isAtRawPlace(_ node: Node, frame: CGRect, probe: OrientationCalibrator.HitTestProbe) async -> Bool {
+        guard let hit = try? await probe(center(frame)), hit["AXLabel"] as? String == node["AXLabel"] as? String,
+              let hitFrame = OrientationCalibrator.frameRect(of: hit) else { return false }
+        return hitFrame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains(hitFrame)
+    }
+
     /// The tree with all elements at the place where the screen shows them.
     func placed(_ roots: [Node]) -> [Node] {
         roots.map { root in
@@ -131,10 +169,12 @@ struct PortraitAxesAlert {
 
     /// `point` is the native point of the hit-test. A hit from another app can
     /// have a correct frame. When the frame contains the visible point too, only
-    /// an element of the alert is moved.
+    /// an element of the alert is moved, or one that fits the portrait axes when the
+    /// whole tree is on them.
     func placedHit(_ hit: Node, at point: CGPoint) -> Node {
         guard let frame = OrientationCalibrator.frameRect(of: hit), frame.insetBy(dx: -1, dy: -1).contains(point),
-              !frame.insetBy(dx: -1, dy: -1).contains(ui(point)) || isElement(hit, frame: frame) else { return hit }
+              !frame.insetBy(dx: -1, dy: -1).contains(ui(point))
+                || isElement(hit, frame: frame) || isWholeTree && frame.maxX <= canvas.width + 1 else { return hit }
         return placed(hit)
     }
 

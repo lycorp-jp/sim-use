@@ -249,7 +249,7 @@ public struct AccessibilityFetcher {
             in: rawRoots(of: info), native: native, known: fixedCalibration, probe: probe, authoritative: authoritative
         )
         if let alert {
-            logger.info().log("The alert has frames on the portrait axes; the screen is \(alert.calibration.orientation.rawValue)")
+            logger.info().log("The tree has frames on the portrait axes; the screen is \(alert.calibration.orientation.rawValue)")
             calibration = alert.calibration
             info = alert.placed(rawRoots(of: info)) as NSArray
             let raw = probe
