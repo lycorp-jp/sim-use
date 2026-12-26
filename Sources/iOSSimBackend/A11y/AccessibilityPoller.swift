@@ -133,8 +133,7 @@ public struct AccessibilityPoller {
             screenProvider: rootsProvider.map { provider in
                 { force in
                     let (roots, calibration) = try await provider(force)
-                    // The display is not known here, but the calibration has its size.
-                    return ScreenRead(roots: roots, calibration: calibration, interfaceSize: calibration?.uiScreenSize())
+                    return ScreenRead(roots: roots, calibration: calibration, interfaceSize: turnedSize(of: roots, calibration))
                 }
             },
             deepRead: deepRead,
@@ -211,20 +210,26 @@ public struct AccessibilityPoller {
         }
     }
 
+    /// The display is not known in a batch. On a rotated secondary display,
+    /// the calibration has the size of the root element with its sides swapped.
+    static func turnedSize(
+        of roots: [AccessibilityElement], _ calibration: OrientationCalibration?
+    ) -> (width: Double, height: Double)? {
+        let root = OutlineFormatter.screenFrame(of: roots)
+        guard let size = calibration?.uiScreenSize(), root.width != root.height,
+              abs(size.width - Double(root.height)) <= 1, abs(size.height - Double(root.width)) <= 1 else { return nil }
+        return size
+    }
+
     private static func offScreen(
         _ target: AccessibilityTargetResolver.ResolvedTarget, in screen: ScreenRead
     ) -> OffScreenTarget? {
-        let shown = AccessibilityTargetResolver.shownScreen(of: screen.roots)
-        // Without an app there is no screen to compare with.
-        guard shown.width > 0 else { return nil }
         let frame = target.frame
         return OffScreenTarget(
             point: (target.x, target.y),
             frame: Outline.Frame(
                 x: Int(frame.x.rounded()), y: Int(frame.y.rounded()),
                 width: Int(frame.width.rounded()), height: Int(frame.height.rounded())),
-            screen: screen.interfaceSize.map {
-                Outline.Frame(x: 0, y: 0, width: Int($0.width.rounded()), height: Int($0.height.rounded()))
-            } ?? shown)
+            screen: OutlineFormatter.screenFrame(of: screen.roots, screenSize: screen.interfaceSize))
     }
 }

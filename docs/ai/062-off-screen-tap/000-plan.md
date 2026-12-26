@@ -19,8 +19,8 @@ open.
 
 ## Change
 
-On an iOS Simulator, a tap whose point is outside the screen is refused. Nothing
-is sent. The message has the point and the part that shows, and the hint has the
+On an iOS Simulator, a tap whose point is outside the screen is refused. The
+target gets no touch. (`paste` can have closed an open menu before.) The message has the point and the part that shows, and the hint has the
 `scroll` command that finds the element.
 
 - It applies to `tap`, `long-press`, tap steps of `batch`, and
@@ -29,8 +29,13 @@ is sent. The message has the point and the part that shows, and the hint has the
 - The point that the command would really touch counts. An activation point on
   the screen is tapped, also when the centre is outside.
 - The screen is the one of the outline: the frame of the app, or the size of the
-  interface on the open iPhone Duo. `batch` takes the size of its calibration.
-- With `--wait-timeout`, the command waits until the element is on the screen.
+  interface on the open iPhone Duo. `batch` does not know the display. It takes
+  the size of its calibration when that is the frame of the app with its sides
+  swapped.
+- A number whose cached point is outside skips the point read, which has no
+  screen to compare with, and is checked with the whole screen.
+- With `--wait-timeout`, a selector waits until the element is on the screen. A
+  number does not wait.
 - A `batch` step after an earlier input first reads again and waits as for a
   moving target ([022](../022-batch-target-rest/000-investigation.md)). Its
   snapshot can be from before a swipe, or a page is still coming in.

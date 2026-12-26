@@ -89,27 +89,7 @@ public enum OutlineFormatter {
         let root = pickRoot(tree)
         let isApplicationRoot = root?.type == "Application"
 
-        // Only an Application root defines the screen bounds used for
-        // y-band fallback and off-screen filtering. For a non-Application
-        // root (e.g. `describe-ui --point` returns the single hit
-        // element), use a zero screen so the renderer keeps every node
-        // and falls back to the neutral `Content` region.
-        let screen: Outline.Frame
-        if isApplicationRoot, let screenSize {
-            screen = Outline.Frame(
-                x: 0, y: 0,
-                width: Int(screenSize.width.rounded()),
-                height: Int(screenSize.height.rounded())
-            )
-        } else if isApplicationRoot, let appFrame = root?.frame {
-            screen = Outline.Frame(
-                x: 0, y: 0,
-                width: Int(appFrame.width.rounded()),
-                height: Int(appFrame.height.rounded())
-            )
-        } else {
-            screen = Outline.Frame(x: 0, y: 0, width: 0, height: 0)
-        }
+        let screen = screenFrame(of: tree, screenSize: screenSize)
         let fallbackLabel = root?.normalizedLabel ?? root?.type ?? "App"
         let appLabel = ForegroundLabel.reconcile(
             axRootLabel: root?.normalizedLabel,
@@ -279,6 +259,23 @@ public enum OutlineFormatter {
     }
 
     // MARK: - Tree walking
+
+    /// The screen that `render` lists elements in.
+    ///
+    /// Only an Application root defines the screen bounds used for
+    /// y-band fallback and off-screen filtering. For a non-Application
+    /// root (e.g. `describe-ui --point` returns the single hit
+    /// element), use a zero screen so the renderer keeps every node
+    /// and falls back to the neutral `Content` region.
+    static func screenFrame(
+        of tree: [AccessibilityElement], screenSize: (width: Double, height: Double)? = nil
+    ) -> Outline.Frame {
+        guard let root = pickRoot(tree), root.type == "Application",
+              let size = screenSize ?? root.frame.map({ (width: $0.width, height: $0.height) }) else {
+            return Outline.Frame(x: 0, y: 0, width: 0, height: 0)
+        }
+        return Outline.Frame(x: 0, y: 0, width: Int(size.width.rounded()), height: Int(size.height.rounded()))
+    }
 
     private static func pickRoot(_ tree: [AccessibilityElement]) -> AccessibilityElement? {
         if let app = tree.first(where: { $0.type == "Application" }) {

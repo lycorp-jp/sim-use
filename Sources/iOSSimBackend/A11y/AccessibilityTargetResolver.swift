@@ -507,7 +507,7 @@ public struct AccessibilityTargetResolver {
         return filter(unlabelled) { $0.AXValue }
     }
 
-    static func shownScreen(of roots: [AccessibilityElement]) -> Outline.Frame {
+    private static func shownScreen(of roots: [AccessibilityElement]) -> Outline.Frame {
         guard roots.contains(where: { $0.type == "Application" }), let frame = AXDisplayFrame.frame(in: roots) else {
             return Outline.Frame(x: 0, y: 0, width: 0, height: 0)
         }

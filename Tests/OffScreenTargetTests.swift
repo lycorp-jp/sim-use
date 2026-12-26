@@ -128,6 +128,31 @@ struct OffScreenTargetTests {
         await #expect(throws: ElementResolutionError.self) { try await resolve(.label("Icon"), on: [icon]) }
     }
 
+    /// Two apps: the outline lists the first one, also when the other is larger.
+    @Test("the screen is the one of the outline")
+    func twoApps() async throws {
+        let row = node("Button", "Row", (16, 866, 370, 52))
+        let roots = [app([row]), Self.node("Application", "Other", (0, 0, 402, 950))]
+        await #expect(throws: ElementResolutionError.self) {
+            try await AccessibilityPoller.resolveWithPollingHIDTarget(
+                query: .label("Row"), simulatorUDID: "U", waitTimeout: 0, pollInterval: 0.01,
+                screenProvider: { _ in .init(roots: try roots.map(decode), calibration: nil) },
+                logger: SimUseLogger(writeToStdErr: false))
+        }
+        await #expect(throws: OffScreenTargetError.self) { try await tapNumber(row, others: Array(roots.dropFirst())) }
+    }
+
+    @Test("a batch takes the size of the calibration only when it is the root turned")
+    func batchScreen() throws {
+        func size(_ native: NativePortraitSize, _ orientation: DisplayOrientation) throws -> [Double]? {
+            let calibration = OrientationCalibration(orientation: orientation, native: native, probesUsed: 0, advisory: nil)
+            return AccessibilityPoller.turnedSize(of: [try decode(app([]))], calibration).map { [$0.width, $0.height] }
+        }
+        #expect(try size(.init(width: 402, height: 874), .landscapeLeft) == [874, 402])
+        #expect(try size(.init(width: 402, height: 874), .portrait) == nil)
+        #expect(try size(.init(width: 402, height: 950), .portrait) == nil)
+    }
+
     @Test("a name that a shell would take apart")
     func quoting() throws {
         let place = try #require(OffScreenTarget(
@@ -140,18 +165,19 @@ struct OffScreenTargetTests {
     // MARK: - Numbers
 
     private func tapNumber(
-        _ node: [String: Any], touch: AccessibilityTargetResolver.TouchPolicy = .activation
+        _ node: [String: Any], others: [[String: Any]] = [], touch: AccessibilityTargetResolver.TouchPolicy = .activation,
+        live: [String: Any]? = nil, atPoint: [[String: Any]] = [], calibration: OrientationCalibration? = nil,
+        app liveApp: (([[String: Any]]) -> [String: Any])? = nil
     ) async throws -> (x: Int, y: Int) {
         func result(_ nodes: [[String: Any]]) throws -> AccessibilityFetcher.FetchResult {
-            .init(data: try JSONSerialization.data(withJSONObject: nodes), calibration: nil)
+            .init(data: try JSONSerialization.data(withJSONObject: nodes), calibration: calibration)
         }
         let udid = "00000000-0000-0000-0000-000000000000"
-        let (outline, app, pid) = IOSSimDescribeUICommand.render(try result([app([node])]), udid: udid)
+        let (outline, app, pid) = IOSSimDescribeUICommand.render(try result([app([node])] + others), udid: udid)
         let payload = OutlineCache.makePayload(outline: outline, udid: udid, appPackage: app, processID: pid)
         let entry = try #require(payload.entries.first { $0.label == node["AXLabel"] as? String })
         let (match, _, _) = try await IOSSimTapCommand.verifiedTarget(entry, cached: payload, touch: touch) { point in
-            // Nothing is at a point outside the screen.
-            try result(point == nil ? [self.app([node])] : [])
+            try result(point == nil ? [(liveApp ?? self.app)([live ?? node])] + others : atPoint)
         }
         return touch == .activation ? (match.touchX, match.touchY) : (match.x, match.y)
     }
@@ -171,6 +197,24 @@ struct OffScreenTargetTests {
         let row = node("CheckBox", "Haptics", (0, 860, 402, 60), activation: (360, 868))
         #expect(try await tapNumber(row) == (360, 868))
         await #expect(throws: OffScreenTargetError.self) { try await tapNumber(row, touch: .center) }
+    }
+
+    @Test("a point read that finds the element does not let it pass")
+    func probeFindsTarget() async throws {
+        await #expect(throws: OffScreenTargetError.self) { try await tapNumber(passcode, atPoint: [passcode]) }
+        // It is on the screen by now.
+        let arrived = Self.node("Button", "Passcode", (16, 700, 370, 52), id: "passcode")
+        #expect(try await tapNumber(passcode, live: arrived, atPoint: [passcode]) == (201, 726))
+    }
+
+    @Test("a point read does not let an element pass when the screen became smaller")
+    func probeAfterScreenChange() async throws {
+        let row = Self.node("Button", "Row", (16, 700, 370, 52), id: "row")
+        #expect(try await tapNumber(row, atPoint: [row]) == (201, 726))
+        let small = OrientationCalibration(orientation: .portrait, native: .init(width: 402, height: 720), probesUsed: 0, advisory: nil)
+        await #expect(throws: OffScreenTargetError.self) {
+            try await tapNumber(row, atPoint: [row], calibration: small) { Self.node("Application", "App", (0, 0, 402, 720), children: $0) }
+        }
     }
 
     // MARK: - Batch
