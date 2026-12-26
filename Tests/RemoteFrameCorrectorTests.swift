@@ -362,6 +362,18 @@ struct RemoteFrameCorrectorTests {
         #expect(try await page.read() == .remoteFramesUnknown)
     }
 
+    @Test("One link at the edge does not hide the other links or start an offset search")
+    func mixedMargins() async throws {
+        let page = FakePage()
+        page.missingEdge = true
+        page.links = (0..<20).map { index in
+            CGRect(x: index == 3 ? 0 : 50, y: 54 + 40 * index, width: index == 3 ? 60 : 90, height: 20)
+        }
+        #expect(try await page.read() == nil)
+        #expect(page.published.count == FakePage.points.count)
+        #expect(page.probePoints.count == 28)
+    }
+
     @Test("A missing hit near a display edge does not hide the links", arguments: [false, true], [0, 4, 21])
     func edgeLinks(right: Bool, margin: Int) async throws {
         let page = FakePage()
@@ -379,8 +391,9 @@ struct RemoteFrameCorrectorTests {
         let inset = try #require(page.probePoints.firstIndex { centres.contains($0) })
         #expect(edge < inset)
         #expect(page.probePoints.count - inset <= 1 + 4 * 3)
-        // At most 19 grid probes, 34 for the frame and offset, and 13 for the inset.
-        #expect(page.probePoints.count <= 66)
+        // Include the 19 grid probes and the original checks. On the right,
+        // each of the six links needs both corners before the inset check.
+        #expect(page.probePoints.count <= (right ? 76 : 70))
 
         page.reportedOffset = 18
         #expect(try await page.read() == .remoteFramesUnknown)

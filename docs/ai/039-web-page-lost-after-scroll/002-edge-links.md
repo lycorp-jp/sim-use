@@ -13,6 +13,12 @@ its frame. Moving the page content 50 points to the right made all five
 corner checks pass and all 13 links appear. Waiting or changing the depth
 of the read did not help.
 
+Keep the original checks, including the checks for other elements and for
+movement. A short link can reach the edge while the other links have enough
+margin to confirm the reported frames. In a test with 19 grid hits, retaining
+those checks kept all 19 frames with the original 28 point queries. Skipping
+them lost all 19 frames after 53 queries.
+
 Do not use an empty corner to skip the offset search. Only reconsider a
 missing frame if the search found no offset. If useful frames are still lost,
 show the warning about those frames instead of the general recovery note.
@@ -49,10 +55,11 @@ narrowest first. Check the centre and both original heights on each of those
 links. Every hit must match the process, role, label, identifier and frame.
 Require at least two other links. A miss leaves the frames unknown.
 
-This replaces the vote on five other elements, with at most 1 + 4 × 3 point
-queries instead of 5 × 3. The grid limit is unchanged. The unit fixture checks
-both this bound and the total: 65 probes on the left, 66 on the right, including
-19 grid probes and the offset search. A successful read can also query visible
+The original vote on five other elements and the grid limit are unchanged.
+Only the fallback adds up to 1 + 4 × 3 point queries. The unit fixture checks
+both this bound and the total: 70 probes on the left, 76 on the right, including
+19 grid probes and the offset search. Each of the six original checks reaches
+the second corner for links on the right. A successful read can also query visible
 web controls, so count those requests too.
 
 ## Results
@@ -76,8 +83,21 @@ click on each display.
 
 The three builds made the same number of tree, point and other requests on
 the cover with margins of 22 px (2/45/22) and 50 px (2/7/22), and on the
-native Playground tap screen (1/16/3). In the paired reads, only those that
-restored missing links cost more than the original build.
+native Playground tap screen (1/17/3). When only Line 10 started at the edge,
+all three builds found it and the other 12 links (2/8/22). When only Line 3
+started at the edge, none of the three listed it (2/7/22).
+
+In this comparison, the extra requests were on pages where the original
+build listed no links. After a swipe on the
+inner display, all three builds lost all 14 sampled link frames. The final build
+made one extra point query and reported the missing frames.
+
+Replay the page at scroll positions 1311 and 1191. The grid point (240, 660)
+found Line 64 and Line 60, respectively. Each link reported (0, 660, 89, 20).
+The display height was 669. A hit at y = 668 found the link, but its centre
+(44.5, 670) returned no object. The original search found no offset. A version
+that did not verify the first centre listed 22 links at both positions. The
+first centre check rejected both pages, regardless of the search order.
 
 On the iPhone 17 Pro in portrait, an earlier version recovered the links
 after a swipe once. The original build did not lose them again in the

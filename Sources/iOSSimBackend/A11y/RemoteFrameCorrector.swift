@@ -184,12 +184,10 @@ final class RemoteFrameCorrector {
         let first = await fit(start, of: pid)
         if first == .match { return .correct }
         if canReadAgain, await hasMoved(start) { return .moved }
-        if first != .missingEdge {
-            switch await checkOthers(wrong, than: start, of: pid) {
-            case .fit: return .correct
-            case .moved: return .moved
-            case .doNotFit: break
-            }
+        switch await checkOthers(wrong, than: start, of: pid) {
+        case .fit: return .correct
+        case .moved: return .moved
+        case .doNotFit: break
         }
 
         guard let found = await findOffset(of: pid, from: start.point) else {
