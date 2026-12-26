@@ -20,7 +20,7 @@ private struct Fixture: Decodable {
     let raw: [AccessibilityElement]
 }
 
-private func render(_ name: String) throws -> Outline {
+private func render(_ name: String, compactStatusBar: Bool = false) throws -> Outline {
     let url = try #require(
         Bundle.module.url(forResource: "Fixtures/outline-side-bars/\(name)", withExtension: "json"),
         "Fixture '\(name).json' not bundled"
@@ -28,7 +28,8 @@ private func render(_ name: String) throws -> Outline {
     let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     return OutlineFormatter.render(
         tree: fixture.raw,
-        screenSize: (width: fixture.screen.width, height: fixture.screen.height)
+        screenSize: (width: fixture.screen.width, height: fixture.screen.height),
+        compactStatusBar: compactStatusBar
     )
 }
 
@@ -48,6 +49,27 @@ private extension Outline {
 
 @Suite("Outline side bars")
 struct OutlineSideBarTests {
+    @Test func statusSummariesPreserveSideBars() throws {
+        let folder = try #require(Bundle.module.url(forResource: "Fixtures/outline-side-bars", withExtension: nil))
+        let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let names = urls.filter { $0.pathExtension == "json" }.map { $0.deletingPathExtension().lastPathComponent }
+        #expect(names.contains("iphone17-settings-general"))
+        for name in names {
+            let full = try render(name)
+            let compact = try render(name, compactStatusBar: true)
+            #expect(compact.entries == full.entries, "Fixture: \(name)")
+            if name == "iphone17-settings-general" || name == "iphone17-chrome-portrait" {
+                #expect(compact.text.contains("StatusBar"))
+                #expect(!compact.text.contains("灵动岛，空"))
+                if name == "iphone17-settings-general" {
+                    #expect(compact.text.contains("#breadcrumb"))
+                }
+            } else {
+                #expect(compact.text == full.text, "Fixture: \(name)")
+            }
+        }
+    }
+
     @Test("the cover display's vertical bar is one Trailing region", arguments: [
         "sdk271-cover-portrait", "sdk271-cover-landscape-left", "sdk271-inner-landscape-left",
     ])

@@ -17,6 +17,8 @@ Physical iPhone/iPad (kind `physical`): only `ui`, `tap` by `#<id>` or label, an
    - `tap --point x,y` with the numbers of the outline, only when the element is not listed
 3. **Verify:** read what the action printed. Success of a command only means that it was sent.
 
+On iOS Simulator, tap the `StatusBar` number to scroll to the top where supported. Numbers can skip. The return button stays separate. For individual labels and IDs, see `ui --json --no-raw`.
+
 **What an action prints.** It waits until the screen rests, up to 3 s (if yours prints nothing about the screen, run `ui` after each action):
 - *Lines that differ:* your `@N` stay valid, new elements have new numbers.
 - *A whole new screen:* only the new `@N` are valid.
