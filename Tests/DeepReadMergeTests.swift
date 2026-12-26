@@ -133,6 +133,33 @@ struct DeepReadMergeTests {
         #expect(outcome.probes == 0)
     }
 
+    /// Settings › General › Keyboard on iOS 26.5, after one scroll. The deeper tree has a row for each
+    /// of the 14 switches, but no switch.
+    @Test("a switch and its row are one element when the trees are compared",
+          arguments: ["same", "scrolled", "scrolled a little", "other identifiers", "row beside the switch", "row smaller than the switch"])
+    func rowInsteadOfSwitch(_ reason: String) async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/deep-read-switches.json")
+        let trees = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [[Any]]])
+        func tree(_ name: String, change: Bool = false) throws -> [[String: Any]] {
+            app(try #require(trees[name]).map { item in
+                let role = item[0] as? String ?? "", id = item[2] as? String ?? ""
+                var frame = item[3...].compactMap { ($0 as? NSNumber)?.doubleValue }
+                // Only the rows change, so that no other element shows the scroll.
+                let isRow = change && role == "AXGroup"
+                if isRow { frame[1] += ["scrolled": 200, "scrolled a little": 10][reason] ?? 0 }
+                if isRow, reason == "row beside the switch" { frame[0] += 340 }
+                if isRow, reason == "row smaller than the switch" { frame = [frame[0] + 100, frame[1] + 20, frame[2] - 200, frame[3] - 40] }
+                var raw = node(role, item[1] as? String ?? "", frame[0], frame[1], frame[2], frame[3])
+                raw["AXUniqueId"] = isRow && reason == "other identifiers" ? "other-" + id : id
+                return raw
+            })
+        }
+        let base = try tree("normal")
+        let (merged, outcome) = await merge(base, try tree("deep", change: true), screen: [])
+        #expect(outcome.screenChanged == (reason != "same"))
+        #expect(labels(merged) == labels(base))
+    }
+
     @Test("a confirmed element that the probes also found is in the tree one time")
     func confirmedBeforeTheProbes() async {
         let title = node("AXStaticText", "Title", 20, 20, 100, 20), save = node("AXButton", "Save", 20, 100, 40, 40)

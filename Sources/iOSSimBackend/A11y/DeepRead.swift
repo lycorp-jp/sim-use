@@ -202,8 +202,16 @@ enum DeepRead {
         let own = old.filter { node in
             !node.label.isEmpty && !node.isContainer && node.frame.map { display.intersects($0) } == true
         }
-        let shared = own.count { node in new.contains { isSame($0, node) } }
+        let shared = own.count { node in new.contains { isSame($0, node) || isRow($0, of: node) } }
         return shared * 2 >= own.count
+    }
+
+    /// On iOS 26.5, the deeper tree can have the row of a switch and not the switch. The row has the
+    /// identifier of the switch. After a scroll, or on another screen, it is not around the switch.
+    private static func isRow(_ row: Node, of node: Node) -> Bool {
+        guard row.isContainer, !node.identifier.isEmpty, row.identifier == node.identifier,
+              let outer = row.frame, let inner = node.frame else { return false }
+        return outer.contains(inner) && abs(outer.midX - inner.midX) <= 2 && abs(outer.midY - inner.midY) <= 2
     }
 
     /// How many elements have one place in each tree, and not the same one.

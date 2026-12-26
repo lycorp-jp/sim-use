@@ -105,6 +105,12 @@ lists them.
 | No deep read when the app gave an empty tree | Also there | The elements on such a screen belong to another process, and the recovery of remote content (#64) finds them. |
 | Keep the normal result when the deep read fails | Fail the command | The normal tree is complete and correct without it. |
 
+Two trees are of the same screen when at least half of the named elements of the
+normal one are in the other. On iOS 26.5, the deeper tree of a Settings page can
+have the row of each switch and not the switch. Such a row counts as the switch
+when it has the same identifier, is around it and has the same centre. This is
+only for the question whether the screen changed. It adds nothing to the result.
+
 When the screen changed in step 4, the result is the tree of step 4: it shows
 the newer screen.
 
