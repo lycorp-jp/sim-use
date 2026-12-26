@@ -39,7 +39,8 @@ target gets no touch. (`paste` can have closed an open menu before.) The message
 - A `batch` step after an earlier input first reads again and waits as for a
   moving target ([022](../022-batch-target-rest/000-investigation.md)). Its
   snapshot can be from before a swipe, or a page is still coming in.
-- No request is added, except for these reads of `batch`.
+- No other request is added, with one exception: when the point read finds the
+  element but the calibration shows a smaller screen, the whole screen is read.
 
 ## Decisions
 
