@@ -163,11 +163,11 @@ enum CutOffElements {
         return CGRect(x: area.minX, y: area.minY - height, width: area.width, height: area.height + height)
     }
 
-    /// `roots` without the leaves that match one of `elements`, and the number of those leaves.
+    /// `roots` without the leaves that match one of `elements`, and those leaves.
     ///
     /// When more leaves match than elements were found, such as two buttons on top of each other,
     /// one of them gets the touch. The tree does not say which one, so all of them stay.
-    static func remove(_ elements: [Element], from roots: [[String: Any]]) -> (roots: [[String: Any]], count: Int) {
+    static func remove(_ elements: [Element], from roots: [[String: Any]]) -> (roots: [[String: Any]], removed: [[String: Any]]) {
         var leaves: [Element] = []
         func collect(_ node: [String: Any]) {
             let children = node["children"] as? [[String: Any]] ?? []
@@ -179,12 +179,12 @@ enum CutOffElements {
             leaves.count { isSame($0, element) } <= elements.count { isSame($0, element) }
         }
 
-        var count = 0
+        var removed: [[String: Any]] = []
         func without(_ nodes: [[String: Any]]) -> [[String: Any]] {
             nodes.compactMap { node in
                 guard let children = node["children"] as? [[String: Any]], !children.isEmpty else {
                     guard let leaf = element(of: node), certain.contains(where: { isSame($0, leaf) }) else { return node }
-                    count += 1
+                    removed.append(node)
                     return nil
                 }
                 var node = node
@@ -198,23 +198,23 @@ enum CutOffElements {
             if let children = root["children"] as? [[String: Any]] { root["children"] = without(children) }
             return root
         }
-        return (result, count)
+        return (result, removed)
     }
 
     /// Takes the elements that `find` returns out of `roots`. When it fails, `roots` stay as they are.
     /// When the service does not answer, `AccessibilityRead` keeps that, and the read of the screen fails.
     static func leaveOut(
         of roots: [[String: Any]], udid: String, logger: SimUseLogger, find: () async throws -> [Element]
-    ) async throws -> (roots: [[String: Any]], found: Int, count: Int) {
+    ) async throws -> (roots: [[String: Any]], found: Int, removed: [[String: Any]]) {
         do {
             let elements = try await AccessibilityRead.requests(udid: udid, find)
             let remaining = remove(elements, from: roots)
-            return (remaining.roots, elements.count, remaining.count)
+            return (remaining.roots, elements.count, remaining.removed)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             logger.info().log("Could not look for elements that are cut off, keeping the tree: \(error.localizedDescription)")
-            return (roots, 0, 0)
+            return (roots, 0, [])
         }
     }
 
@@ -233,7 +233,7 @@ enum CutOffElements {
         }
     }
 
-    private static func isSame(_ a: Element, _ b: Element) -> Bool {
+    static func isSame(_ a: Element, _ b: Element) -> Bool {
         abs(a.frame.minX - b.frame.minX) < 1 && abs(a.frame.minY - b.frame.minY) < 1
             && abs(a.frame.width - b.frame.width) < 1 && abs(a.frame.height - b.frame.height) < 1
             && a.label ?? "" == b.label ?? "" && a.identifier ?? "" == b.identifier ?? ""

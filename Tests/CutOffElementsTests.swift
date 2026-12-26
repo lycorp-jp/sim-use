@@ -228,7 +228,7 @@ struct CutOffElementsTests {
             node("Group", y: 40, children: [node("A", y: 40, id: "a"), node("B", y: 40, id: "b"), node("A", y: 80, id: "a")]),
         ])]
         let result = CutOffElements.remove([element("A", y: 40, id: "a"), element("Group", y: 40), element("App", y: 0)], from: roots)
-        #expect(result.count == 1)
+        #expect(result.removed.count == 1)
         let group = try #require((result.roots[0]["children"] as? [[String: Any]])?.first)
         #expect((group["children"] as? [[String: Any]])?.compactMap { $0["AXUniqueId"] as? String } == ["b", "a"])
     }
@@ -236,8 +236,8 @@ struct CutOffElementsTests {
     @Test("keeps leaves that it cannot tell apart, unless all of them are cut off")
     func ambiguous() {
         let roots = [node("App", y: 0, children: [node("Back", y: 40), node("Back", y: 40)])]
-        #expect(CutOffElements.remove([element("Back", y: 40)], from: roots).count == 0)
-        #expect(CutOffElements.remove([element("Back", y: 40), element("Back", y: 40)], from: roots).count == 2)
+        #expect(CutOffElements.remove([element("Back", y: 40)], from: roots).removed.isEmpty)
+        #expect(CutOffElements.remove([element("Back", y: 40), element("Back", y: 40)], from: roots).removed.count == 2)
     }
 
     @Test("a search that fails keeps the tree")
@@ -249,7 +249,7 @@ struct CutOffElementsTests {
             }
         }
         #expect(CutOffElements.leafCount(of: result.roots) == 1)
-        #expect(result.count == 0)
+        #expect(result.removed.isEmpty)
     }
 
     @Test("a search without an answer fails the read")

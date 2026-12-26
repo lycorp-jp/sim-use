@@ -138,8 +138,11 @@ package struct ScrollRegion {
         return nil
     }
 
+    /// A smaller area has no room for a safe swipe.
+    package static func canScroll(_ area: CGRect) -> Bool { min(area.width, area.height) >= 24 }
+
     static func stroke(in area: CGRect, direction: ScrollDirection, short: Bool = false) throws -> (CGPoint, CGPoint) {
-        guard min(area.width, area.height) >= 24 else {
+        guard canScroll(area) else {
             throw ScrollFailure("scroll_region: The area is too small to swipe safely.", "Choose a larger --in rectangle.")
         }
         let factor = short ? 0.10 : 0.25
