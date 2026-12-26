@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import DeviceInputProtocol
 import Foundation
 import Testing
 
@@ -20,14 +21,9 @@ struct DeviceInputHelperTests {
         return (try JSONDecoder().decode(Reply.self, from: Data(result.output.utf8)), result.exitCode)
     }
 
-    private func simUseVersion() async throws -> String {
-        try await CommandRunner.run("'\(TestHelpers.getSimUsePath())' --version").output
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    @Test("both programs of one build have the same version")
+    @Test("the version of the shared module is accepted")
     func sameBuild() async throws {
-        let version = try await simUseVersion()
+        let version = DeviceInputProtocol.version
         let result = try await run("'\(version)' version")
         #expect(result.exitCode == 0)
         #expect(result.reply.ok)
@@ -46,7 +42,7 @@ struct DeviceInputHelperTests {
 
     @Test("check tells what this Mac lacks")
     func check() async throws {
-        let result = try await run("'\(try await simUseVersion())' check")
+        let result = try await run("'\(DeviceInputProtocol.version)' check")
         // Both results are valid: the answer depends on the Mac that runs the tests.
         #expect(result.exitCode == (result.reply.ok ? 0 : 1))
         if !result.reply.ok {

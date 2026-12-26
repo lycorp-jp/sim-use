@@ -232,10 +232,16 @@ let package = Package(
                 .copy("Resources"),
             ]
         ),
+        .target(
+            name: "DeviceInputProtocol",
+            path: "Sources/DeviceInputProtocol",
+            plugins: ["VersionPlugin"]
+        ),
         // Input for physical devices, as a program of its own. See the header
         // of main.swift. Do not add it as a dependency of another target.
         .executableTarget(
             name: "DeviceInput",
+            dependencies: ["DeviceInputProtocol"],
             path: "Sources/DeviceInput",
             swiftSettings: [.unsafeFlags(privateModuleMapFlags)],
             linkerSettings: [
@@ -243,8 +249,7 @@ let package = Package(
                     "-Xlinker", "-dead_strip",
                     "-Xlinker", "-headerpad_max_install_names",
                 ] + fbLinkerFlags + helperLinkerFlags)
-            ],
-            plugins: ["VersionPlugin"]
+            ]
         ),
         .executableTarget(
             name: "SimUse",
@@ -280,7 +285,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SimUseTests",
-            dependencies: ["SimUse", "iOSSimBackend", "iOSDeviceBackend", "SimUseCore", "SimUseVideo"],
+            dependencies: ["SimUse", "iOSSimBackend", "iOSDeviceBackend", "SimUseCore", "SimUseVideo", "DeviceInputProtocol"],
             path: "Tests",
             // `Tests/` is the umbrella path; the sub-target test
             // directories below sit under it as separate testTargets.

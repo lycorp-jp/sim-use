@@ -46,7 +46,10 @@ stdout (`Sources/DeviceInput/main.swift`).
 | 78 | `version_mismatch` | The caller has a different version. The helper does nothing else. |
 
 It is not a public interface. The caller must give its version, thus the
-request format can change in each release.
+request format can change in each release. Both programs take that version from
+the module `DeviceInputProtocol`. `VERSION` of their own targets is not
+sufficient: an incremental build of one target updates only that one, and the
+programs of one build then refuse each other.
 
 ### Build and package
 

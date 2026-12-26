@@ -13,12 +13,13 @@
 //  Each run writes one JSON object to stdout.
 
 import Darwin
+import DeviceInputProtocol
 import FBDeviceHID
 import Foundation
 
 struct Reply: Encodable {
     var ok = true
-    var version = VERSION
+    var version = DeviceInputProtocol.version
     var code: String?
     var message: String?
     var coreDevice: String?
@@ -41,8 +42,8 @@ guard arguments.count == 2, let caller = arguments.first, let command = argument
     fail("usage", "Usage: sim-use-device-input <sim-use version> <version|check>", exitCode: EX_USAGE)
 }
 // Before anything else: a different version can have a different request format.
-guard caller == VERSION else {
-    fail("version_mismatch", "sim-use is \(caller), but sim-use-device-input is \(VERSION).", exitCode: EX_CONFIG)
+guard caller == DeviceInputProtocol.version else {
+    fail("version_mismatch", "sim-use is \(caller), but sim-use-device-input is \(DeviceInputProtocol.version).", exitCode: EX_CONFIG)
 }
 
 switch command {
