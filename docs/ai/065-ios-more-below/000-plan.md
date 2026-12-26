@@ -44,3 +44,17 @@ The line and the JSON key `data.moreBelow` are the same as on Android.
 
 As on Android, no line is not proof of the end. A list whose last visible row
 ends just above the edge can have none, when iOS has no element for the next row.
+
+## Results
+
+Each position is a read, then `scroll down`, or a swipe when `scroll` refuses.
+The line is right when the content moved. Commit `b834313`.
+
+| Device | More below | With the line | End | Wrong line |
+| --- | --- | --- | --- | --- |
+| iPhone 17 Pro, iOS 26.5, 24 screens | 47 | 42 | 21 | 0 |
+| iPhone 17 Pro, iOS 27.2, 20 screens | 46 | 40 | 18 | 0 |
+| iPad mini, iOS 26.5, 21 screens | 23 | 19 | 21 | 0 |
+
+Lists with a tab bar, a floating search field or a toolbar at the lower edge were
+read at 3 to 6 positions on each device. There was no line at the end of any.
