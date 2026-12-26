@@ -103,13 +103,14 @@ package struct ScrollRegion {
     /// Lists above each other can be two views, although a narrow page seldom has room for both.
     /// In one view, a row of one list is between two rows of another. The bounds do not show this:
     /// a row that the lower edge of a view cuts off still has its full frame, over the next view.
-    private static func areMixed(_ lists: [[CGRect]]) -> Bool {
+    static func areMixed(_ lists: [[CGRect]]) -> Bool {
         func isBetween(_ rows: [CGRect], _ others: [CGRect]) -> Bool {
             rows.contains { row in others.contains { $0.maxY <= row.minY } && others.contains { $0.minY >= row.maxY } }
         }
-        var joined = lists[0], rest = Array(lists.dropFirst())
-        while let next = rest.firstIndex(where: { isBetween($0, joined) || isBetween(joined, $0) }) {
-            joined += rest.remove(at: next)
+        // Compare whole lists, not the rows joined so far: the lists come in any order.
+        var joined = [lists[0]], rest = Array(lists.dropFirst())
+        while let next = rest.firstIndex(where: { list in joined.contains { isBetween(list, $0) || isBetween($0, list) } }) {
+            joined.append(rest.remove(at: next))
         }
         return rest.isEmpty
     }

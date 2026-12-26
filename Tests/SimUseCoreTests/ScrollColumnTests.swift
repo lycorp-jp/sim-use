@@ -175,6 +175,18 @@ struct ScrollColumnTests {
         }
     }
 
+    /// `ui` numbers the lists from top to bottom, but their order in a dictionary changes with each run.
+    @Test(arguments: [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]])
+    func theOrderOfTheListsDoesNotMatter(_ order: [Int]) {
+        func rows(_ tops: [CGFloat]) -> [CGRect] { tops.map { CGRect(x: 20, y: $0, width: 300, height: 50) } }
+        // The third list is a row over the edge between the first two. It is between no two rows of one list.
+        let apart = [rows([100, 160, 280]), rows([220, 340, 400]), rows([250])]
+        #expect(!ScrollRegion.areMixed(order.map { apart[$0] }))
+        // The headings join the links and the switches, which are not mixed with each other.
+        let headings = [rows([160, 220]), rows([340, 400]), rows([100, 280, 460])]
+        #expect(ScrollRegion.areMixed(order.map { headings[$0] }))
+    }
+
     /// One swipe would start in the space between the lists, the other on a heading.
     @Test(arguments: ["StaticText", "Heading"])
     func aSwipeOnJoinedListsStartsOnARow(_ role: String) async throws {
