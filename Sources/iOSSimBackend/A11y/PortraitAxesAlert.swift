@@ -45,7 +45,8 @@ struct PortraitAxesAlert {
         let size = isPortrait ? display.size : CGSize(width: display.height, height: display.width)
         guard abs(size.width - canvas.width) <= 1, abs(size.height - canvas.height) <= 1 else { return nil }
 
-        let (texts, buttons, elements) = contents(of: roots[0])
+        let (labels, buttons, elements) = contents(of: roots[0])
+        let texts = labels.map(\.frame)
         let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height).insetBy(dx: -1, dy: -1)
         guard !texts.isEmpty, texts.allSatisfy({ $0.height > $0.width }),
               (texts + buttons.map(\.frame)).allSatisfy(area.contains),
@@ -107,11 +108,13 @@ struct PortraitAxesAlert {
               abs(display.width - closed.width) < 0.5, abs(display.height - closed.height) < 0.5 else { return nil }
 
         let (texts, buttons, elements) = contents(of: roots[0])
-        if buttons.isEmpty {
-            // Only the status bar, for example. A hit-test does not find its elements.
-            guard !texts.isEmpty, texts.allSatisfy({ $0.height > $0.width }) else { return nil }
-        } else {
-            // A hit-test finds nothing at a widget of the home screen, and widgets are large.
+        // A hit-test cannot prove it in Notification Center, where the clock gets the hits at the
+        // buttons behind it, or when there is only the status bar.
+        // One character is not always wide enough to show the direction.
+        let words = texts.filter { ($0.label?.count ?? 0) > 1 }
+        let isUpright = !words.isEmpty && words.allSatisfy { $0.frame.height > $0.frame.width }
+        if !isUpright {
+            // The home screen has no texts. A hit-test finds nothing at a widget of the home screen, and widgets are large.
             let area = CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height).insetBy(dx: -1, dy: -1)
             let targets = buttons.filter { area.contains($0.frame) && isDecisive($0.frame, orientation: known.orientation, canvas: canvas) }
             guard let target = targets.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
@@ -119,16 +122,16 @@ struct PortraitAxesAlert {
         }
         return PortraitAxesAlert(
             calibration: OrientationCalibration(
-                orientation: known.orientation, native: canvas, probesUsed: buttons.isEmpty ? 0 : 1, advisory: nil
+                orientation: known.orientation, native: canvas, probesUsed: isUpright ? 0 : 1, advisory: nil
             ),
             canvas: canvas, elements: elements, isWholeTree: true
         )
     }
 
     private static func contents(of root: Node) -> (
-        texts: [CGRect], buttons: [(node: Node, frame: CGRect)], elements: [(label: String?, frame: CGRect)]
+        texts: [(label: String?, frame: CGRect)], buttons: [(node: Node, frame: CGRect)], elements: [(label: String?, frame: CGRect)]
     ) {
-        var texts: [CGRect] = [], buttons: [(node: Node, frame: CGRect)] = []
+        var texts: [(label: String?, frame: CGRect)] = [], buttons: [(node: Node, frame: CGRect)] = []
         var elements: [(label: String?, frame: CGRect)] = []
         var queue = children(of: root)
         while let node = queue.popLast() {
@@ -136,7 +139,7 @@ struct PortraitAxesAlert {
             guard let frame = OrientationCalibrator.frameRect(of: node) else { continue }
             elements.append((node["AXLabel"] as? String, frame))
             switch node["role"] as? String {
-            case "AXStaticText": texts.append(frame)
+            case "AXStaticText": texts.append((node["AXLabel"] as? String, frame))
             case "AXButton": buttons.append((node, frame))
             default: break
             }
@@ -172,7 +175,10 @@ struct PortraitAxesAlert {
     /// an element of the alert is moved, or one that fits the portrait axes when the
     /// whole tree is on them.
     func placedHit(_ hit: Node, at point: CGPoint) -> Node {
-        guard let frame = OrientationCalibrator.frameRect(of: hit), frame.insetBy(dx: -1, dy: -1).contains(point),
+        guard let frame = OrientationCalibrator.frameRect(of: hit) else { return hit }
+        // The clock of Notification Center gets hits far outside its frame.
+        if isWholeTree, isElement(hit, frame: frame) { return placed(hit) }
+        guard frame.insetBy(dx: -1, dy: -1).contains(point),
               !frame.insetBy(dx: -1, dy: -1).contains(ui(point))
                 || isElement(hit, frame: frame) || isWholeTree && frame.maxX <= canvas.width + 1 else { return hit }
         return placed(hit)

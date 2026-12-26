@@ -249,13 +249,13 @@ struct PortraitAxesAlertTests {
         #expect(await queries.count == 1)
     }
 
-    @Test("The open Duo: an alert is turned with one hit-test", arguments: [DisplayOrientation.landscapeLeft, .landscapeRight])
+    @Test("The open Duo: an alert is turned", arguments: [DisplayOrientation.landscapeLeft, .landscapeRight])
     func knownLandscape(side: DisplayOrientation) async throws {
         let elements = side == .landscapeLeft ? duoLeft : duoRight
         let roots = tree(elements, width: 466, height: 678)
         let (found, probes, queries) = await findKnown(roots, elements, side)
         let alert = try #require(found)
-        #expect(probes == 1)
+        #expect(probes == 0)
         #expect(queries == 0)
         #expect(alert.calibration.orientation == side)
         #expect(alert.calibration.advisory == nil)
@@ -372,10 +372,32 @@ struct PortraitAxesAlertTests {
         }
     }
 
+    @Test("The open Duo: in Notification Center the clock gets the hits at the other elements", arguments: [DisplayOrientation.landscapeLeft, .landscapeRight])
+    func knownNotificationCenter(side: DisplayOrientation) async throws {
+        // Raw frames, landscape-right. The icons of the dock are behind it.
+        let right: [Element] = [
+            ("AXStaticText", "9:41", CGRect(x: 498, y: 310, width: 127, height: 325)),
+            ("AXButton", "Safari", CGRect(x: 289.33, y: 871.33, width: 64, height: 64)),
+        ]
+        let elements = side == .landscapeRight ? right : turned(right, duo)
+        let roots = tree(elements, width: 466, height: 678)
+        let (found, probes, _) = await findKnown(roots, [], side)
+        let alert = try #require(found)
+        #expect(probes == 0)
+        let icon = elements[1].frame
+        let hit = alert.placedHit(node(elements[0]), at: CGPoint(x: icon.midX, y: icon.midY))
+        let place = try #require(OrientationCalibrator.frameRect(of: hit))
+        #expect(place == CGRect(x: 310, y: 44, width: 325, height: 127))
+        // The same place as in the tree, so the search does not add it again.
+        let clock = try #require((alert.placed(roots)[0]["children"] as? [[String: Any]])?.first)
+        #expect(OrientationCalibrator.frameRect(of: clock) == place)
+    }
+
     @Test("The open Duo: without buttons and without upright texts, nothing is turned")
     func knownWithoutEvidence() async {
         let wide: [Element] = [("AXStaticText", "Title", CGRect(x: 60, y: 20, width: 200, height: 30))]
-        for elements in [[], wide] {
+        let short: [Element] = [("AXStaticText", "1", CGRect(x: 60, y: 20, width: 8, height: 20))]
+        for elements in [[], wide, short] {
             let (alert, probes, _) = await findKnown(tree(elements, width: 466, height: 678), elements, .landscapeLeft)
             #expect(alert == nil)
             #expect(probes == 0)
@@ -391,9 +413,9 @@ struct PortraitAxesAlertTests {
         #expect(right.probes == 0 && right.alert == nil)
     }
 
-    @Test("The open Duo: a hit-test that does not find the button at the raw place leaves the tree as it is")
+    @Test("The open Duo: without texts, a hit-test that does not find the button at the raw place leaves the tree as it is")
     func knownWithoutProof() async {
-        let roots = tree(duoLeft, width: 466, height: 678)
+        let roots = tree(duoLeft.filter { $0.role == "AXButton" }, width: 466, height: 678)
         let (alert, probes, _) = await findKnown(roots, [], .landscapeLeft)
         #expect(alert == nil)
         #expect(probes == 1)
