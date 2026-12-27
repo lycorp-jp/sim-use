@@ -43,6 +43,8 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         /// The input service of a physical device took so many inputs that
         /// it will lose some, and needs a restart.
         case inputServiceWorn = "input_service_worn"
+        /// `ui` read a physical device without the positions of the elements.
+        case devicePositionsUnavailable = "device_positions_unavailable"
     }
 
     public let kind: Kind

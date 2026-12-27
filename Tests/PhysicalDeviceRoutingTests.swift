@@ -172,8 +172,11 @@ struct PhysicalDeviceRoutingTests {
             nodes: 3,
             elapsedMs: 700
         )
-        let result = DescribeUI.physicalExecutionResult(from: device)
+        let result = DescribeUI.physicalExecutionResult(from: device, reason: "No tunnel")
 
+        #expect(result.deviceRead == DeviceReadReport(method: .audit, reason: "No tunnel"))
+        #expect(result.commandAdvisory?.kind == .devicePositionsUnavailable)
+        #expect(result.commandAdvisory?.message.contains("No tunnel") == true)
         #expect(result.platform == "ios")
         #expect(result.kind == "physical")
         #expect(result.raw == nil)

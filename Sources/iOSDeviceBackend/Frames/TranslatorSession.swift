@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+import AccessibilityPlatformTranslation
+import Foundation
+import IOSAccessibility
+import os
+
+/// One session with the accessibility service of a physical device that gives
+/// the position of each element, of any app. The answers come in the order of
+/// the requests, and do not name the element.
+/// Work record: docs/ai/070-device-ui-with-frames/000-plan.md
+final class TranslatorSession {
+    static let serviceName = "com.apple.accessibility.axAuditDaemon.remoteAXService"
+
+    private let connection: DTXConnection
+    private let descriptor: Int32
+    private var events: AsyncThrowingStream<Data, Error>.Iterator
+    private let answerTime: Duration
+    private let deadline: OSAllocatedUnfairLock<ContinuousClock.Instant>
+    private let watchdog: Task<Void, Error>
+
+    /// Takes over `descriptor`. `finish` must follow.
+    init(descriptor: Int32, answerTime: Duration = .seconds(10)) throws {
+        let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+        let connection = try DTXConnection(borrowing: descriptor) { event in
+            switch event {
+            case .success(let event):
+                if event.selector == "processDataFromRemoteDevice:", let archive = event.arguments.first { continuation.yield(archive) }
+            case .failure(let error): continuation.finish(throwing: error)
+            }
+        }
+        let deadline = OSAllocatedUnfairLock(initialState: ContinuousClock.now + answerTime)
+        (self.descriptor, self.connection, self.answerTime, self.deadline) = (descriptor, connection, answerTime, deadline)
+        events = stream.makeAsyncIterator()
+        watchdog = Task {
+            while true {
+                let end = deadline.withLock { $0 }
+                guard end > .now else { return connection.close(because: TranslatorSessionError.noAnswer) }
+                try await Task.sleep(until: end)
+            }
+        }
+    }
+
+    func start() throws {
+        // Without compression, which this client cannot read.
+        try connection.handshake(capabilities: ["com.apple.private.DTXConnection": 1])
+        try connection.post("clientNeedsAccessibility:", arguments: [.bool(true)])
+    }
+
+    /// Without this end, the device goes on with its own dump of the tree, and
+    /// does not answer the next session for more than 10 seconds.
+    func finish() async {
+        deadline.withLock { $0 = .now + .seconds(2) }
+        if (try? connection.post("clientNeedsAccessibility:", arguments: [.bool(false)])) != nil {
+            while (try? await events.next()) != nil {}
+        }
+        watchdog.cancel()
+        await connection.finish()
+        close(descriptor)
+    }
+
+    func frontmostApplication() async throws -> AXPTranslationObject? {
+        try send(.frontmostApplication, to: nil, ["displayId": NSNumber(value: 0)])
+        return try await answer(.frontmostApplication) as? AXPTranslationObject
+    }
+
+    /// `point` is in the axes of the screen in portrait.
+    func hitTest(_ point: CGPoint) async throws -> AXPTranslationObject? {
+        try send(.hitTest, to: nil, ["point": NSValue(point: point), "displayId": NSNumber(value: 0)])
+        return try await answer(.hitTest) as? AXPTranslationObject
+    }
+
+    func requestValues(_ attributes: [ElementAttribute], of element: AXPTranslationObject) throws {
+        try send(.multipleAttributes, to: element, ["attributes": attributes.map { NSNumber(value: $0.rawValue) }])
+    }
+
+    /// The answer to the oldest open `requestValues`; nil when the element is gone.
+    func nextValues() async throws -> ElementValues.Values? {
+        guard let result = try await answer(.multipleAttributes) as? [NSNumber: Any] else { return nil }
+        return Dictionary(uniqueKeysWithValues: result.compactMap { number, value in
+            ElementAttribute(rawValue: number.uint64Value).map { ($0, value) }
+        })
+    }
+
+    private func send(_ type: TranslatorArchive.RequestType, to element: AXPTranslationObject?, _ parameters: [String: Any]) throws {
+        try connection.post("processDataFromHost:", arguments: [.data(TranslatorArchive.request(type, to: element, parameters))])
+    }
+
+    private func answer(_ type: TranslatorArchive.RequestType) async throws -> Any? {
+        deadline.withLock { $0 = .now + answerTime }
+        while let archive = try await events.next() {
+            guard let answer = try TranslatorArchive.answer(archive) else { continue }
+            guard answer.type == type else { throw TranslatorSessionError.wrongAnswer }
+            return answer.result
+        }
+        throw DTXError.connectionClosed
+    }
+}
+
+enum TranslatorSessionError: Error, LocalizedError {
+    case noAnswer
+    case wrongAnswer
+
+    var errorDescription: String? {
+        switch self {
+        case .noAnswer: "the accessibility service of the device did not answer"
+        case .wrongAnswer: "the accessibility service of the device gave an answer to a different request"
+        }
+    }
+}

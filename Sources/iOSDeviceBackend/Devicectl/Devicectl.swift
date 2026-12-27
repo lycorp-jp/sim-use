@@ -30,6 +30,14 @@ enum Devicectl {
         ]
     }
 
+    /// The answer of `devicectl device info NAME`, as JSON.
+    static func info(_ name: String, udid: String) throws -> Data {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("sim-use-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try run(arguments: ["devicectl", "device", "info", name, "--device", udid, "--timeout", "10", "--quiet", "--json-output", file.path])
+        return try Data(contentsOf: file)
+    }
+
     /// Runs devicectl and fails with its stderr on a non-zero exit.
     /// `executablePath` is injectable so tests can drive the drain and error
     /// mapping against `/bin/sh`; production uses the default `xcrun`.

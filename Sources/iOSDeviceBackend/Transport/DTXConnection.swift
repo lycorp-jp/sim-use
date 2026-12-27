@@ -19,8 +19,11 @@ import os
 /// The daemon also pushes unsolicited events (focus changes, app state) down
 /// the same channel. Each peer allocates identifiers independently, so an event
 /// can collide with a pending request identifier; `conversationIndex` separates
-/// new messages from replies and events are dropped.
+/// new messages from replies. Events go to `onEvent`, or are dropped without it.
 public final class DTXConnection: DTXInvoking, Sendable {
+    /// Gets each event in order, and the reason when the connection closes.
+    typealias EventHandler = @Sendable (Result<DTXFraming.Event, Error>) -> Void
+
     private struct State {
         var pending: [UInt32: CheckedContinuation<DTXFraming.Reply, Error>] = [:]
         var nextIdentifier: UInt32 = 1
@@ -30,6 +33,7 @@ public final class DTXConnection: DTXInvoking, Sendable {
 
     private let socket: Int32
     private let wakeReader: @Sendable (Int32) -> Void
+    private let onEvent: EventHandler?
     private let state = OSAllocatedUnfairLock(initialState: State())
     /// Held across the blocking write so two senders cannot interleave frames.
     private let writeGate = OSAllocatedUnfairLock(initialState: ())
@@ -47,7 +51,11 @@ public final class DTXConnection: DTXInvoking, Sendable {
     }
 
     /// `wakeReader` is for tests of a reader that it does not wake.
-    init(borrowing socket: Int32, wakeReader: @escaping @Sendable (Int32) -> Void = { _ = shutdown($0, SHUT_RDWR) }) throws {
+    init(
+        borrowing socket: Int32,
+        wakeReader: @escaping @Sendable (Int32) -> Void = { _ = shutdown($0, SHUT_RDWR) },
+        onEvent: EventHandler? = nil
+    ) throws {
         guard socket >= 0 else { throw DTXError.connectionClosed }
         // A shutdown racing a write must fail that write, not kill the CLI.
         var enabled: Int32 = 1
@@ -56,6 +64,7 @@ public final class DTXConnection: DTXInvoking, Sendable {
         }
         self.socket = socket
         self.wakeReader = wakeReader
+        self.onEvent = onEvent
     }
 
     /// The service owns the descriptor. Wake the reader, then join it before
@@ -71,9 +80,13 @@ public final class DTXConnection: DTXInvoking, Sendable {
     /// which this client does not need — everything it calls lives on the
     /// control channel.
     public func handshake() throws {
+        try handshake(capabilities: ["com.apple.private.DTXBlockCompression": 2, "com.apple.private.DTXConnection": 1])
+    }
+
+    func handshake(capabilities: [String: Int]) throws {
         try write(try DTXFraming.encodeRequest(
             selector: "_notifyOfPublishedCapabilities:",
-            arguments: [["com.apple.private.DTXBlockCompression": 2, "com.apple.private.DTXConnection": 1]],
+            arguments: [capabilities],
             identifier: claimIdentifier(),
             expectsReply: false
         ))
@@ -118,6 +131,13 @@ public final class DTXConnection: DTXInvoking, Sendable {
         return AXAuditValue(propertyList: returnValue)
     }
 
+    /// Sends a call without waiting. The device still replies: some services
+    /// take only calls that expect a reply. An error in the reply closes the connection.
+    func post(_ selector: String, arguments: [AXAuditValue]) throws {
+        try write(try DTXFraming.encodeRequest(
+            selector: selector, arguments: arguments.map(\.propertyList), identifier: claimIdentifier(), expectsReply: true))
+    }
+
     public func close(because error: Error? = nil) {
         let (waiting, reader) = state.withLock { state -> ([CheckedContinuation<DTXFraming.Reply, Error>], Task<Void, Never>?) in
             guard !state.isClosed else { return ([], nil) }
@@ -133,6 +153,7 @@ public final class DTXConnection: DTXInvoking, Sendable {
         writeGate.withLock { _ in }
         let reason = error ?? DTXError.connectionClosed
         waiting.forEach { $0.resume(throwing: reason) }
+        onEvent?(.failure(reason))
     }
 
     // MARK: - Socket
@@ -196,7 +217,10 @@ public final class DTXConnection: DTXInvoking, Sendable {
             while !Task.isCancelled {
                 do {
                     let (header, payload) = try readMessage()
-                    guard header.isReply else { continue }
+                    guard header.isReply else {
+                        try receive(header, payload)
+                        continue
+                    }
                     let reply = payload.isEmpty
                         ? DTXFraming.Reply(returnValue: nil, auxiliaryValues: [])
                         : try DTXFraming.decodePayload(payload)
@@ -208,6 +232,13 @@ public final class DTXConnection: DTXInvoking, Sendable {
             }
         }
         state.withLock { $0.reader = reader }
+    }
+
+    private func receive(_ header: DTXFraming.Header, _ payload: Data) throws {
+        guard let onEvent else { return }
+        if header.expectsReply != 0 { try write(DTXFraming.encodeAcknowledgement(of: header)) }
+        guard !payload.isEmpty else { return }
+        onEvent(.success(try DTXFraming.decodeEvent(payload)))
     }
 
     private func readMessage() throws -> (DTXFraming.Header, Data) {

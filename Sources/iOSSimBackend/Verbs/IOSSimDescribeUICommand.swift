@@ -86,9 +86,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         public let platform: String
         /// "physical" on physical-iOS results routed through the
         /// top-level verb; absent otherwise. Additive key mirroring the
-        /// `Device.kind` axis, so agents can detect the restricted
-        /// shape (no frames, no aliases) without probing for missing
-        /// fields.
+        /// `Device.kind` axis. `deviceRead.method` tells whether the
+        /// result has positions.
         public let kind: String?
         /// Raw a11y tree passthrough. `nil` when the client didn't
         /// request `--json`, or opted out with `--no-raw` — the
@@ -97,8 +96,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         public let outline: String
         public let entries: [Outline.Entry]
         public let lists: [Outline.ListSummary]
-        /// Screen bounds in platform-native units. `nil` on physical-iOS
-        /// results — the audit channel exposes no geometry.
+        /// Screen bounds in platform-native units. `nil` on a physical
+        /// device that was read without positions.
         public let screen: Outline.Frame?
         public let appLabel: String
         /// CFBundleIdentifier of the foreground app. iOS V1 leaves this
@@ -126,6 +125,8 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
         public let deepRead: DeepReadReport?
         /// See `DescribeUIResult.moreBelow`.
         public let moreBelow: Bool?
+        /// How a physical device was read. Absent on other targets.
+        public let deviceRead: DeviceReadReport?
         /// Degraded-calibration warning (guessed orientation). Excluded
         /// from the encoded `data` payload via `CodingKeys` — the
         /// envelope hoists it to the top-level `advisory` key. See
@@ -148,6 +149,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             display: RoutingDisplayInfo? = nil,
             deepRead: DeepReadReport? = nil,
             moreBelow: Bool? = nil,
+            deviceRead: DeviceReadReport? = nil,
             commandAdvisory: CommandAdvisory? = nil
         ) {
             self.platform = platform
@@ -165,6 +167,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             self.display = display
             self.deepRead = deepRead
             self.moreBelow = moreBelow
+            self.deviceRead = deviceRead
             self.commandAdvisory = commandAdvisory
         }
 
@@ -184,6 +187,7 @@ public struct IOSSimDescribeUICommand: SimUseExecutableCommand {
             case display
             case deepRead
             case moreBelow
+            case deviceRead
         }
     }
 

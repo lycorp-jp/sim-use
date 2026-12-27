@@ -140,35 +140,60 @@ struct DescribeUI: SimUseExecutableCommand {
         return sub
     }
 
-    /// Physical-iOS dispatch: routes through the audit-channel reader
-    /// (`IOSDeviceCommand.UI.performUI`, shared with `sim-use ios-device
-    /// ui`) and reshapes its result into the shared envelope. The
-    /// restricted shape is explicit rather than faked: `kind:
-    /// "physical"`, no `raw` tree, no `entries`/`lists` (the channel
-    /// exposes no frames, so there is nothing to alias or sort), no
-    /// `screen`. The outline text — including the element/node/timing
-    /// summary line, so this surface stays byte-identical to
-    /// `ios-device ui` — is the payload; elements are addressed by the
-    /// `#id`s it renders. The probe-tuning flags (`--max-probes` etc.)
-    /// drive the simulator quadtree and have no meaning here; like
-    /// `--include-offscreen` on iOS, they are accepted and ignored.
-    /// `--point` is not: it promises coordinate semantics, so it
-    /// rejects loudly instead of degrading.
+    /// Physical-iOS dispatch. The read with positions gives the same result
+    /// as a simulator. Where it is not available, the audit-channel reader
+    /// (`IOSDeviceCommand.UI.performUI`, shared with `sim-use ios-device ui`)
+    /// gives its restricted shape, and an advisory tells why. The probe-tuning
+    /// flags (`--max-probes` etc.) drive the simulator quadtree and have no
+    /// meaning here; like `--include-offscreen` on iOS, they are ignored.
     private func executeIOSDevice() async throws -> ExecutionResult {
-        guard point == nil else {
-            throw TargetCapabilityError.physicalIOS(
-                verb: "describe-ui --point",
-                reason: "the accessibility audit channel exposes no element geometry, so there is nothing to hit-test at a coordinate.",
-                alternative: "Run `sim-use ui --device \(device.resolved)` and read the full outline; elements are addressed by `#<id>` or label."
-            )
+        do {
+            let snapshot = try await DeviceScreenReader.read(
+                udid: device.resolved, point: point, includeRaw: jsonOutput && !noRaw)
+            return try Self.physicalExecutionResult(
+                from: snapshot, includeRaw: jsonOutput && !noRaw, compactStatusBar: !jsonOutput && point == nil)
+        } catch let unavailable as DeviceScreenReader.Unavailable {
+            guard point == nil else {
+                throw TargetCapabilityError.physicalIOS(
+                    verb: "describe-ui --point",
+                    reason: "it needs the positions of the elements. \(unavailable.reason).",
+                    alternative: "Run `sim-use ui --device \(device.resolved)` and read the full outline; elements are addressed by `#<id>` or label."
+                )
+            }
+            return Self.physicalExecutionResult(
+                from: try await IOSDeviceCommand.UI.performUI(udid: device.resolved), reason: unavailable.reason)
         }
-        return Self.physicalExecutionResult(from: try await IOSDeviceCommand.UI.performUI(udid: device.resolved))
+    }
+
+    static func physicalExecutionResult(
+        from snapshot: DeviceScreenReader.Snapshot, includeRaw: Bool, compactStatusBar: Bool
+    ) throws -> ExecutionResult {
+        let outline = OutlineFormatter.render(
+            tree: try JSONDecoder().decode([AccessibilityElement].self, from: snapshot.elements),
+            orientationTag: snapshot.orientation.flatMap { $0 == .portrait ? nil : $0.rawValue },
+            compactStatusBar: compactStatusBar)
+        return ExecutionResult(
+            platform: "ios",
+            kind: "physical",
+            raw: includeRaw ? try JSONValue.decode(from: snapshot.elements) : nil,
+            outline: outline.text,
+            entries: outline.entries,
+            lists: outline.lists,
+            screen: outline.screen,
+            appLabel: outline.appLabel,
+            appPackage: "",
+            orientation: snapshot.orientation?.rawValue,
+            deviceRead: snapshot.report
+        )
     }
 
     /// Pure reshape of the audit-channel result into the shared
     /// envelope, split out so tests can pin the restricted shape
-    /// without a device.
-    static func physicalExecutionResult(from result: IOSDeviceCommand.UI.ExecutionResult) -> ExecutionResult {
+    /// without a device: no `raw` tree, no `entries`/`lists` (the channel
+    /// exposes no frames, so there is nothing to alias or sort), no `screen`.
+    /// The outline text, with its summary line, is byte-identical to
+    /// `ios-device ui`; elements are addressed by the `#id`s it renders.
+    static func physicalExecutionResult(from result: IOSDeviceCommand.UI.ExecutionResult, reason: String) -> ExecutionResult {
         ExecutionResult(
             platform: "ios",
             kind: "physical",
@@ -178,7 +203,10 @@ struct DescribeUI: SimUseExecutableCommand {
             lists: [],
             screen: nil,
             appLabel: "",
-            appPackage: ""
+            appPackage: "",
+            deviceRead: DeviceReadReport(method: .audit, reason: reason),
+            commandAdvisory: CommandAdvisory(
+                kind: .devicePositionsUnavailable, message: "This read has no positions and only shows apps that are signed for development. \(reason).")
         )
     }
 
