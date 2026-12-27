@@ -1,8 +1,8 @@
 # Physical iOS devices (experimental)
 
-The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` (an element or a point), `long-press`, `swipe`, `button home` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (`@N`/`#N` aliases, scroll/gesture/multi-touch, type/paste, recording, `--wait-timeout`) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
+The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` (an element or a point), `long-press`, `swipe`, `button home`, `type`, `paste`, `keyboard-state` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (`@N`/`#N` aliases, scroll/gesture/multi-touch, recording, `--wait-timeout`) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
 
-**Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. All these verbs work with every app, system apps included. Touches also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
+**Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. All these verbs work with every app, system apps included. Touches and keys also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
 
 ```bash
 # Physical-device preflight — physical rows carry kind `physical`
@@ -29,6 +29,15 @@ sim-use swipe --from 100,600 --to 260,300 --duration 0.6 --device <UDID>
 sim-use button home --device <UDID>
 ```
 
+## Text
+
+Check `sim-use type --help` for physical device support first. Tap the field and look for `focused` in `ui`. Only the reader with positions supports text. Keep focus unchanged and run one input command at a time.
+
+- `type` accepts up to 1024 printable US ASCII characters. The keyboard layout and input method can change the text. Use `paste` for Unicode. Both accept `--stdin` or `--file`.
+- `paste` overwrites the device clipboard. It can sync to the Mac and other devices. Do not paste secrets. No `--replace` or menu options. On `paste_permission`, Command-V was sent: use `ui` to inspect the prompt. If authorized, `tap` Allow Paste, then read the field. **Do not send Paste again.**
+- Check `data.verification` in JSON. Only `matched` confirms the insertion. Secure fields, web fields without values, a read timeout and `--no-wait` can return success without verification. If input fails after a partial send, inspect the field first. Never replay blindly.
+- `keyboard-state` reports `soft` or `hidden`. Device Hub can hide the software keyboard while a field still accepts input.
+
 ## Input at a point
 
 Use it when `ui` does not list the element. The positions of `ui` are points of the present orientation: use them directly. The points about refusals below also apply to `tap` on an element.
@@ -45,7 +54,7 @@ Rules for this experimental surface:
 1. **Read the advisory of `ui`.** `device_positions_unavailable` means that this read has no positions and used the older channel, which needs a development-signed app; the message has the reason. Then take a point from a screenshot. `web_page_incomplete` means that some visible elements of a web page can be missing: compare with a screenshot before you say that an element is not there. `tap` on an element fails with the same `code` and sends nothing, because the missing element can have the same name: tap again, or use `tap --point`. `activated_without_touch` on a `tap` means that the element got an accessibility action and not a touch: look if the app reacted. On iOS 27.2.1, a web page that was scrolled is reported 0.7 to 1.5 points too low: tap near the middle of an element, not at its edge.
 2. **Tap by `#id` or label, not `@N`.** `ui` shows `@N` numbers, but `tap` on a device cannot use them. Use the `#id` shown in the outline (positional `#<id>` or `--id`) — it is stable and the best choice when a label is dynamic — or a label, with `--element-type` or `--frame` to disambiguate. The navigation-bar back button appears as a normal `Button "<previous screen title>" #BackButton`; go back by tapping `#BackButton` (or the shown label) like any other element — no special "back" verb.
 3. **Always verify.** A successful tap means that the touch was sent. Re-run `sim-use ui` and confirm the expected state before continuing.
-4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; physical results carry `"kind":"physical"`.
+4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; check `kind` in `devices` for the target type.
 5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements; do not poll in a tight loop.
 
 If `ui` succeeds with zero elements or `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.

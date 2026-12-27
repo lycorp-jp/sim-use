@@ -10,8 +10,8 @@ a send says nothing about the text that the app received.
 
 ## Plan
 
-- Use the input helper of 003. One request carries all keys, including the
-  releases. Check the limit before the first key. Do not put text in the
+- Use the input helper of 003. One request carries a complete sequence,
+  including releases. Validate all sequences before the first key. Do not put text in the
   argument list of the helper or in a diagnostic.
 - Use the reader of [070](../070-device-ui-with-frames/000-plan.md) to find
   the one enabled text entry that is editing. The software keyboard is not
@@ -37,3 +37,21 @@ other fields. The tree does not give the selection.
 Check the limits, privacy, focus changes and comparison with unit tests.
 Use the device runner to check input against the Playground, not just the
 status of the helper. Check the lock, input method and paste prompt separately.
+
+## Sequences and failures
+
+idb takes at most 256 events. A guard press at each end uses seven events
+in total. A printable ASCII character uses four events, or eight with Shift.
+Thus a single sequence holds only 31 to 62 characters. To support URLs and
+sentences without a clipboard write, `type` accepts up to 1024 characters and
+sends one sequence after the previous one succeeded. The service checks the
+lock and connection each time. Do not read the screen between sequences.
+On failure, stop and count only a prefix of the input that is a new insertion
+in the same field. A refusal after a successful sequence is a partial input.
+
+Compare the original UTF-8 bytes, allowing any caret position. The selection
+is not available, so a replacement can fail verification. The second read
+has a five-second limit. A timeout is not evidence of a failed send.
+The clipboard check uses the same lock and exact byte comparison as the
+simulator, but only the CoreDevice transport. A prompt is not accepted by
+the command. An app button called Allow Paste alone is not a prompt.
