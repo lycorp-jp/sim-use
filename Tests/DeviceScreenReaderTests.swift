@@ -187,6 +187,23 @@ struct DeviceScreenReaderTests {
         await #expect(throws: DeviceScreenReader.Unavailable.self) { try await read(device, .closesAtFirstRequest, .closesAtFirstRequest) }
     }
 
+    @Test("a device that fails gives an error to a touch, and does not make the older channel necessary", .timeLimit(.minutes(1)))
+    func faultBeforeTouch() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        var ends: [FakeDevice.Behaviour] = [.closesAtFirstRequest, .closesAtFirstRequest]
+        await #expect {
+            try await DeviceScreenReader.beforeTouch {
+                try await DeviceScreenReader.read(state: state(), connect: { try device.connect(ends.removeFirst()) }) { _ in CoordinatePair(x: 1, y: 1) }
+            }
+        } throws: { ($0 as? DeviceReadError)?.code == "device_unreadable" }
+        #expect(ends.isEmpty)
+        // A version or a Mac without the read is not a failure of the device.
+        await #expect(throws: DeviceScreenReader.Unavailable.self) {
+            try await DeviceScreenReader.beforeTouch { try DeviceScreenReader.check(state(version: "18.5"), acceptsAnyVersion: false) }
+        }
+    }
+
     @Test("a read that stops in the middle fails, and is not tried again", .timeLimit(.minutes(1)))
     func stopped() async throws {
         let device = FakeDevice()

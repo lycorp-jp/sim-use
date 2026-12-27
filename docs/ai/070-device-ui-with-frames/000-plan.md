@@ -61,16 +61,18 @@ these steps:
 
 1. Read the screen, and select the element with the rules of the simulator.
 2. Ask the device which element is at the touch point.
-3. Accept only the element, or a part of it. If the point has a different
-   element, send nothing (`target_not_at_point`).
+3. Accept only the element, or a part of it, in the same process. If the point
+   has a different element, send nothing (`target_not_at_point`). An element
+   that `--value` selected must still have the value (`target_changed`).
 4. End the session, and send the touch with the input helper of
    [067](../067-device-input-helper/002-coordinate-input.md).
 
 If the read or the helper is not available on this Mac or this version of iOS,
 the element gets the accessibility action of the audit service, and the output
-says so (`activated_without_touch`). An error of the device, for example a
-locked screen, does not cause this: the action could then go to a different
-state of the app. `ios-device tap` always uses the accessibility action.
+says so (`activated_without_touch`). A failure of the device, for example a
+locked screen or a closed connection, does not cause this: the older service
+finds the element again, and the screen can be different by then. `ui` only
+reads, so it uses the older service also after such a failure. `ios-device tap` always uses the accessibility action.
 
 ## Limits
 

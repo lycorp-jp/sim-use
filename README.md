@@ -900,7 +900,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 `sim-use tap '#<id>'`, `--label`, `--label-contains`, `--label-regex` and `--value`, with `--element-type` and `--frame`, select the element as on a simulator. The command reads the screen, asks the device which element is at the touch point, and sends the touch. It takes about 3 s and has the requirements of [input at a point](#input-at-a-point).
 
   * **When another element is at the point**, for example a bar above the target, nothing is sent and the command fails with the `code` `target_not_at_point` and the name of that element. A cover that accessibility does not know, such as a plain dimmed view, cannot be noticed: the touch goes to the cover.
-  * **When the positions or the input are not available**, for example on an Intel Mac, the element gets the accessibility action *Activate* and not a touch. The output then says so and gives the reason (advisory `activated_without_touch`). That action needs a development-signed app, and finds an element only by `#<id>`, `--label` or `--label-contains`. `sim-use ios-device tap` always uses it.
+  * **When the positions or the input are not available**, for example on an Intel Mac or on a version of iOS that was not verified, the element gets the accessibility action *Activate* and not a touch. The output then says so and gives the reason (advisory `activated_without_touch`). That action needs a development-signed app, and finds an element only by `#<id>`, `--label` or `--label-contains`. `sim-use ios-device tap` always uses it. When the device itself fails, for example because its connection closes, the command fails and sends nothing.
 
 ### Input at a point
 
@@ -933,6 +933,7 @@ A command that cannot send its input safely sends nothing and fails. With `--jso
 | `stale_orientation` | An iPad reports two opposite orientations, which can occur after a turn by 180 degrees. The input could go to the opposite point. Turn the device by 90 degrees and back. |
 | `point_off_screen` | A point is outside the screen. |
 | `target_not_at_point` | A different element is at the touch point of the element. |
+| `target_changed` | The element that `--value` selected got a different value before the touch. |
 | `device_unreadable`, `input_failed` | The device did not answer, or refused the input. |
 | `unsupported_host`, `helper_missing`, `version_mismatch` | This Mac or this installation of sim-use cannot send input. |
 | `outcome_unknown` | The input was possibly sent. Look at the screen before you send it again. |

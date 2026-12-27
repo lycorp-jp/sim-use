@@ -22,6 +22,8 @@ public enum DeviceScreenReader {
     /// The read with positions is not possible here. The older read can be.
     public struct Unavailable: Error {
         public let reason: String
+        /// The device or its connection failed. The read can be possible the next time.
+        var isFault = false
     }
 
     /// The versions of iOS on which the positions were compared with those in the app.
@@ -48,8 +50,20 @@ public enum DeviceScreenReader {
         udid: String, environment: [String: String] = ProcessInfo.processInfo.environment,
         choose: (Snapshot) throws -> CoordinatePair
     ) async throws -> (snapshot: Snapshot, hit: Data?) {
-        let state = try await readableState(of: udid, environment: environment)
-        return try await withService(of: udid, state: state) { try await read(state: state, connect: $0, choose: choose) }
+        try await beforeTouch {
+            let state = try await readableState(of: udid, environment: environment)
+            return try await withService(of: udid, state: state) { try await read(state: state, connect: $0, choose: choose) }
+        }
+    }
+
+    /// `ui` can use the older channel after each failure. An action cannot: that
+    /// channel finds the element again, on a screen that nobody compared.
+    static func beforeTouch<T>(_ read: () async throws -> T) async throws -> T {
+        do { return try await read() } catch let unavailable as Unavailable where unavailable.isFault {
+            throw DeviceReadError(
+                code: "device_unreadable", errorDescription: "\(unavailable.reason). Nothing was sent.",
+                hint: "Run the command again. `sim-use ios-device tap` does not need this read, but it sends an accessibility action and not a touch.")
+        }
     }
 
     static func read(
@@ -116,9 +130,9 @@ public enum DeviceScreenReader {
             async let lock = info("lockState", udid)
             return try await DeviceState(details: details, displays: displays, lockState: lock)
         } catch let failure as DeviceInputFailure {
-            throw Unavailable(reason: failure.message)
+            throw Unavailable(reason: failure.message, isFault: true)
         } catch {
-            throw Unavailable(reason: error.localizedDescription)
+            throw Unavailable(reason: error.localizedDescription, isFault: true)
         }
     }
 
@@ -137,10 +151,12 @@ public enum DeviceScreenReader {
             let (directory, descriptor) = try RemoteServiceDirectory.open(address: address)
             defer { close(descriptor) }
             guard directory.udid == udid else { throw RemoteServiceDirectory.Failure("the tunnel goes to a different device") }
-            let port = try directory.port(of: TranslatorSession.serviceName)
+            guard let port = try? directory.port(of: TranslatorSession.serviceName) else {
+                throw Unavailable(reason: "The device does not offer the service that gives the positions")
+            }
             return try await body { try RemoteServiceDirectory.connect(address: address, port: port) }
         } catch let error where error is RemoteServiceDirectory.Failure || error is DTXError {
-            throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)")
+            throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
         }
     }
 
@@ -173,7 +189,7 @@ public enum DeviceScreenReader {
                     reconnected = true
                     continue
                 }
-                throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)")
+                throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
             }
             do {
                 let result = try await body(session, root, reconnected)
