@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 @testable import iOSSimBackend
+@testable import SimUse
 import Foundation
 import SimUseCore
 import Testing
@@ -21,6 +22,13 @@ private func encodedJSON<T: Encodable>(_ value: T) throws -> String {
 
 @Suite("CommandAdvisoryProviding — exclude-from-data contract")
 struct CommandAdvisoryContractTests {
+    @Test("A text command sends only the verification status in data")
+    func textResult() throws {
+        #expect(try encodedJSON(TextCommandResult()) == "{}")
+        let result = TextCommandResult(verification: .matched, commandAdvisory: contractAdvisory)
+        #expect(try encodedJSON(result) == #"{"verification":"matched"}"#)
+    }
+
     @Test("tap result encodes without the advisory and decodes it as nil")
     func tapResult() throws {
         let result = IOSSimTapCommand.ExecutionResult(x: 10, y: 20, commandAdvisory: contractAdvisory)

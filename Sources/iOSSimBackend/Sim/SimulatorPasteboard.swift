@@ -4,7 +4,12 @@ import SimUseCore
 
 /// Verified staging for both classic Simulator and CoreDevice-owned clipboards.
 /// Work record: docs/ai/011-device-hub-paste/001-implementation-plan.md.
-struct SimulatorPasteboard: Sendable {
+package struct SimulatorPasteboard: Sendable {
+    /// A physical device uses CoreDevice only, never simctl.
+    package static func stageOnDevice(_ text: String, udid: String) async throws {
+        try await Self().stage(text: text, udid: udid, backend: .coreDevice)
+    }
+
     enum Backend: String, Sendable {
         case simctl, coreDevice
 
@@ -73,7 +78,7 @@ struct SimulatorPasteboard: Sendable {
         guard output.stdout == bytes else {
             // stdout can be unrelated private host text. Neither stream belongs
             // in an error or log, even when the mismatch is useful evidence.
-            throw CLIError(errorDescription: "Simulator pasteboard readback did not match the requested UTF-8 bytes. The clipboard may have changed in another app or device. No paste action was sent.")
+            throw CLIError(errorDescription: "The pasteboard readback did not match the requested UTF-8 bytes. The clipboard may have changed in another app or device. No paste action was sent.")
         }
     }
 }
