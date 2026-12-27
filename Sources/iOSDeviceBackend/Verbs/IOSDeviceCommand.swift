@@ -144,6 +144,9 @@ public struct IOSDeviceCommand: AsyncParsableCommand {
         coordinate tap, swipe or gesture here; interaction goes through
         accessibility actions instead. The display itself can still be
         captured with `screenshot`.
+
+        Use the top-level `sim-use ui` to read any app with the position of
+        each element, and `sim-use tap --point` to touch one.
         """,
         subcommands: [Devices.self, UI.self, Screenshot.self, Tap.self]
     )

@@ -3,6 +3,7 @@ import FBControlCore
 import AccessibilityPlatformTranslation
 import FBSimulatorControl
 import Foundation
+import IOSAccessibility
 import SimUseCore
 
 public struct AccessibilityPoint: Equatable {
@@ -482,7 +483,7 @@ public struct AccessibilityFetcher {
                       let frame = (values[.frame] as? NSValue)?.rectValue, let role = values[.role] as? NSNumber else { return nil }
                 var control = WebControlRecovery.Element(pid: Int(element.pid), frame: frame, isText: role.intValue == WebControlRecovery.staticTextRole)
                 if role.intValue == WebControlRecovery.linkRole {
-                    let node = AccessibilityTreeReader.dictionary(values, pid: element.pid, includeRaw: false)
+                    let node = ElementValues.dictionary(values, pid: element.pid, includeRaw: false)
                     control.link = WebControlRecovery.Link.identity(of: node)
                 }
                 return control

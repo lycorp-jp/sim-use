@@ -1,0 +1,629 @@
+// SPDX-License-Identifier: Apache-2.0
+import AccessibilityPlatformTranslation
+import Darwin
+@testable import DeviceInputProtocol
+import Foundation
+@testable import iOSDeviceBackend
+import IOSAccessibility
+import os
+@testable import SimUse
+import SimUseCore
+import Testing
+
+/// The accessibility service of a device, on the other end of a socket pair.
+private final class FakeDevice: @unchecked Sendable {
+    enum Behaviour { case answers, closesAtFirstRequest, closesAfter(Int), isSilent, staysOpen }
+
+    /// The label, the children and the frame of each element. Element 1 is the app.
+    var elements: [UInt64: (label: Any, children: [UInt64])] = [:]
+    /// The frames that a test gives. The others come from the number of the element.
+    var frames: [UInt64: CGRect] = [:]
+    /// Elements that give their frame, but are gone when all values are read.
+    var gone: Set<UInt64> = []
+    private let smallRequests = OSAllocatedUnfairLock(initialState: 0)
+    /// The requests for one value of an element.
+    var smallRequestCount: Int { smallRequests.withLock { $0 } }
+    /// The app gives no frame and no children to so many first reads of it.
+    var emptyReads = 0
+    /// The web page has the elements from 100. 9000 is its container in the app.
+    static func pid(_ id: UInt64) -> pid_t { (100..<9000).contains(id) ? 8 : 7 }
+    /// The elements that an attribute with its number on the device gives.
+    var guestAttributes: [Int: [UInt64: [UInt64]]] = [:]
+    /// Elements with an answer that is not a list of values.
+    var malformed: Set<UInt64> = []
+    private let log = OSAllocatedUnfairLock(initialState: [String]())
+    /// The start and the end of each session.
+    var sessions: [String] { log.withLock { $0 } }
+    private let requests = OSAllocatedUnfairLock(initialState: 0)
+    var requestCount: Int { requests.withLock { $0 } }
+
+    static func element(_ id: UInt64) -> AXPTranslationObject {
+        let element = AXPTranslationObject()!
+        (element.pid, element.objectID) = (pid(id), id)
+        return element
+    }
+
+    /// Returns the end of the Mac.
+    func connect(_ behaviour: Behaviour = .answers) throws -> Int32 {
+        var pair: [Int32] = [-1, -1]
+        try #require(TranslatorArchive.isAvailable && socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        let device = pair[1]
+        Thread.detachNewThread { [self] in
+            defer { close(device) }
+            var requests = 0
+            while let event = Self.receive(device) {
+                switch event.selector {
+                case "clientNeedsAccessibility:":
+                    let needs = event.arguments.first.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSNumber.self, from: $0) }
+                    log.withLock { $0.append(needs?.boolValue == true ? "start" : "end") }
+                    if needs?.boolValue == false {
+                        if case .staysOpen = behaviour { continue }
+                        return
+                    }
+                    // The device also makes calls that it wants a reply to.
+                    _ = Self.send(Self.call("hostShouldKnow:", [], identifier: 90, expectsReply: true), device)
+                case "processDataFromHost:":
+                    requests += 1
+                    self.requests.withLock { $0 += 1 }
+                    switch behaviour {
+                    case .closesAtFirstRequest: return
+                    case .closesAfter(let count) where requests > count: return
+                    case .isSilent: continue
+                    default: break
+                    }
+                    guard let answer = answer(event), Self.send(answer, device) else { return }
+                default: break
+                }
+            }
+        }
+        return pair[0]
+    }
+
+    private func answer(_ event: DTXFraming.Event) -> Data? {
+        let classes: [AnyClass] = [AXPTranslatorRequest.self, NSDictionary.self, NSArray.self, NSNumber.self, NSString.self, NSValue.self]
+        guard let archive = event.arguments.first.flatMap({ try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSData.self, from: $0) }),
+              let request = try? NSKeyedUnarchiver.unarchivedObject(ofClasses: classes, from: archive as Data) as? AXPTranslatorRequest
+        else { return nil }
+        let response = AXPTranslatorResponse()
+        response.setValue(request.requestType, forKey: "associatedRequestType")
+        if request.requestType == TranslatorArchive.RequestType.multipleAttributes.rawValue {
+            let id = request.translation.objectID
+            let isEmpty = id == 1 && emptyReads > 0
+            if isEmpty { emptyReads -= 1 }
+            let isSmall = (request.parameters["attributes"] as? [NSNumber])?.count == 1
+            if isSmall { smallRequests.withLock { $0 += 1 } }
+            let element = !isSmall && gone.contains(id) ? nil : elements[id]
+            response.resultData = malformed.contains(id) ? "?" as NSString : element.map { element in
+                [
+                    21: NSValue(rect: isEmpty ? .zero : frames[id] ?? CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
+                    33: element.label, 8: isEmpty ? [] : element.children.map(Self.element), 27: true, 77: Self.pid(id) == 8 ? 1 << 17 : 1,
+                ] as [NSNumber: Any] as NSDictionary
+            }
+        } else if request.requestType == TranslatorArchive.RequestType.attribute.rawValue {
+            smallRequests.withLock { $0 += 1 }
+            let number = (request.parameters["parameter"] as? NSNumber)?.intValue ?? 0
+            let found = guestAttributes[number]?[request.translation.objectID]?.map(Self.element)
+            response.resultData = number == WebPageCorrection.Attribute.container ? found?.first : found as NSArray?
+        } else {
+            response.resultData = Self.element(request.requestType == 4 ? 1 : 2)
+        }
+        guard let inner = try? NSKeyedArchiver.archivedData(withRootObject: response, requiringSecureCoding: false) else { return nil }
+        return Self.call("processDataFromRemoteDevice:", [inner], identifier: 1, expectsReply: false)
+    }
+
+    private static func call(_ selector: String, _ arguments: [Any], identifier: UInt32, expectsReply: Bool) -> Data {
+        try! DTXFraming.encodeRequest(selector: selector, arguments: arguments, identifier: identifier, expectsReply: expectsReply)
+    }
+
+    private static func send(_ data: Data, _ descriptor: Int32) -> Bool {
+        var enabled: Int32 = 1
+        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        return data.withUnsafeBytes { write(descriptor, $0.baseAddress!, data.count) } == data.count
+    }
+
+    private static func receive(_ descriptor: Int32) -> DTXFraming.Event? {
+        func read(_ count: Int) -> Data? {
+            var data = Data(count: count)
+            return data.withUnsafeMutableBytes { recv(descriptor, $0.baseAddress!, count, MSG_WAITALL) } == count ? data : nil
+        }
+        while let header = read(DTXFraming.headerSize).flatMap(DTXFraming.Header.init(decoding:)), let payload = read(Int(header.length)) {
+            // A reply to a call of the device is not a call.
+            if !header.isReply { return try? DTXFraming.decodeEvent(payload) }
+        }
+        return nil
+    }
+}
+
+@Suite("Read of a physical device with positions")
+struct DeviceScreenReaderTests {
+    private func labels(_ node: [String: Any]) -> [String] {
+        [node["AXLabel"] as? String ?? "?"] + (node["children"] as? [[String: Any]] ?? []).flatMap(labels)
+    }
+
+    private func read(_ device: FakeDevice, at point: CGPoint? = nil, _ behaviours: FakeDevice.Behaviour...) async throws -> (tree: [String: Any], webPage: DeviceReadReport.WebPage?, reconnected: Bool) {
+        var left = behaviours
+        return try await DeviceScreenReader.tree(point: point, includeRaw: false) {
+            try device.connect(left.isEmpty ? .answers : left.removeFirst())
+        }
+    }
+
+    // MARK: The tree
+
+    @Test("each element comes once, below its parent and in order", .timeLimit(.minutes(1)))
+    func tree() async throws {
+        let device = FakeDevice()
+        // More children than requests in flight. 3 is its own child, and 4 is also a child of 3.
+        device.elements = [1: ("App", Array(2...20)), 2: ("2", [30, 31]), 3: ("3", [3, 4]), 30: ("30", []), 31: ("31", [])]
+        for id in UInt64(4)...20 { device.elements[id] = ("\(id)", []) }
+        let (tree, _, reconnected) = try await read(device)
+        #expect(labels(tree) == ["App", "2", "30", "31", "3"] + (4...20).map(String.init))
+        #expect(!reconnected)
+        #expect(tree["type"] as? String == "Application")
+        let first = try #require((tree["children"] as? [[String: Any]])?.first)
+        #expect(first["frame"] as? [String: CGFloat] == ["x": 0, "y": 100, "width": 100, "height": 40])
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("an element that goes away during the read is left out", .timeLimit(.minutes(1)))
+    func gone() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 3: ("3", [])]
+        #expect(try await labels(read(device).tree) == ["App", "3"])
+    }
+
+    @Test("an app that gives no frame yet is read again", .timeLimit(.minutes(1)))
+    func emptyApp() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        device.emptyReads = 2
+        #expect(try await labels(read(device).tree) == ["App", "2"])
+    }
+
+    @Test("an app that never gives a frame is an error, not an empty screen", .timeLimit(.minutes(1)))
+    func emptyAppStays() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        device.emptyReads = .max
+        let error = await #expect(throws: DeviceReadError.self) { try await read(device) }
+        #expect(error?.code == "device_read_failed")
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("a read at a point has only the element there", .timeLimit(.minutes(1)))
+    func point() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        #expect(try await labels(read(device, at: CGPoint(x: 1, y: 2)).tree) == ["2"])
+    }
+
+    // MARK: Web pages
+
+    /// An app with a web view at `frame`. Row N of the page has a text and a link,
+    /// N * 100 points from its top, 20 and 240 points from its left side. The device
+    /// lists the elements in a rectangle of the same size at the corner of the screen.
+    private func webApp(_ frame: CGRect, rows: Range<Int> = -5..<15) -> FakeDevice {
+        let device = FakeDevice()
+        let page: [CGPoint] = rows.flatMap { row in [20.0, 240].map { CGPoint(x: frame.minX + $0, y: frame.minY + Double(row) * 100) } }
+        let listed = CGRect(origin: .zero, size: frame.size)
+        var children: [UInt64] = [2]
+        for (index, origin) in page.enumerated() {
+            let (id, place) = (UInt64(100 + index), CGRect(origin: origin, size: CGSize(width: 60, height: 20)))
+            device.elements[id] = ("\(index % 2 == 0 ? "Text" : "Link") \(rows.lowerBound + index / 2)", [])
+            device.frames[id] = place
+            device.guestAttributes[2011, default: [:]][id] = [9000]
+            if listed.intersects(place) { children.append(id) }
+        }
+        device.elements[1] = ("App", children)
+        device.elements[2] = ("Title", [])
+        device.elements[9000] = ("", [])
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        device.frames[2] = CGRect(x: 0, y: 60, width: 100, height: 20)
+        device.frames[9000] = frame
+        device.guestAttributes[2095] = [9000: (0..<page.count).map { UInt64(100 + $0) }]
+        device.guestAttributes[5061] = [1: [9000]]
+        return device
+    }
+
+    private func rows(_ rows: ClosedRange<Int>) -> [String] { ["App", "Title"] + rows.flatMap { ["Text \($0)", "Link \($0)"] } }
+
+    @Test("a web page has the elements that are inside its view", .timeLimit(.minutes(1)), arguments: [
+        // Below a bar, in the lower part, at the right side, and with nothing in the rectangle of the device.
+        (CGRect(x: 0, y: 110, width: 430, height: 790), 0...7, 2, 2),
+        (CGRect(x: 0, y: 250, width: 430, height: 500), 0...4, 4, 4),
+        (CGRect(x: 100, y: 50, width: 330, height: 850), 0...8, 10, 0),
+        (CGRect(x: 0, y: 632, width: 430, height: 300), 0...2, 6, 0),
+    ])
+    func webPage(frame: CGRect, visible: ClosedRange<Int>, added: Int, removed: Int) async throws {
+        let (tree, report, _) = try await read(webApp(frame, rows: removed == 0 ? 0..<15 : -5..<15))
+        #expect(Set(labels(tree)) == Set(rows(visible)))
+        #expect(labels(tree).count == rows(visible).count)
+        #expect(report == .init(added: added, removed: removed))
+    }
+
+    @Test("a web page at the corner of the screen stays as the device lists it", .timeLimit(.minutes(1)))
+    func webPageAtCorner() async throws {
+        let device = webApp(CGRect(x: 0, y: 0, width: 430, height: 900))
+        let (tree, report, _) = try await read(device)
+        #expect(labels(tree) == rows(0...8))
+        #expect(report == nil)
+    }
+
+    @Test("a screen without a web page costs one more request", .timeLimit(.minutes(1)))
+    func noWebPage() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", []), 3: ("3", [])]
+        #expect(try await read(device).webPage == nil)
+        #expect(device.requestCount == 5)
+    }
+
+    @Test("a long page costs few requests", .timeLimit(.minutes(1)), arguments: [
+        (CGRect(x: 0, y: 110, width: 430, height: 790), 0...7), (CGRect(x: 0, y: 632, width: 430, height: 300), 0...2),
+    ])
+    func longWebPage(frame: CGRect, visible: ClosedRange<Int>) async throws {
+        let device = webApp(frame, rows: -600..<600)
+        // A bar at the bottom of the view, which comes last in the page.
+        device.frames[100 + 2399] = CGRect(x: 0, y: frame.maxY - 30, width: 430, height: 30)
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(visible) + ["Link 599"]))
+        #expect(report?.isComplete == true)
+        #expect(device.requestCount < 120)
+    }
+
+    @Test("the elements after a wide horizontal scroll view are found", .timeLimit(.minutes(1)))
+    func webPageWithCarousel() async throws {
+        let frame = CGRect(x: 0, y: 110, width: 430, height: 790)
+        let device = webApp(frame, rows: 0..<300)
+        // The rows from 2 to 41 are beside the screen, and row 42 is below them.
+        for id in UInt64(104)..<184 { device.frames[id] = CGRect(x: 500, y: 330, width: 60, height: 20) }
+        for id in UInt64(184)..<186 { device.frames[id] = CGRect(x: 20, y: 400, width: 60, height: 20) }
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...1) + ["Text 42", "Link 42"]))
+        #expect(report?.isComplete == true)
+    }
+
+    @Test("two web views are both corrected, and the report has the sum", .timeLimit(.minutes(1)))
+    func twoWebPages() async throws {
+        // The rows from 0 to 7 are in the first view, those from 8 to 14 in the second one.
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 400), rows: 0..<15)
+        device.elements[9001] = ("", [])
+        device.frames[9001] = CGRect(x: 0, y: 510, width: 430, height: 400)
+        for id in UInt64(116)..<130 {
+            device.guestAttributes[2011]?[id] = [9001]
+            device.frames[id] = CGRect(x: 20, y: 410 + Double(id - 116) * 50, width: 60, height: 20)
+        }
+        device.guestAttributes[2095] = [9000: Array(100..<116), 9001: Array(116..<130)]
+        // The device also lists two elements above the second view.
+        device.elements[1]?.children += [116, 117]
+        let (tree, report, _) = try await read(device)
+        // The frames of the second view start at 410, 50 points apart.
+        let second = (118..<126).map { "\($0 % 2 == 0 ? "Text" : "Link") \(($0 - 100) / 2)" }
+        #expect(Set(labels(tree)) == Set(rows(0...3) + second))
+        #expect(report == .init(added: 2 + 8, removed: 2))
+    }
+
+    @Test("a page that is not listed is found on a screen without a native element", .timeLimit(.minutes(1)))
+    func unlistedWebPageAlone() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.elements[1]?.children = []
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...2)).subtracting(["Title"]))
+        #expect(report == .init(added: 6))
+    }
+
+    @Test("each page that is not listed is found, also below a native element and beside a listed page", .timeLimit(.minutes(1)), arguments: [true, false])
+    func webPagesSideBySide(isFirstListed: Bool) async throws {
+        // The view at the left has the rows from 0 to 6, that at the right those from 7 to 14.
+        let device = webApp(CGRect(x: 0, y: 110, width: 200, height: 800), rows: 0..<15)
+        (device.elements[9001], device.frames[9001]) = (("", []), CGRect(x: 200, y: 110, width: 230, height: 800))
+        for id in UInt64(100)..<130 {
+            let column = id < 114 ? 10.0 : 210, index = Double(id < 114 ? id - 100 : id - 114)
+            device.frames[id] = CGRect(x: column, y: 110 + index * 50, width: 60, height: 20)
+            if id >= 114 { device.guestAttributes[2011]?[id] = [9001] }
+        }
+        device.guestAttributes[2095] = [9000: Array(100..<114), 9001: Array(114..<130)]
+        device.guestAttributes[5061] = [1: [9000, 9001]]
+        device.elements[1]?.children = isFirstListed ? [2, 3, 100, 101] : [2, 3]
+        // A button floats above the page at the right.
+        (device.elements[3], device.frames[3]) = (("Button", []), CGRect(x: 300, y: 700, width: 60, height: 60))
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...14) + ["Button"]))
+        #expect(report == .init(added: isFirstListed ? 28 : 30))
+    }
+
+    @Test("an element that goes away before it is read is not counted, and the page is not complete", .timeLimit(.minutes(1)))
+    func addedElementGone() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.gone = [100, 103]
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...2)).subtracting(["Text 0", "Link 1"]))
+        #expect(report == .init(added: 4, isComplete: false))
+    }
+
+    @Test("a page that is not listed is found also when its first element went away", .timeLimit(.minutes(1)))
+    func unlistedWebPageWithoutFirstElement() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.elements[100] = nil
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...2)).subtracting(["Text 0"]))
+        #expect(report == .init(added: 5, isComplete: false))
+        // No element answers, so nothing tells whether this is a page.
+        for id in UInt64(100)..<130 { device.elements[id] = nil }
+        #expect(try await read(device).webPage == .init(isComplete: false))
+    }
+
+    @Test("a page with an element that does not answer the search is not complete", .timeLimit(.minutes(1)))
+    func searchWithoutAnswer() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: -600..<600)
+        // The first element that the search asks for. It is far from the view.
+        device.elements[100 + 2399 / 2] = nil
+        device.elements[1]?.children = [2]
+        let report = try await read(device).webPage
+        #expect(report?.isComplete == false)
+    }
+
+    @Test("web pages with too many visible elements are reported as not complete", .timeLimit(.minutes(1)), arguments: [1, 2])
+    func fullWebPage(views: Int) async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 790), rows: 0..<300)
+        for id in UInt64(116)..<700 { device.frames[id] = CGRect(x: 0, y: 850, width: 10, height: 10) }
+        if views == 2 {
+            // Each view has less elements than the limit, but both together have more.
+            (device.elements[9001], device.frames[9001]) = (("", []), device.frames[9000]!)
+            for id in UInt64(400)..<700 { device.guestAttributes[2011]?[id] = [9001] }
+            device.guestAttributes[2095] = [9000: Array(100..<400), 9001: Array(400..<700)]
+            device.elements[1]?.children.append(400)
+        }
+        let report = try #require(try await read(device).webPage)
+        #expect(!report.isComplete)
+        // Those that were found before the limit are in the result.
+        #expect(report.added > 300)
+        #expect(device.smallRequestCount == WebPageCorrection.limit)
+    }
+
+    @Test("a page without a known place stays as the device lists it, and is reported as not complete", .timeLimit(.minutes(1)))
+    func unplacedWebPage() async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 790), rows: 0..<15)
+        // The connection ends in the middle of the correction.
+        let stopped = try await read(device, .closesAfter(20))
+        #expect(stopped.webPage == .init(isComplete: false))
+        #expect(labels(stopped.tree) == rows(0...6))
+        // The app also gives the view of the page.
+        device.guestAttributes[2011] = nil
+        #expect(try await read(device).webPage == .init(added: 2))
+        device.guestAttributes[5061] = nil
+        let unplaced = try await read(device)
+        #expect(unplaced.webPage == .init(isComplete: false))
+        #expect(labels(unplaced.tree) == rows(0...6))
+        // The place is known, but not the elements.
+        let empty = webApp(CGRect(x: 0, y: 110, width: 430, height: 790), rows: 0..<15)
+        empty.guestAttributes[2095] = nil
+        #expect(try await read(empty).webPage == .init(isComplete: false))
+    }
+
+    // MARK: Failures
+
+    @Test("a connection that closes before the first answer is opened again, one time", .timeLimit(.minutes(1)))
+    func reconnect() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        #expect(try await read(device, .closesAtFirstRequest).reconnected)
+        await #expect(throws: DTXError.self) { try await read(device, .closesAtFirstRequest, .closesAtFirstRequest) }
+    }
+
+    @Test("a read that stops in the middle fails, and is not tried again", .timeLimit(.minutes(1)))
+    func stopped() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", []), 3: ("3", [])]
+        await #expect { try await read(device, .closesAfter(2)) } throws: { ($0 as? DeviceReadError)?.code == "device_read_failed" }
+    }
+
+    @Test("a device that does not answer ends the wait, and is told that the session ends", .timeLimit(.minutes(1)))
+    func silent() async throws {
+        let device = FakeDevice()
+        let session = try TranslatorSession(descriptor: device.connect(.isSilent), answerTime: .milliseconds(200))
+        try session.start()
+        await #expect(throws: TranslatorSessionError.noAnswer) { try await session.frontmostApplication() }
+        await session.finish()
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("the end of a session does not wait long for a device that keeps the connection", .timeLimit(.minutes(1)))
+    func staysOpen() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        let session = try TranslatorSession(descriptor: device.connect(.staysOpen), closeTime: .milliseconds(200))
+        try session.start()
+        #expect(try await session.frontmostApplication() != nil)
+        let time = await ContinuousClock().measure { await session.finish() }
+        #expect(time < .seconds(2), "\(time)")
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("an answer that is not a list of values stops the read, which is not tried again", .timeLimit(.minutes(1)))
+    func malformed() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", [])]
+        device.malformed = [3]
+        await #expect { try await read(device) } throws: { ($0 as? DeviceReadError)?.code == "device_read_failed" }
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    // MARK: Values
+
+    @objc(SimUseTestStranger) private final class Stranger: NSObject, NSCoding {
+        nonisolated(unsafe) static var isMade = false
+        override init() {}
+        init?(coder: NSCoder) { Self.isMade = true }
+        func encode(with coder: NSCoder) {}
+    }
+
+    @Test("a position that is not finite is the same as no position", arguments: [
+        CGRect.null, CGRect(x: 1, y: 1, width: CGFloat.nan, height: 1), CGRect(x: 0, y: -CGFloat.infinity, width: 1, height: 1),
+    ])
+    func infiniteFrame(frame: CGRect) {
+        func element(_ values: ElementValues.Values) -> NSDictionary {
+            ElementValues.dictionary(values, pid: 7, activationPoint: true, includeRaw: true) as NSDictionary
+        }
+        let found = element([.frame: NSValue(rect: frame), .activationPoint: NSValue(point: CGPoint(x: CGFloat.infinity, y: 1))])
+        #expect(JSONSerialization.isValidJSONObject(found))
+        // Nothing after this step can see a difference from an element that gives no position.
+        #expect(found == element([:]))
+    }
+
+    @Test("an archive that cannot be read is an error")
+    func brokenArchive() throws {
+        try #require(TranslatorArchive.isAvailable)
+        #expect(throws: (any Error).self) { try TranslatorArchive.answer(Data("?".utf8)) }
+        // A property list without the parts of an archive.
+        let list = try PropertyListSerialization.data(fromPropertyList: ["a": 1], format: .binary, options: 0)
+        #expect(throws: (any Error).self) { try TranslatorArchive.answer(list) }
+    }
+
+    @Test("a value of an unknown class is not made, and the other values stay")
+    func unknownClass() throws {
+        try #require(TranslatorArchive.isAvailable)
+        let response = AXPTranslatorResponse()
+        response.setValue(5, forKey: "associatedRequestType")
+        response.resultData = [33: "Save", 53: Stranger(), 23: URL(string: "https://example.com")!] as [NSNumber: Any] as NSDictionary
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: response, requiringSecureCoding: false)
+        let values = try #require(TranslatorArchive.answer(archive)?.result as? [NSNumber: Any])
+        #expect(values[33] as? String == "Save")
+        #expect(values[23] is URL)
+        #expect(!Stranger.isMade)
+    }
+
+    // MARK: When it is used
+
+    private func state(version: String = "27.2.1", transport: String = "wired", locked: Bool = false, display: String = "rot0", device: String = "portrait", isPad: Bool = false) throws -> DeviceState {
+        try DeviceState(
+            details: Data(#"{"result":{"properties":{"connection":{"transportType":"\#(transport)"},"hardware":{"deviceType":"\#(isPad ? "iPad" : "iPhone")"},"software":{"osVersionNumber":{"stringValue":"\#(version)"}}}}}"#.utf8),
+            displays: Data(#"{"result":{"displays":[{"primary":true,"bounds":[[0,0],\#(isPad ? "[2388,1668]" : "[1290,2796]")],"pointScale":\#(isPad ? 2 : 3),"currentOrientation":"\#(display)"}],"orientation":{"currentDeviceNonFlatOrientation":"\#(device)","currentDeviceOrientationLocked":false}}}"#.utf8),
+            lockState: Data(#"{"result":{"passcodeRequired":\#(locked)}}"#.utf8))
+    }
+
+    @Test("a verified version is read with positions, another only on request")
+    func versions() throws {
+        for version in ["26.7.4", "27.2.1"] { try DeviceScreenReader.check(state(version: version), acceptsAnyVersion: false) }
+        for version in ["18.5", "28.0"] {
+            #expect { try DeviceScreenReader.check(state(version: version), acceptsAnyVersion: false) } throws: {
+                ($0 as? DeviceScreenReader.Unavailable)?.reason.contains(version) == true
+            }
+            try DeviceScreenReader.check(state(version: version), acceptsAnyVersion: true)
+        }
+    }
+
+    @Test("a locked device and one without a cable are not read at all")
+    func refused() throws {
+        func code(_ state: DeviceState) -> String? {
+            do { try DeviceScreenReader.check(state, acceptsAnyVersion: false); return nil } catch { return (error as? DeviceReadError)?.code }
+        }
+        // Also when the older read would be used.
+        #expect(try code(state(version: "18.5", locked: true)) == "device_locked")
+        #expect(try code(state(transport: "localNetwork")) == "device_not_wired")
+    }
+
+    @Test("a point goes to the axes of the screen in portrait", arguments: [
+        ("rot0", "portrait", false, 10.0, 20.0), ("rot180", "portraitUpsideDown", false, 420, 912),
+        ("rot90", "landscapeRight", false, 20, 922), ("rot270", "landscapeLeft", false, 410, 10),
+        ("rot90", "portrait", true, 10, 20), ("rot270", "portraitUpsideDown", true, 824, 1174),
+        ("rot0", "landscapeLeft", true, 814, 10), ("rot180", "landscapeRight", true, 20, 1184),
+    ])
+    func portraitPoint(display: String, device: String, isPad: Bool, x: Double, y: Double) throws {
+        let screen = try state(display: display, device: device, isPad: isPad).screen
+        #expect(try DeviceScreenReader.portraitPoint(CoordinatePair(x: 10, y: 20), on: screen) == CGPoint(x: x, y: y))
+    }
+
+    @Test("a point off the screen, or on one with an uncertain orientation, is refused")
+    func badPoint() throws {
+        func code(_ point: CoordinatePair, _ screen: DeviceState.Screen?) -> String? {
+            do { _ = try DeviceScreenReader.portraitPoint(point, on: screen); return nil } catch { return (error as? DeviceReadError)?.code }
+        }
+        #expect(try code(CoordinatePair(x: 431, y: 1), state().screen) == "point_off_screen")
+        #expect(try code(CoordinatePair(x: 1, y: 1), state(display: "rot270", device: "portrait", isPad: true).screen) == "stale_orientation")
+    }
+
+    @Test("the result has the same shape as that of a simulator")
+    func result() throws {
+        let elements = Data("""
+        [{"type":"Application","AXLabel":"Shop","frame":{"x":0,"y":0,"width":932,"height":430},"children":[
+          {"type":"Button","AXLabel":"Buy","AXUniqueId":"buy","enabled":true,"frame":{"x":10,"y":200,"width":80,"height":40},"children":[]}]}]
+        """.utf8)
+        let snapshot = DeviceScreenReader.Snapshot(
+            elements: elements, orientation: .landscapeLeft, report: DeviceReadReport(method: .frames, reconnected: true))
+        let result = try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: false, compactStatusBar: false)
+        #expect(result.kind == "physical")
+        #expect(result.appLabel == "Shop")
+        #expect(result.orientation == "landscape-left")
+        #expect(result.screen?.width == 932)
+        #expect(result.entries.map(\.uniqueId) == ["buy"])
+        #expect(result.outline.contains("@1  Button  \"Buy\"  #buy  (10,200 80x40)"))
+        #expect(result.deviceRead?.reconnected == true)
+        #expect(result.raw == nil)
+        #expect(try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: true, compactStatusBar: false).raw != nil)
+        #expect(result.commandAdvisory == nil)
+    }
+
+    @Test("an incomplete web page is told in each format of the output", arguments: [true, false])
+    func webPageAdvisory(isComplete: Bool) throws {
+        let snapshot = DeviceScreenReader.Snapshot(
+            elements: Data(#"[{"type":"Application","AXLabel":"Shop","children":[]}]"#.utf8), orientation: .portrait,
+            report: DeviceReadReport(method: .frames, webPage: .init(added: 3, removed: 2, isComplete: isComplete)))
+        let result = try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: false, compactStatusBar: false)
+        #expect(result.commandAdvisory?.kind == (isComplete ? nil : .webPageIncomplete))
+        let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(result.deviceRead)) as? [String: Any])
+        #expect(json["webPage"] as? NSDictionary == ["added": 3, "removed": 2, "isComplete": isComplete])
+    }
+
+    // MARK: The way to the service
+
+    @Test("the port of the directory comes from the connection of remoted to this device")
+    func directoryPort() {
+        let list = """
+        ,state,
+        remoted.401,,
+        tcp6 fd30:ef20:f7e1::2.50123<->fd30:ef20:f7e1::1.58783,Established,
+        tcp6 fdc6:912c:eae2::2.50124<->fdc6:912c:eae2::1%utun14.49152,Established,
+        tcp6 fdc6:912c:eae3::2.50124<->fdc6:912c:eae3::1.49153,SynSent,
+        """
+        #expect(RemoteServiceDirectory.port(of: "fdc6:912c:eae2:0::1", in: list) == 49152)
+        #expect(RemoteServiceDirectory.port(of: "fd30:ef20:f7e1::1", in: list) == 58783)
+        #expect(RemoteServiceDirectory.port(of: "fdc6:912c:eae3::1", in: list) == nil)
+        #expect(RemoteServiceDirectory.port(of: "", in: list) == nil)
+    }
+
+    private func little(_ values: UInt32...) -> Data { values.reduce(into: Data()) { data, value in withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } } }
+    private func text(_ value: String) -> Data {
+        let bytes = Data(value.utf8) + [0]
+        return bytes + Data(count: (4 - bytes.count % 4) % 4)
+    }
+    private func dictionary(_ values: [(String, Data)]) -> Data {
+        little(0xF000, 0, UInt32(values.count)) + values.reduce(Data()) { $0 + text($1.0) + $1.1 }
+    }
+    private func string(_ value: String) -> Data { little(0x9000, UInt32(value.utf8.count + 1)) + text(value) }
+
+    @Test("the list of services is read also when it comes in pieces", .timeLimit(.minutes(1)))
+    func directory() throws {
+        let services = dictionary([("a.service", dictionary([("Port", string("50001"))])), ("no.port", dictionary([]))])
+        let body = little(0x4213_3742, 5) + dictionary([
+            ("Count", little(0x4000, 7, 0)), ("Ready", little(0x2000, 1)),
+            ("Properties", dictionary([("UniqueDeviceID", string("UDID-1"))])), ("Services", services),
+        ])
+        let message = RemoteServiceDirectory.message(0x101, body)
+        let stream = RemoteServiceDirectory.frame(4, flags: 0, stream: 0, Data()) + RemoteServiceDirectory.frame(6, flags: 0, stream: 0, Data(count: 8))
+            + RemoteServiceDirectory.frame(0, flags: 0, stream: 1, message.prefix(50)) + RemoteServiceDirectory.frame(0, flags: 0, stream: 1, message.dropFirst(50))
+        func open(_ data: Data) throws -> RemoteServiceDirectory {
+            var pair: [Int32] = [-1, -1]
+            try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+            defer { close(pair[0]) }
+            let sent = data.withUnsafeBytes { write(pair[1], $0.baseAddress!, data.count) }
+            try #require(sent == data.count)
+            shutdown(pair[1], SHUT_WR)
+            defer { close(pair[1]) }
+            return try RemoteServiceDirectory(descriptor: pair[0])
+        }
+        let directory = try open(stream)
+        #expect(directory.udid == "UDID-1")
+        #expect(try directory.port(of: "a.service") == 50001)
+        #expect(throws: RemoteServiceDirectory.Failure.self) { try directory.port(of: "no.port") }
+        #expect(throws: RemoteServiceDirectory.Failure.self) { try open(stream.dropLast(20)) }
+    }
+}

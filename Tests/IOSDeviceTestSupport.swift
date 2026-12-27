@@ -9,6 +9,13 @@ import Testing
 let isDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE"] == "1"
 let isManualDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_MANUAL"] == "1"
 
+extension Trait where Self == ConditionTrait {
+    /// An iPhone refuses to be turned by a command: `--manual` covers it.
+    static var needsTurnByCommand: Self {
+        .enabled(if: ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_TYPE"] == "iPad", "Only an iPad can be turned by a command.")
+    }
+}
+
 /// Physical device under test. What arrived comes from the files that the
 /// Playground writes, never from sim-use.
 enum IOSDeviceE2E {
@@ -29,7 +36,11 @@ enum IOSDeviceE2E {
     struct Scene: Decodable {
         struct Element: Decodable {
             let id: String
+            let name: String
             let frame: [Double]
+            let visible: [Double]?
+            let expect: String
+            let tags: [String]
 
             var center: CGPoint { CGPoint(x: frame[0] + frame[2] / 2, y: frame[1] + frame[3] / 2) }
         }
@@ -58,6 +69,8 @@ enum IOSDeviceE2E {
             }
         }
 
+        static let turned = allCases.filter { $0 != .portrait }
+
         var opposite: Self {
             let all = Self.allCases
             return all[(all.firstIndex(of: self)! + 2) % 4]
@@ -76,8 +89,6 @@ enum IOSDeviceE2E {
         }
         return value
     }
-
-    static func isPad() throws -> Bool { try variable("SIM_USE_E2E_DEVICE_TYPE") == "iPad" }
 
     // MARK: Commands
 
@@ -106,14 +117,33 @@ enum IOSDeviceE2E {
 
     /// Opens the scene that records touches. The record starts empty.
     static func launch() async throws {
-        let bundle = try variable("SIM_USE_E2E_DEVICE_BUNDLE")
+        try await launch("touch-record")
+        try await waitUntil("the touch scene is open") { try await touches().isEmpty }
+    }
+
+    /// Opens a scene of e2e/baseline, and waits until it has its layout.
+    static func launch(_ name: String) async throws {
+        try await open("\(try variable("SIM_USE_E2E_DEVICE_BUNDLE")) --launch-arg screen=baseline-\(name)")
+        try await Task.sleep(for: .seconds(1.5))
+        _ = try await scene(name)
+    }
+
+    /// Opens `html` in a web view at `frame`, which is `[x, y, width, height]` on the screen.
+    static func launch(web html: String, frame: [Double]) async throws {
+        let environment = [
+            "BASELINE_URL": "data:text/html;base64,\(Data(html.utf8).base64EncodedString())",
+            "BASELINE_WEB_FRAME": frame.map { "\($0)" }.joined(separator: ","),
+        ]
+        try await open("\(try variable("SIM_USE_E2E_DEVICE_BUNDLE")) --launch-arg screen=baseline-web", environment: environment)
+    }
+
+    /// `app` is a bundle identifier and the arguments for the app.
+    static func open(_ app: String, environment: [String: String] = [:]) async throws {
+        let variables = environment.isEmpty ? "" : "--environment-variables '\(String(decoding: try JSONEncoder().encode(environment), as: UTF8.self))'"
         _ = try await CommandRunner.run("""
         xcrun devicectl device process launch --terminate-existing --quiet --timeout 30 \
-        --device '\(try variable("DEVICE_UDID"))' -- \(bundle) --launch-arg screen=baseline-touch-record
+        \(variables) --device '\(try variable("DEVICE_UDID"))' -- \(app)
         """, timeout: 60)
-        try await Task.sleep(for: .seconds(1.5))
-        try await waitUntil("the touch scene is open") { try await touches().isEmpty }
-        _ = try await scene()
     }
 
     private static func file(_ path: String) async throws -> Data {
@@ -138,12 +168,12 @@ enum IOSDeviceE2E {
     }
 
     /// The places of the elements, after the scene has the size of the screen.
-    static func scene() async throws -> Scene {
+    static func scene(_ name: String = "touch-record") async throws -> Scene {
         try await waitUntil("the scene has its layout") {
-            let scene = try JSONDecoder().decode(Scene.self, from: try await file("touch-record/truth.json"))
+            let scene = try JSONDecoder().decode(Scene.self, from: try await file("\(name)/truth.json"))
             return try await interface().size == scene.screen
         }
-        return try JSONDecoder().decode(Scene.self, from: try await file("touch-record/truth.json"))
+        return try JSONDecoder().decode(Scene.self, from: try await file("\(name)/truth.json"))
     }
 
     // MARK: Orientation

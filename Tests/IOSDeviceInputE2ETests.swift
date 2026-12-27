@@ -16,25 +16,33 @@ struct IOSDeviceInputE2ETests {
         }
     }
 
-    // Each step in this order is a turn by 90 degrees.
-    @Test("a tap arrives at its point", arguments: IOSDeviceE2E.Orientation.allCases)
-    func tap(orientation: IOSDeviceE2E.Orientation) async throws {
-        // An iPhone refuses to be turned by a command: --manual covers it.
-        guard try E2E.isPad() || orientation == .portrait else { return }
+    @Test("a tap arrives at its point")
+    func tap() async throws {
         try await E2E.launch()
-        if try E2E.isPad() { try await E2E.turn(to: orientation) }
+        try await tapAndCheck()
+    }
+
+    // Each step in this order is a turn by 90 degrees.
+    @Test("a tap arrives at its point after a turn", .needsTurnByCommand, arguments: IOSDeviceE2E.Orientation.turned)
+    func tapAfterTurn(orientation: IOSDeviceE2E.Orientation) async throws {
+        try await E2E.launch()
+        try await E2E.turn(to: orientation)
+        try await tapAndCheck()
+        try await E2E.turn(to: .portrait)
+    }
+
+    private func tapAndCheck() async throws {
         let targets = points(in: try await E2E.interface().size)
         for target in targets { try await E2E.run("tap -x \(target.x) -y \(target.y)") }
 
         let touches = try await E2E.touches()
         for phase in ["down", "up"] {
             let arrived = touches.filter { $0.phase == phase }.map(\.point)
-            try #require(arrived.count == targets.count, "\(phase): \(arrived)")
+            try #require(arrived.count == targets.count, "\(phase): \(touches.map { "\($0.phase) \($0.x),\($0.y)" })")
             for (target, point) in zip(targets, arrived) {
                 #expect(point.error(to: target) <= 1, "\(phase): sent \(target), arrived \(point)")
             }
         }
-        if try E2E.isPad() { try await E2E.turn(to: .portrait) }
     }
 
     @Test("--point is the same as -x and -y")
@@ -81,12 +89,21 @@ struct IOSDeviceInputE2ETests {
         }
     }
 
-    @Test("a point from a screenshot, divided by the scale, is the point to tap",
-          arguments: [IOSDeviceE2E.Orientation.portrait, .landscapeLeft])
-    func screenshotPoint(orientation: IOSDeviceE2E.Orientation) async throws {
-        guard try E2E.isPad() || orientation == .portrait else { return }
+    @Test("a point from a screenshot, divided by the scale, is the point to tap")
+    func screenshotPoint() async throws {
         try await E2E.launch()
-        if try E2E.isPad() { try await E2E.turn(to: orientation) }
+        try await tapMarkOfScreenshot()
+    }
+
+    @Test("a point from a screenshot in landscape is the point to tap", .needsTurnByCommand)
+    func screenshotPointAfterTurn() async throws {
+        try await E2E.launch()
+        try await E2E.turn(to: .landscapeLeft)
+        try await tapMarkOfScreenshot()
+        try await E2E.turn(to: .portrait)
+    }
+
+    private func tapMarkOfScreenshot() async throws {
         let scene = try await E2E.scene()
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString).png").path
         defer { try? FileManager.default.removeItem(atPath: path) }
@@ -101,14 +118,12 @@ struct IOSDeviceInputE2ETests {
         let shown = try #require(scene.elements.first { $0.id == "mark" }).center
         let down = try #require(try await E2E.touches().first { $0.phase == "down" })
         #expect(down.point.error(to: shown) <= 1, "the mark is at \(shown), the tap arrived at \(down.point)")
-        if try E2E.isPad() { try await E2E.turn(to: .portrait) }
     }
 
     /// After a turn by 180 degrees an iPad often keeps the old orientation of
     /// its display. A tap must then be refused, and never go to the opposite point.
-    @Test("after half a turn a tap is refused or arrives at its point")
+    @Test("after half a turn a tap is refused or arrives at its point", .needsTurnByCommand)
     func halfTurn() async throws {
-        guard try E2E.isPad() else { return }
         try await E2E.launch()
         var orientation = E2E.Orientation.portrait
         try await E2E.turn(to: orientation)
@@ -159,12 +174,15 @@ struct IOSDeviceInputE2ETests {
 }
 
 /// Needs a person at the device: `make e2e-device ARGS=--manual`.
-@Suite("Physical device input by hand", .serialized, .enabled(if: isManualDeviceE2EEnabled))
+@Suite("Physical device input by hand", .serialized, .enabled(if: isManualDeviceE2EEnabled, "Needs a person at the device: --manual."))
 struct IOSDeviceManualE2ETests {
     typealias E2E = IOSDeviceE2E
 
-    private func ask(_ text: String) {
-        FileHandle.standardError.write(Data("\n>>> \(text)\n\n".utf8))
+    private func ask(_ text: String) throws {
+        let prompts = try FileHandle(forWritingTo: URL(fileURLWithPath: try E2E.variable("SIM_USE_E2E_DEVICE_PROMPTS")))
+        defer { try? prompts.close() }
+        try prompts.seekToEnd()
+        try prompts.write(contentsOf: Data("\n>>> \(text)\n\n".utf8))
     }
 
     private func isLocked() async throws -> Bool {
@@ -179,18 +197,18 @@ struct IOSDeviceManualE2ETests {
     @Test("a locked device is refused")
     func locked() async throws {
         try await E2E.launch()
-        ask("Lock the device.")
+        try ask("Lock the device.")
         try await E2E.waitUntil("the device is locked", timeout: 60) { try await isLocked() }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_locked")
         #expect(try await E2E.refusal("button home").code == "device_locked")
-        ask("Unlock the device.")
+        try ask("Unlock the device.")
         try await E2E.waitUntil("the device is unlocked", timeout: 60) { try await !isLocked() }
     }
 
     @Test("a device that is turned by hand gets the tap at its point", arguments: ["landscape-left", "landscape-right"])
     func turned(orientation: String) async throws {
         try await E2E.launch()
-        ask("Turn the device by hand until the Playground is in \(orientation).")
+        try ask("Turn the device by hand until the Playground is in \(orientation).")
         try await E2E.waitUntil("the Playground is in \(orientation)", timeout: 60) {
             try await E2E.interface().orientation == orientation
         }
@@ -209,10 +227,10 @@ struct IOSDeviceManualE2ETests {
     @Test("a device without a cable is refused")
     func unplugged() async throws {
         try await E2E.launch()
-        ask("Unplug the cable, and do not lock the device. It must be on the same Wi-Fi network as this Mac.")
+        try ask("Unplug the cable, and do not lock the device. It must be on the same Wi-Fi network as this Mac.")
         try await E2E.waitUntil("the device is connected by Wi-Fi", timeout: 60) { try await transport() == "localNetwork" }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_not_wired")
-        ask("Connect the cable again.")
+        try ask("Connect the cable again.")
         try await E2E.waitUntil("the device is connected by cable", timeout: 60) { try await transport() == "wired" }
         #expect(try await E2E.touches().isEmpty)
         try await E2E.run("tap -x 200 -y 400")

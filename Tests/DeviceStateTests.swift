@@ -10,7 +10,7 @@ struct DeviceStateTests {
     private func details(transport: String = "wired", address: String = "fd30::1", type: String = "iPad") -> Data {
         Data("""
         {"result":{"properties":{
-          "connection":{"transportType":"\(transport)","tunnelIPAddress":"\(address)"},
+          "connection":{"transportType":"\(transport)","tunnelIPAddressString":"\(address)"},
           "hardware":{"deviceType":"\(type)"},
           "software":{"osVersionNumber":{"stringValue":"26.7.4"}}}}}
         """.utf8)
