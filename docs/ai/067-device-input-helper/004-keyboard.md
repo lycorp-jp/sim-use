@@ -55,3 +55,17 @@ has a five-second limit. A timeout is not evidence of a failed send.
 The clipboard check uses the same lock and exact byte comparison as the
 simulator, but only the CoreDevice transport. A prompt is not accepted by
 the command. An app button called Allow Paste alone is not a prompt.
+
+## Input language on iPadOS 26.7.4
+
+The empty web field returned an empty string before and after it got focus.
+One first read after focus took 6.88 seconds. This can add to the time before
+input. The five-second deadline applies only to the read after input.
+
+A test build of the Playground reported `textInputMode.primaryLanguage` on
+the first responder. With `zh-Hans`, both a web field and a native text
+field inserted U+2006 between the letters and digits in `Hello123`. Both
+commands failed with `text_mismatch` at character 6. The native field with
+an ASCII keyboard reported `en-US` and received the eight characters. The
+web test uses letters only to check insertion. The unit test for a mismatch
+covers the extra space. The command does not change the input language.

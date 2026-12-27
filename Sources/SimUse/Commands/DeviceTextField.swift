@@ -79,7 +79,7 @@ struct DeviceTextField {
         let expected = old + text
         let first = zip(expected, new).prefix { $0 == $1 }.count + 1
         let hint = paste ? "Check the field and any permission prompt with `sim-use ui`. Do not paste again." :
-            "Inspect the field with `sim-use ui` before you continue. Use a US keyboard or `paste` for input methods that change the text."
+            "Inspect the field with `sim-use ui` first. Some non-English keyboards insert a space between letters and digits. Switch to an English keyboard on the device or use `paste`."
         throw DeviceTextFailure("text_mismatch",
             "Input sent. Expected \(expected.count) characters, read \(new.count). First difference from an append at character \(first).", hint)
     }

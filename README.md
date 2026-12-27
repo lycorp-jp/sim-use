@@ -952,7 +952,7 @@ printf '%s' 'こんにちは 🌱' | sim-use paste --stdin --device "$UDID"
 sim-use keyboard-state --device "$UDID"  # soft or hidden
 ```
 
-* `type` accepts up to 1024 printable US ASCII characters. Each sequence holds 62 characters, with a character that needs Shift counting twice. The command validates the whole input first. If a sequence fails, it stops, checks how much arrived if possible and exits with an error. It never switches the device keyboard. A non-US layout or an input method can change the result.
+* `type` accepts up to 1024 printable US ASCII characters. Each sequence holds 62 characters, with a character that needs Shift counting twice. The command validates the whole input first. If a sequence fails, it stops, checks how much arrived if possible and exits with an error. It never switches the device keyboard. Some non-English keyboards insert a space between letters and digits. Switch to an English keyboard on the device or use `paste`.
 * `paste` writes UTF-8 text to the **device clipboard** and sends Command-V once. The clipboard can sync to your Mac and other devices. The old content is not restored, even on failure. Use the `devicectl` of Xcode 27 with pasteboard support. There is no `--replace`, menu or explicit target on a device. Both commands accept an argument, `--file` or `--stdin`.
 * If `paste_permission` reports a prompt, **Command-V has already been sent**. Check the prompt with `ui`. If you intend to allow it, `tap` the Allow Paste button, then read the field. Do not repeat `paste`.
 * `keyboard-state` detects software keys. Device Hub can hide them even when a field has focus.

@@ -33,7 +33,7 @@ sim-use button home --device <UDID>
 
 Check `sim-use type --help` for physical device support first. Tap the field and look for `focused` in `ui`. Only the reader with positions supports text. Keep focus unchanged and run one input command at a time.
 
-- `type` accepts up to 1024 printable US ASCII characters. The keyboard layout and input method can change the text. Use `paste` for Unicode. Both accept `--stdin` or `--file`.
+- `type` accepts up to 1024 printable US ASCII characters. Some non-English keyboards insert a space between letters and digits. Switch to an English keyboard on the device or use `paste`. Use `paste` for Unicode. Both accept `--stdin` or `--file`.
 - `paste` overwrites the device clipboard. It can sync to the Mac and other devices. Do not paste secrets. No `--replace` or menu options. On `paste_permission`, Command-V was sent: use `ui` to inspect the prompt. If authorized, `tap` Allow Paste, then read the field. **Do not send Paste again.**
 - Check `data.verification` in JSON. Only `matched` confirms the insertion. Secure fields, web fields without values, a read timeout and `--no-wait` can return success without verification. If input fails after a partial send, inspect the field first. Never replay blindly.
 - `keyboard-state` reports `soft` or `hidden`. Device Hub can hide the software keyboard while a field still accepts input.

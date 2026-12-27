@@ -35,6 +35,9 @@ struct DeviceTextTests {
             Issue.record("The input method changed the text")
         } catch let failure as DeviceTextFailure {
             #expect(!failure.localizedDescription.contains("Hello"))
+            let hint = try #require(failure.hint)
+            #expect(hint.contains("space between letters and digits"))
+            #expect(hint.contains("English keyboard") && hint.contains("`paste`"))
             #expect(["8", "9", "6"].allSatisfy { failure.localizedDescription.contains($0) })
         }
     }
