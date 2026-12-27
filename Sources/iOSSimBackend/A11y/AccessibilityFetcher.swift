@@ -395,6 +395,7 @@ public struct AccessibilityFetcher {
 
         var tree = recovered.tree
         var webAdvisory: CommandAdvisory?
+        var linkSearch = WebControlRecovery.Search()
         var uncorrectedWeb = recovered.uncorrectedWeb
         if maxProbes > 0, !recovered.hasMovedFrames, let roots = tree as? [[String: Any]], let display = rawDisplayFrame(in: roots) {
             let completed = try await WebControlRecovery.complete(
@@ -404,6 +405,7 @@ public struct AccessibilityFetcher {
             uncorrectedWeb.formUnion(completed.uncorrectedWeb)
             tree = completed.roots as NSArray
             webAdvisory = completed.advisory
+            linkSearch = completed.search
             perf.note("web controls listed=\(completed.listed) added=\(completed.added)")
             perf.stage("web controls")
         }
@@ -441,9 +443,10 @@ public struct AccessibilityFetcher {
            let input = LandscapeInputView(roots: roots, display: rootFrame) {
             tree = [try await input.place(roots[0], using: calibration, probe: recoveryProbe)] as NSArray
         }
-        let advisory = CollapsedAddressBar.advisory(
+        let primary = CollapsedAddressBar.advisory(
             barAdvisory, remote: remoteAdvisory, others: [recovered.advisory, webAdvisory, cutOffAdvisory]
         )
+        let advisory = CommandAdvisory.merged([primary, linkSearch.advisory].compactMap { $0 })
         let data = try serializeAccessibilityInfo(tree)
         perf.stage("serialize")
         if let report = deepReport {
@@ -455,9 +458,9 @@ public struct AccessibilityFetcher {
             data: data, calibration: calibration, advisory: advisory, routing: routing,
             displayTag: displayTag, deepRead: deepReport, leftOut: leftOut, hiddenBelow: hiddenBelow
         )
-        if !uncorrectedWeb.isEmpty {
+        if !uncorrectedWeb.isEmpty || !linkSearch.interiors.isEmpty {
             let bounds = interfaceSize.map { CGRect(origin: .zero, size: $0) } ?? rawDisplayFrame(in: rawRoots(of: info))
-            answer.webCheck = WebTargetCheck(pids: uncorrectedWeb, display: bounds ?? .zero, probe: recoveryProbe)
+            answer.webCheck = WebTargetCheck(pids: uncorrectedWeb, display: bounds ?? .zero, interiors: linkSearch.interiors, probe: recoveryProbe)
         }
         return answer
     }
@@ -475,9 +478,14 @@ public struct AccessibilityFetcher {
             guard let app = try client.frontmostApplication(display: 0), Int(app.pid) == appPid else { return .init() }
             let visible = try client.guestAttribute(WebControlRecovery.visibleElementsAttribute, of: app) as? [AXPTranslationObject] ?? []
             return try WebControlRecovery.listing(of: visible.filter { Int($0.pid) != appPid }) { element in
-                let values = try client.values([.frame, .role], of: element)
-                guard let frame = (values?[.frame] as? NSValue)?.rectValue, let role = values?[.role] as? NSNumber else { return nil }
-                return .init(pid: Int(element.pid), frame: frame, isText: role.intValue == WebControlRecovery.staticTextRole)
+                guard let values = try client.values([.frame, .role, .traits, .label, .identifier, .isRemoteElement], of: element),
+                      let frame = (values[.frame] as? NSValue)?.rectValue, let role = values[.role] as? NSNumber else { return nil }
+                var control = WebControlRecovery.Element(pid: Int(element.pid), frame: frame, isText: role.intValue == WebControlRecovery.staticTextRole)
+                if role.intValue == WebControlRecovery.linkRole {
+                    let node = AccessibilityTreeReader.dictionary(values, pid: element.pid, includeRaw: false)
+                    control.link = WebControlRecovery.Link.identity(of: node)
+                }
+                return control
             }
         }
     }

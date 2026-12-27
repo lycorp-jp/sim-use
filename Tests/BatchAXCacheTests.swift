@@ -195,15 +195,21 @@ struct BatchAXCacheStepParserTests {
         let fetcher = FakeAXFetcher(tree: try JSONDecoder().decode([AccessibilityElement].self, from: data))
         let context = makeContext(policy: .perBatch, fetcher: fetcher)
         _ = try await context.accessibilityRoots(logger: quietLogger)
-        var probes = 0
-        context.webCheck = WebTargetCheck(pids: [2], display: CGRect(x: 0, y: 0, width: 402, height: 874)) { _ in
-            probes += 1
+        var probes: [CGPoint] = []
+        context.webCheck = WebTargetCheck(pids: [2], display: CGRect(x: 0, y: 0, width: 402, height: 874)) { point in
+            probes.append(point)
             return nil
         }
+        let frame = CGRect(x: 42, y: 120, width: 180, height: 21.042)
         for _ in 0..<2 {
+            probes.removeAll()
             await #expect(throws: WebTargetCheck.Failure.self) { try await parseTap(label: "Page", context: context) }
+            // Each step checks the centre again. Two empty alternatives
+            // leave too few probes to verify a three-point interval.
+            #expect(probes.first == CGPoint(x: frame.midX, y: frame.midY))
+            #expect(probes.count == 3)
+            #expect(probes.allSatisfy { frame.contains($0) })
         }
-        #expect(probes == 2)
         #expect(fetcher.fetchCount == 1)
     }
 

@@ -9,14 +9,15 @@ import SimUseCore
 /// the points of a grid, and a small control can be between two points. The app
 /// also has a flat list of its visible elements, with those of the web page. A
 /// control from the list that no element of the tree matches gets a hit-test at
-/// its centre, where a tap by reference touches it.
+/// its centre. For links an empty centre can still leave part of the link usable.
 @MainActor
 enum WebControlRecovery {
     /// iOS gives the elements that are visible on the screen. Attribute 2095 has
     /// all elements of the page, but it takes seconds on a long one.
     static let visibleElementsAttribute = 3015
 
-    /// The number of the role of a text.
+    /// Role codes in the translation framework.
+    static let linkRole = 8
     static let staticTextRole = 14
 
     /// Each element costs a request. The densest page that was measured shows 389, on the largest iPad.
@@ -27,16 +28,55 @@ enum WebControlRecovery {
         message: "This web page shows more than \(limit) elements, and only the first \(limit) were checked. If a control is not in the outline, take a screenshot and tap with coordinates."
     )
 
+    struct Link: Equatable {
+        let label: String
+        let identifier: String?
+
+        @MainActor static func identity(of node: [String: Any]) -> Link? {
+            guard node["role"] as? String == "AXLink", WebControlRecovery.isWebContent(node),
+                  let label = node["AXLabel"] as? String, !label.isEmpty else { return nil }
+            return Link(label: label, identifier: node["AXUniqueId"] as? String)
+        }
+    }
+
     struct Element {
         /// The process that owns the element.
         let pid: Int
         let frame: CGRect
         let isText: Bool
+        var link: Link?
     }
 
     struct Listing {
         var elements: [Element] = []
         var isComplete = true
+    }
+
+    /// Shared by the links in one visible list.
+    final class Search {
+        private var remaining = 16
+        var interiors: [WebLinkInterior] = []
+        private var incomplete = false
+
+        @MainActor
+        func find(
+            _ link: Link, in frame: CGRect, display: CGRect, probe: CollapsedChildrenRecovery.PointProbe
+        ) async throws -> (node: [String: Any], point: CGPoint)? {
+            for point in WebLinkInterior.candidates(in: frame, display: display) {
+                guard remaining > 0 else { incomplete = true; break }
+                remaining -= 1
+                guard let node = try await WebLinkInterior.hit(point, using: probe) else { continue }
+                // Another control can cover the link. Do not search past it.
+                guard Link.identity(of: node) == link else { break }
+                return (node, point)
+            }
+            return nil
+        }
+
+        var advisory: CommandAdvisory? {
+            guard incomplete else { return nil }
+            return CommandAdvisory(kind: .webElementLimit, message: "Some web links may be missing because the limit for checking alternate points was reached.")
+        }
     }
 
     struct Result {
@@ -45,6 +85,7 @@ enum WebControlRecovery {
         var listed = 0
         var added = 0
         var uncorrectedWeb: Set<Int> = []
+        var search = Search()
     }
 
     /// Adds the missed controls to `roots`. A list that cannot be read leaves `roots` as they are.
@@ -63,8 +104,9 @@ enum WebControlRecovery {
             try Task.checkCancellation()
             let listing = try await list()
             var risks: Set<Int> = []
+            let search = Search()
             let added = try await missing(
-                from: roots, elements: listing.elements, display: display, transform: transform, probe: probe
+                from: roots, elements: listing.elements, display: display, transform: transform, search: search, probe: probe
             ).filter { node in
                 guard let pid = (node["pid"] as? NSNumber)?.intValue, unplaced.contains(pid) else { return true }
                 guard isWebContent(node) else { return false }
@@ -79,7 +121,7 @@ enum WebControlRecovery {
             let advisory = listing.isComplete ? nil : limitAdvisory
             return Result(
                 roots: completed, advisory: risks.isEmpty ? advisory : WebLinkPlacement.warning,
-                listed: listing.elements.count, added: added.count, uncorrectedWeb: risks)
+                listed: listing.elements.count, added: added.count, uncorrectedWeb: risks, search: search)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -115,6 +157,7 @@ enum WebControlRecovery {
         elements: [Element],
         display: CGRect,
         transform: WebLinkPlacement.Transform? = nil,
+        search: Search = Search(),
         probe: CollapsedChildrenRecovery.PointProbe
     ) async throws -> [[String: Any]] {
         var known: [CGRect] = []
@@ -132,18 +175,30 @@ enum WebControlRecovery {
             let frame = placement?.corrected(element.frame) ?? element.frame
             let centre = CGPoint(x: frame.midX, y: frame.midY)
             guard !frame.isEmpty, display.contains(centre), !known.contains(where: { isSame($0, frame) }) else { continue }
-            try Task.checkCancellation()
-            var answer: [String: Any]?
+            let raw: [String: Any]
+            var interior: CGPoint?
             do {
-                answer = try await probe(centre).map { placement?.apply($0) ?? $0 }
+                if let node = try await WebLinkInterior.hit(centre, using: probe) {
+                    raw = node
+                } else {
+                    guard let link = element.link,
+                          let hit = try await search.find(link, in: frame, display: display, probe: probe) else { continue }
+                    raw = hit.node
+                    interior = hit.point
+                }
             } catch is CancellationError {
                 throw CancellationError()
-            } catch {}
+            } catch { continue }
             // Another element at the centre covers this one, and a tap would go to it. The page can
             // also have changed after the list was read.
-            guard var hit = answer, let found = CollapsedChildrenRecovery.rect(of: hit), isSame(found, frame),
+            var hit = placement?.apply(raw) ?? raw
+            guard let found = CollapsedChildrenRecovery.rect(of: hit), isSame(found, frame),
                   (hit["pid"] as? NSNumber)?.intValue == element.pid,
                   let role = hit["role"] as? String, role != "AXStaticText" else { continue }
+            if let point = interior {
+                guard found.contains(point), let rawFrame = CollapsedChildrenRecovery.rect(of: raw) else { continue }
+                search.interiors.append(WebLinkInterior(pid: element.pid, frame: found, rawFrame: rawFrame, point: point))
+            }
             hit["synthesized"] = true
             hit["children"] = [[String: Any]]()
             added.append(hit)

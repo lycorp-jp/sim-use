@@ -6,6 +6,7 @@ import SimUseCore
 struct WebTargetCheck {
     let pids: Set<Int>
     let display: CGRect
+    var interiors: [WebLinkInterior] = []
     let probe: CollapsedChildrenRecovery.PointProbe
 
     struct Failure: LocalizedError, HintProviding {
@@ -14,16 +15,21 @@ struct WebTargetCheck {
     }
 
     func point(for target: AccessibilityElement, query: AccessibilityQuery? = nil) async throws -> CGPoint? {
-        guard let pid = target.pid, pids.contains(pid), target.traits?.contains("WebContent") == true else { return nil }
-        guard let frame = target.frame, let role = target.type, !target.displayName.isEmpty || target.normalizedUniqueId != nil,
+        guard let pid = target.pid, target.traits?.contains("WebContent") == true else { return nil }
+        let rect = target.frame.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+        let saved = interiors.first { $0.pid == pid && $0.frame == rect && target.type == "Link" }
+        guard saved != nil || pids.contains(pid) else { return nil }
+        guard let frame = rect, let role = target.type, !target.displayName.isEmpty || target.normalizedUniqueId != nil,
               frame.height >= 6, frame.width > 0 else { throw Failure() }
-        let x = frame.x + frame.width / 2
-        let y = frame.y + frame.height / 2
-        func matches(_ y: CGFloat) async throws -> Bool {
-            try Task.checkCancellation()
-            let point = CGPoint(x: x, y: y)
-            // No response is not a boundary. Require a real element on both sides.
-            guard display.contains(point), let node = try? await probe(point) else { throw Failure() }
+        let x = frame.midX, y = frame.midY
+        let margin = max(2.5, min(frame.height / 5, 5))
+        func hit(_ point: CGPoint) async throws -> [String: Any]? {
+            guard display.contains(point) else { throw Failure() }
+            do { return try await WebLinkInterior.hit(point, using: probe) }
+            catch is CancellationError { throw CancellationError() }
+            catch { throw Failure() }
+        }
+        func sameTarget(_ node: [String: Any]) -> Bool {
             guard (node["pid"] as? NSNumber)?.intValue == pid, WebControlRecovery.isWebContent(node),
                   node["role"] as? String == "AX" + role,
                   let rect = CollapsedChildrenRecovery.rect(of: node) else { return false }
@@ -34,10 +40,24 @@ struct WebTargetCheck {
             if case .value = query, value != target.normalizedValue { return false }
             let name = label?.isEmpty == false ? label : value
             return (name ?? "") == target.displayName && id == target.normalizedUniqueId
-                && rect == CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+                && rect == (saved?.rawFrame ?? frame)
         }
-        var inside: CGFloat?
-        for step in [0.0, -0.65, 0.65, -1.3] {
+        func matches(_ y: CGFloat) async throws -> Bool {
+            // No response is not a boundary. Require a real element on both sides.
+            guard let node = try await hit(CGPoint(x: x, y: y)) else { throw Failure() }
+            return sameTarget(node)
+        }
+
+        if let saved {
+            return try await verifiedInterior([saved.point], in: frame, margin: margin, hit: hit, matches: sameTarget)
+        }
+        guard let centre = try await hit(CGPoint(x: x, y: y)) else {
+            guard role == "Link" else { throw Failure() }
+            return try await verifiedInterior(WebLinkInterior.candidates(in: frame, display: display),
+                                              in: frame, margin: margin, hit: hit, matches: sameTarget)
+        }
+        var inside: CGFloat? = sameTarget(centre) ? y : nil
+        for step in [-0.65, 0.65, -1.3] where inside == nil {
             let candidate = y + step * frame.height
             if try await matches(candidate) { inside = candidate; break }
         }
@@ -45,7 +65,6 @@ struct WebTargetCheck {
         // A verified interior is sufficient. White space outside a zoomed
         // control can have no AX object, even on a page that never scrolled.
         if inside == y {
-            let margin = max(2.5, min(frame.height / 5, 5))
             if try await matches(y - margin), try await matches(y + margin) {
                 return CGPoint(x: x, y: y)
             }
@@ -64,5 +83,35 @@ struct WebTargetCheck {
         let middle = (upper + lower) / 2
         guard lower - upper >= 5, try await matches(middle) else { throw Failure() }
         return CGPoint(x: x, y: middle)
+    }
+
+    /// Prove three points in the same link. If a neighbour occupies one
+    /// side, extend the interval on the other side and reuse both matching
+    /// hits. Never use a gap as evidence for a boundary.
+    private func verifiedInterior(
+        _ candidates: [CGPoint], in frame: CGRect, margin: CGFloat,
+        hit: (CGPoint) async throws -> [String: Any]?, matches: ([String: Any]) -> Bool
+    ) async throws -> CGPoint {
+        var remaining = 4
+        for point in candidates {
+            guard remaining >= 3 else { break }
+            remaining -= 1
+            guard let node = try await hit(point) else { continue }
+            guard matches(node) else { throw Failure() }
+            func confirms(_ delta: CGFloat) async throws -> Bool {
+                let other = CGPoint(x: point.x, y: point.y + delta)
+                guard frame.contains(other), display.contains(other), remaining > 0 else { return false }
+                remaining -= 1
+                guard let node = try await hit(other) else { return false }
+                return matches(node)
+            }
+            let above = try await confirms(-margin)
+            let below = try await confirms(margin)
+            if above && below { return point }
+            let step = above ? -margin : margin
+            guard above || below, try await confirms(2 * step) else { throw Failure() }
+            return CGPoint(x: point.x, y: point.y + step)
+        }
+        throw Failure()
     }
 }

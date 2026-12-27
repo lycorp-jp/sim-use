@@ -293,7 +293,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                             for: payload.udid, point: point, logger: logger, includeRaw: false, deepRead: deepReadMode)
                     }
                     let point = touch == .activation ? (x: match.touchX, y: match.touchY) : (x: match.x, y: match.y)
-                    if let check = observation.webCheck {
+                    if let check = observation.webCheck, !check.pids.isEmpty || match.role == "Link" {
                         let roots = try await AccessibilityFetcher.roots(of: observation)
                         let elements = roots.flatMap { $0.flattened() }.filter { $0.type == match.role && CoveredTarget.isSame($0, match) }
                         guard elements.count == 1, let element = elements.first else { throw WebTargetCheck.Failure() }
@@ -302,7 +302,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                     } else {
                         resolvedPoint = (Double(point.x), Double(point.y))
                     }
-                    resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(point.x), \(point.y))"
+                    resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(resolvedPoint.x), \(resolvedPoint.y))"
                     calibration = observation.calibration
                     resolvedAdvisory = CommandAdvisory.merged([
                         observation.advisory,
@@ -403,7 +403,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 throw error
             }
 
-            resolvedDescription = "center of matched element at (\(resolvedPoint.x), \(resolvedPoint.y))"
+            resolvedDescription = "matched element at (\(resolvedPoint.x), \(resolvedPoint.y))"
         }
 
         // Second look at the session gate, now that selector resolution

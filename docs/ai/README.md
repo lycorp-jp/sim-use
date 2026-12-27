@@ -98,6 +98,7 @@ docs/ai/NNN-<slug>/
 | 066 | [json-usage-errors](066-json-usage-errors/000-plan.md) | 2026-12-26 | Give a wrong command line a `--json` envelope too (#125). |
 | 067 | [device-input-helper](067-device-input-helper/000-plan.md) | 2026-12-26 | Build and install a separate program that sends touch and button input to a physical iPhone or iPad. [Input at a point](067-device-input-helper/002-coordinate-input.md) |
 | 068 | [web-link-placement](068-web-link-placement/000-plan.md) | 2026-12-26 | Check the position of a web link after a scroll before sending a tap. |
+| 069 | [web-link-interior](069-web-link-interior/000-plan.md) | 2026-12-27 | Verify a reachable point inside a web link when its centre has no hit. |
 
 ## History
 
