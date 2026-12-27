@@ -2,6 +2,7 @@
 import AccessibilityPlatformTranslation
 import AppKit
 import FBSimulatorControl
+import IOSAccessibility
 @testable import iOSSimBackend
 import Testing
 
@@ -59,18 +60,18 @@ struct AccessibilityTreeReaderTests {
     func multipleTraits() {
         var attributes = values(role: 2)
         attributes[.traits] = (UInt64(1) << 63) | 9
-        let result = AccessibilityTreeReader.dictionary(attributes, pid: 7, includeRaw: true)
+        let result = ElementValues.dictionary(attributes, pid: 7, includeRaw: true)
         #expect(result["traits"] as? [String] == ["Button", "Selected", "Unknown"])
     }
 
     @Test("each value has its place in the dictionary")
     func allValues() throws {
-        let compact = AccessibilityTreeReader.dictionary(values(role: 2), pid: 7, includeRaw: false)
+        let compact = ElementValues.dictionary(values(role: 2), pid: 7, includeRaw: false)
         try #expect(text(compact) == """
         {"AXFrame":"{{1, 2.5}, {30, 40}}","AXLabel":"Save","AXUniqueId":"save","AXValue":3,"enabled":true,\
         "frame":{"height":40,"width":30,"x":1,"y":2.5},"pid":7,"role":"AXButton","traits":["Button"],"type":"Button"}
         """)
-        let raw = AccessibilityTreeReader.dictionary(values(role: 2), pid: 7, includeRaw: true)
+        let raw = ElementValues.dictionary(values(role: 2), pid: 7, includeRaw: true)
             .filter { compact[$0.key] == nil }
         try #expect(text(raw) == """
         {"content_required":false,"custom_actions":["Delete"],"help":"Saves","role_description":"\
@@ -80,7 +81,7 @@ struct AccessibilityTreeReaderTests {
 
     @Test("an element without values has nulls and not absent keys")
     func noValues() throws {
-        try #expect(text(AccessibilityTreeReader.dictionary([:], pid: 7, includeRaw: true)) == """
+        try #expect(text(ElementValues.dictionary([:], pid: 7, includeRaw: true)) == """
         {"AXFrame":"{{0, 0}, {0, 0}}","AXLabel":null,"AXUniqueId":null,"AXValue":null,"content_required":false,\
         "custom_actions":[],"enabled":false,"frame":{"height":0,"width":0,"x":0,"y":0},"help":null,"pid":7,\
         "role":null,"role_description":null,"subrole":null,"title":null,"traits":null,"type":null}
@@ -89,27 +90,27 @@ struct AccessibilityTreeReaderTests {
 
     @Test("the holder of remote content is a group, also with an unknown role", arguments: [0, 2, 99])
     func remoteHolder(role: Int) {
-        let result = AccessibilityTreeReader.dictionary(values(role: role, isRemote: true), pid: 7, includeRaw: false)
+        let result = ElementValues.dictionary(values(role: role, isRemote: true), pid: 7, includeRaw: false)
         #expect(result["role"] as? String == "AXGroup")
         #expect(result["type"] as? String == "Group")
     }
 
     @Test("an unknown role is null", arguments: [0, 22, 99])
     func unknownRole(role: Int) {
-        #expect(AccessibilityTreeReader.dictionary(values(role: role), pid: 7, includeRaw: false)["role"] is NSNull)
+        #expect(ElementValues.dictionary(values(role: role), pid: 7, includeRaw: false)["role"] is NSNull)
     }
 
     @Test("a label with attributes becomes plain text")
     func attributedLabel() {
         let label = NSAttributedString(string: "Save", attributes: [.font: NSFont.systemFont(ofSize: 12)])
-        #expect(AccessibilityTreeReader.dictionary(values(role: 2, label: label), pid: 7, includeRaw: false)["AXLabel"] as? String == "Save")
+        #expect(ElementValues.dictionary(values(role: 2, label: label), pid: 7, includeRaw: false)["AXLabel"] as? String == "Save")
     }
 
     @Test("the role description of the app comes before that of the role")
     func roleDescription() {
         var given = values(role: 2)
         given[.roleDescription] = "toggle"
-        #expect(AccessibilityTreeReader.dictionary(given, pid: 7, includeRaw: true)["role_description"] as? String == "toggle")
+        #expect(ElementValues.dictionary(given, pid: 7, includeRaw: true)["role_description"] as? String == "toggle")
     }
 
     // MARK: Requests

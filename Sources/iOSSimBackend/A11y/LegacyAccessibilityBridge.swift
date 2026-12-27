@@ -2,6 +2,7 @@
 import AccessibilityPlatformTranslation
 import FBSimulatorControl
 import Foundation
+import IOSAccessibility
 import SimUseCore
 
 /// The client type of the accessibility requests that a task makes.
@@ -57,7 +58,7 @@ extension Simulator {
         OperationStats.count { $0.otherReads += 1 }
         return try await withTranslatorClient { client in
             try await frontmostApplication(of: client, display: displayId) { root in
-                let frame = AccessibilityTreeReader.frame(in: try client.values([.frame], of: root) ?? [:])
+                let frame = ElementValues.frame(in: try client.values([.frame], of: root) ?? [:])
                 return (frame, hasFrame: frame != .zero)
             }.value
         }
@@ -92,7 +93,7 @@ extension Simulator {
                     // test-client root. A transient empty tree is not a crash.
                     let probe = TranslatorClient(device: device, clientType: 0)
                     let root = try probe.frontmostApplication(display: 0)
-                    if let root, AccessibilityTreeReader.frame(in: try probe.values([.frame], of: root) ?? [:]) != .zero {
+                    if let root, ElementValues.frame(in: try probe.values([.frame], of: root) ?? [:]) != .zero {
                         return
                     }
                     let services = try? await launchCtl.listServices()

@@ -2,6 +2,7 @@
 import AccessibilityPlatformTranslation
 import CoreSimulator
 import Foundation
+import IOSAccessibility
 import SimUseCore
 
 /// Sends requests of our own to the accessibility service of a simulator.
@@ -11,23 +12,7 @@ import SimUseCore
 /// lock for reads: a request as a test client changes how the app answers
 /// other reads.
 final class TranslatorClient {
-    /// The attribute numbers of `AXPTranslatorRequest`.
-    enum Attribute: UInt64 {
-        case activationPoint = 1
-        case children = 8
-        case customActions = 13
-        case frame = 21
-        case help = 23
-        case identifier = 25
-        case isEnabled = 27
-        case label = 33
-        case role = 45
-        case roleDescription = 46
-        case subrole = 51
-        case value = 53
-        case isRemoteElement = 66
-        case traits = 77
-    }
+    typealias Attribute = ElementAttribute
 
     private enum RequestType: UInt64 {
         case attribute = 2
