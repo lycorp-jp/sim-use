@@ -921,9 +921,11 @@ These work in every app and on the Home Screen. They need:
 
 Coordinates are **points** of the screen in its present orientation, with the origin at the top left. A screenshot of a physical device has pixels, so **divide its coordinates by the scale of the screen**: 2 on an iPad, 3 on most iPhones. For example, pixel (1200, 900) of an iPhone screenshot is point (400, 300). A point outside the screen is refused, and the hint has the scale.
 
-A tap takes about 2 s, because each command connects to the device again. An input must be shorter than 5 s. The position was measured on iOS 26 and 27; on other versions the command works but gives a warning.
+A tap takes about 2 s. An input must be shorter than 5 s. The position was measured on iOS 26 and 27; on other versions the command works but gives a warning.
 
-The input service of the device (`dtuhidd`) gets slower with each of these commands, and after some hundreds it loses short taps although the command succeeds. From the 150th input, each command gives the advisory `input_service_worn`, with the command that restarts the service. The service starts again with the next input. sim-use does not restart it itself, because that interrupts other programs that use it, such as Device Hub.
+The first input starts a helper process for the device. It stays for the next inputs, and ends after 10 minutes without one. `sim-use daemon status` and `sim-use daemon stop` include it. With `SIM_USE_NO_DAEMON=1` each input has a helper of its own.
+
+The helper stays because the input service of the device (`dtuhidd`) gets slower with each process that connects to it. After some hundreds it loses short taps, although the command succeeds. From the 150th connection, each command gives the advisory `input_service_worn`, with the command that restarts the service. The service starts again with the next input. sim-use does not restart it itself, because that interrupts other programs that use it, such as Device Hub.
 
 A command that cannot send its input safely sends nothing and fails. With `--json`, `code` has the reason:
 
@@ -992,6 +994,8 @@ No Node or npm needed — the SPA is bundled into the binary. Opens your browser
 ## Contributing
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for development setup, coding conventions, and the DCO sign-off every contribution needs.
+
+`make e2e-device` runs the input tests on a connected iPhone or iPad. `ARGS=--manual` adds the tests that need a person (lock, turn, unplug). Neither restarts the device. Only `ARGS=--restart` does: it runs on an iPad only, and a person must type `restart` in the terminal right before the test.
 
 
 ## Licence

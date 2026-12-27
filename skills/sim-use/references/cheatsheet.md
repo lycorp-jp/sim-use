@@ -241,7 +241,7 @@ sim-use ios key-combo --modifiers 227,225 --key 4     # Cmd+Shift+A
 
 1. Explicit `--device <UDID>` flag
 2. `$SIM_USE_DEVICE` environment variable
-3. The only live sim-use daemon under `/tmp/sim-use-<uid>/` (<1 ms)
+3. The only live sim-use daemon under `/tmp/sim-use-<uid>/` (<1 ms), without the input helper of a physical device
 4. The only simulator with `state == "Booted"` via `xcrun simctl list` (~150 ms)
 
 Edge cases:

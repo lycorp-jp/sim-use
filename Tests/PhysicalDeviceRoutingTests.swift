@@ -14,8 +14,9 @@ import Testing
 /// of this runs without hardware.
 @Suite("Physical iOS device routing")
 struct PhysicalDeviceRoutingTests {
-    /// Modern-shape UDID; no device with it is attached in CI.
-    static let physical = "00008130-00066D2A10EB8D3A"
+    /// Modern-shape UDID of no device, new for each run: a connected device,
+    /// or the files of an earlier run, cannot change a result.
+    static let physical = "00008130-FFFF" + (0..<12).map { _ in String("0123456789ABCDEF".randomElement()!) }.joined()
 
     // MARK: - Rejecting verbs
 
@@ -282,19 +283,23 @@ struct PhysicalDeviceRoutingTests {
 
     // MARK: - Daemon exclusion (#120 not landed)
 
-    @Test("a physical target never spawns a per-UDID daemon")
-    func physicalTargetStaysOutOfDaemon() async throws {
-        // The rejecting verb must run entirely in-process (#120 not
-        // landed); a daemon dispatch would auto-spawn and leave
-        // `<udid>.pid` under the runtime base. Guarded on prior state
-        // so a stale pidfile from unrelated local work can't flake it.
-        let pidFile = "/tmp/sim-use-\(getuid())/\(Self.physical).pid"
-        let existedBefore = FileManager.default.fileExists(atPath: pidFile)
-        _ = try await TestHelpers.runSimUseCommandAllowFailure(
-            "type hi --device \(Self.physical)"
-        )
-        if !existedBefore {
-            #expect(!FileManager.default.fileExists(atPath: pidFile))
+    /// The daemon that runs commands is only for simulators and Android. Input
+    /// at a point is not in the list: it has a helper process of its own, which
+    /// uses the same directory (see `ResidentHelperTests`).
+    @Test(
+        "a physical target never starts the command daemon",
+        arguments: ["type hi", "ui", "tap --label Save"]
+    )
+    func physicalTargetStaysOutOfDaemon(command: String) async throws {
+        let result = try await TestHelpers.runSimUseCommandAllowFailure("\(command) --device \(Self.physical)")
+        // `tap` reads the screen first, and stops when that read fails.
+        let failures = ["physical iOS device", "Nothing was sent"]
+        #expect(result.exitCode != 0 && failures.contains { result.output.contains($0) }, "\(command): \(result.output)")
+        // The log file is the reliable trace: a daemon that finds no target
+        // stops at once and removes its pidfile and socket.
+        let paths = DaemonPaths(udid: Self.physical)
+        for file in [paths.logfileURL, paths.pidfileURL, paths.socketURL] {
+            #expect(!FileManager.default.fileExists(atPath: file.path), "\(command) left \(file.path)")
         }
     }
 }

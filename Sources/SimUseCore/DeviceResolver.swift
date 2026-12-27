@@ -12,6 +12,7 @@ import Foundation
 ///      per-shell-session override. Setting both is a fast-fail.
 ///   3. Exactly one live sim-use daemon under `/tmp/sim-use-<uid>/` — the
 ///      "you've been working on this simulator already" steady-state path.
+///      The input helper of a physical device does not count.
 ///      Cost: <1 ms (a directory scan + a few stat() calls).
 ///   4. Exactly one simulator with `state == "Booted"` per
 ///      `xcrun simctl list devices booted -j`. Cost: ~150 ms (one
@@ -109,7 +110,10 @@ public struct DeviceResolver {
         // command in an agent session this hits and avoids the simctl fork.
         // A base directory that fails validation throws here: resolution
         // must not be steered by forged pidfiles in a pre-planted tree.
+        // The input helper of a physical device is in the same directory. It
+        // does not count: a physical device needs an explicit choice.
         let daemons = try DaemonPaths.enumerateLiveDaemons(baseDirectory: baseDirectory)
+            .filter { !PlatformRouter.looksLikePhysicalIOSDevice($0.udid) }
         if daemons.count == 1 {
             return daemons[0].udid
         }

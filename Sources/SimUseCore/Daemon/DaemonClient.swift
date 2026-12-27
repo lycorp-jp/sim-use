@@ -24,12 +24,33 @@ public enum DaemonClient {
     /// production callers leave it nil, tests pass an isolated directory.
     /// `transientRetryDelay` is the pause before the single
     /// `transient_booting` re-send (see `sendClassifiedRequest`).
+    /// `server` starts another program in place of `sim-use daemon start`.
+    /// After `readTimeout` without an answer the outcome is ambiguous.
     public static func invoke(
         command: String,
         args: [String],
         udid: String,
         baseDirectory: URL? = nil,
-        transientRetryDelay: TimeInterval = 1.0
+        transientRetryDelay: TimeInterval = 1.0,
+        server: DaemonExecutable? = nil,
+        readTimeout: TimeInterval? = nil
+    ) async throws -> Data {
+        try await invoke(
+            command: command, args: args, udid: udid, baseDirectory: baseDirectory,
+            transientRetryDelay: transientRetryDelay, server: server,
+            startTimeout: 5.0, readTimeout: readTimeout)
+    }
+
+    /// A server that is not ready after `startTimeout` got no request.
+    package static func invoke(
+        command: String,
+        args: [String],
+        udid: String,
+        baseDirectory: URL? = nil,
+        transientRetryDelay: TimeInterval = 1.0,
+        server: DaemonExecutable? = nil,
+        startTimeout: TimeInterval,
+        readTimeout: TimeInterval? = nil
     ) async throws -> Data {
         // Ignore SIGPIPE for the remainder of the process. Without it,
         // any write() on a socket whose peer has closed its read side
@@ -43,7 +64,7 @@ public enum DaemonClient {
         // Read once: the gate below and every request this call sends
         // must agree on the connection, so the daemon can refuse a
         // request the gate could not vet (see `connectionMismatchOutcome`).
-        let identity = connectionIdentity(for: udid)
+        let identity = server?.connectionIdentity ?? connectionIdentity(for: udid)
 
         var liveness = paths.filesystemLiveness()
         trace("invoke cmd=\(command) liveness=\(liveness)")
@@ -78,7 +99,8 @@ public enum DaemonClient {
                     args: args,
                     connectionIdentity: identity,
                     paths: paths,
-                    transientRetryDelay: transientRetryDelay
+                    transientRetryDelay: transientRetryDelay,
+                    readTimeout: readTimeout
                 )
             }
             do {
@@ -124,8 +146,8 @@ public enum DaemonClient {
 
         // No live daemon: spawn a detached one and wait for it.
         trace("spawning fresh daemon")
-        try spawnDaemon(udid: udid, paths: paths)
-        try await waitForSocket(paths: paths, timeout: 5.0)
+        try spawnDaemon(udid: udid, paths: paths, server: server)
+        try await waitForSocket(paths: paths, timeout: startTimeout)
         trace("socket ready after spawn")
 
         do {
@@ -134,7 +156,8 @@ public enum DaemonClient {
                 args: args,
                 connectionIdentity: identity,
                 paths: paths,
-                transientRetryDelay: transientRetryDelay
+                transientRetryDelay: transientRetryDelay,
+                readTimeout: readTimeout
             )
         } catch {
             // The fresh daemon can also drop the connection after
@@ -235,11 +258,12 @@ public enum DaemonClient {
         args: [String],
         connectionIdentity: String?,
         paths: DaemonPaths,
-        transientRetryDelay: TimeInterval
+        transientRetryDelay: TimeInterval,
+        readTimeout: TimeInterval?
     ) async throws -> Data {
         let request = DaemonRequest(cmd: command, args: args, connectionIdentity: connectionIdentity, stats: OperationStats.isRequested())
         do {
-            let response = try sendRequest(request, to: paths.socketURL.path)
+            let response = try sendRequest(request, to: paths.socketURL.path, readTimeout: readTimeout)
             trace("sendRequest OK \(response.count) bytes, classifying")
             return try classify(response: response)
         } catch let error as DaemonClientError {
@@ -254,7 +278,7 @@ public enum DaemonClient {
                 try await Task.sleep(nanoseconds: UInt64(cappedSeconds * 1_000_000_000))
             }
             try Task.checkCancellation()
-            let response = try sendRequest(request, to: paths.socketURL.path)
+            let response = try sendRequest(request, to: paths.socketURL.path, readTimeout: readTimeout)
             trace("retry sendRequest OK \(response.count) bytes, classifying")
             return try classify(response: response)
         }
@@ -501,14 +525,14 @@ public enum DaemonClient {
 
     // MARK: - Spawn
 
-    private static func spawnDaemon(udid: String, paths: DaemonPaths) throws {
-        guard let executablePath = Bundle.main.executablePath else {
+    private static func spawnDaemon(udid: String, paths: DaemonPaths, server: DaemonExecutable?) throws {
+        guard let executable = server?.url ?? Bundle.main.executablePath.map(URL.init(fileURLWithPath:)) else {
             throw DaemonClientError.cannotLocateExecutable
         }
 
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: executablePath)
-        task.arguments = ["daemon", "start", "--udid", udid]
+        task.executableURL = executable
+        task.arguments = server?.arguments ?? ["daemon", "start", "--udid", udid]
         task.standardInput = FileHandle(forReadingAtPath: "/dev/null")
 
         // Daemon stderr (incl. SimUseLogger output + SIM_USE_PERF timings) goes
@@ -549,6 +573,21 @@ public enum DaemonClient {
             try await Task.sleep(nanoseconds: 20_000_000) // 20 ms
         }
         throw DaemonClientError.spawnTimedOut(socket: paths.socketURL.path, waited: timeout)
+    }
+}
+
+/// A program other than sim-use that runs a `DaemonServer` for one device.
+public struct DaemonExecutable: Sendable {
+    public let url: URL
+    public let arguments: [String]
+    /// A running server with another identity is replaced. The program must
+    /// give the same value to its `DaemonServer`.
+    public let connectionIdentity: String
+
+    public init(url: URL, arguments: [String], connectionIdentity: String) {
+        self.url = url
+        self.arguments = arguments
+        self.connectionIdentity = connectionIdentity
     }
 }
 
