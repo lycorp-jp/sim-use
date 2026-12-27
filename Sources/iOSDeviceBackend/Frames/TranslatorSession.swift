@@ -30,7 +30,7 @@ final class TranslatorSession {
     ) throws {
         let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
         let (closed, closing) = AsyncStream<Never>.makeStream()
-        let connection = try DTXConnection(borrowing: descriptor) { event in
+        let connection = try DTXConnection(borrowing: descriptor, onEvent: { event in
             switch event {
             case .success(let event):
                 if event.selector == "processDataFromRemoteDevice:", let archive = event.arguments.first { continuation.yield(archive) }
@@ -38,7 +38,7 @@ final class TranslatorSession {
                 continuation.finish(throwing: error)
                 closing.finish()
             }
-        }
+        })
         let deadline = OSAllocatedUnfairLock(initialState: Self.limit(answerTime, end))
         (self.descriptor, self.connection, self.deadline, self.closed) = (descriptor, connection, deadline, closed)
         (self.answerTime, self.closeTime, self.end) = (answerTime, closeTime, end)
@@ -73,7 +73,7 @@ final class TranslatorSession {
     /// does not answer the next session for more than 10 seconds.
     func finish() async {
         watchdog.cancel()
-        let closeTime = end.map { min(closeTime, max($0 - .now, Self.shortestCloseTime)) } ?? closeTime
+        let closeTime = end.map { min(self.closeTime, max($0 - .now, Self.shortestCloseTime)) } ?? self.closeTime
         if (try? connection.post("clientNeedsAccessibility:", arguments: [.bool(false)])) != nil {
             // The device closes the connection when it is done.
             let limit = Task { [connection] in
