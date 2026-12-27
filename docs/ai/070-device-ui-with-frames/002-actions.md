@@ -147,6 +147,13 @@ the screen is read, thus before an input.
 - On a very long web page the watch usually ends at its limit.
 - The device can close a connection during a read. A command tries again in the time
   that it has.
+- **The service of the device can stop to answer.** This occurred one time, in the
+  first of two complete runs of the device tests, after more than an hour of tests
+  with one process of the service (`axauditd`). It took new connections but did not
+  answer, also not to a client that opened the directory. Each command then failed
+  and said that nothing was sent. The service did not recover in 5 minutes. After
+  `SIGKILL` it started again and answered at once. The cause is not known, and the
+  same sequence of commands did not repeat it.
 
 ## Decisions
 
