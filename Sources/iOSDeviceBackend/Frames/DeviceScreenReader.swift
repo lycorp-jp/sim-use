@@ -57,7 +57,7 @@ public enum DeviceScreenReader {
         }
         guard state.connection.transport == "wired" else {
             throw DeviceReadError(
-                code: "not_wired", errorDescription: "The device is not connected by cable. The screen was not read.",
+                code: "device_not_wired", errorDescription: "The device is not connected by cable. The screen was not read.",
                 hint: "Connect it with a cable, then run the command again.")
         }
         guard acceptsAnyVersion || verifiedVersions.contains(state.osVersion.components(separatedBy: ".")[0]) else {
