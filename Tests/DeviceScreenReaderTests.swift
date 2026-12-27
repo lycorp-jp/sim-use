@@ -381,6 +381,28 @@ struct DeviceScreenReaderTests {
         #expect(report == .init(added: 4, isComplete: false))
     }
 
+    /// The one that is missing can have the same name, so the choice is not safe.
+    @Test("no element is chosen from a page that is not complete", .timeLimit(.minutes(1)))
+    func chosenFromIncompletePage() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.elements[101] = ("Delete", [])
+        device.elements[103] = ("Delete", [])
+        var offered: [Int] = []
+        func choose() async throws {
+            _ = try await DeviceScreenReader.read(state: state(), connect: { try device.connect() }) { snapshot in
+                offered.append(String(decoding: snapshot.elements, as: UTF8.self).components(separatedBy: "\"Delete\"").count - 1)
+                return CoordinatePair(x: 270, y: 642)
+            }
+        }
+        try await choose()
+        #expect(offered == [2])
+
+        device.gone = [103]
+        await #expect { try await choose() } throws: { ($0 as? DeviceReadError)?.code == "web_page_incomplete" }
+        #expect(offered == [2])
+        #expect(device.sessions == ["start", "end", "start", "end"])
+    }
+
     @Test("a page that is not listed is found also when its first element went away", .timeLimit(.minutes(1)))
     func unlistedWebPageWithoutFirstElement() async throws {
         let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)

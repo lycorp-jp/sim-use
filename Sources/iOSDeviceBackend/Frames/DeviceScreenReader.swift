@@ -73,6 +73,13 @@ public enum DeviceScreenReader {
             let reader = FrameTreeReader(session: session, includeRaw: false)
             let snapshot = try Snapshot(
                 try await tree(from: root, isPoint: false, reader: reader), state: state, reconnected: reconnected)
+            // A missing element can have the name of the target, and the hit test cannot tell that.
+            guard snapshot.report.webPage?.isComplete != false else {
+                throw DeviceReadError(
+                    code: "web_page_incomplete",
+                    errorDescription: "Not all elements of the web page could be checked, so the target can be a different one than you mean. Nothing was sent.",
+                    hint: "Run the command again. If it fails again, take the point from `sim-use screenshot` and use `sim-use tap --point`.")
+            }
             let point = try portraitPoint(try choose(snapshot), on: state.screen)
             let hit = try await readFully { () -> [String: Any]? in
                 guard let element = try await session.hitTest(point) else { return nil }

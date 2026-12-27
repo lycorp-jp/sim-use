@@ -934,6 +934,7 @@ A command that cannot send its input safely sends nothing and fails. With `--jso
 | `stale_orientation` | An iPad reports two opposite orientations, which can occur after a turn by 180 degrees. The input could go to the opposite point. Turn the device by 90 degrees and back. |
 | `point_off_screen` | A point is outside the screen. |
 | `target_not_at_point` | A different element is at the touch point of the element. |
+| `web_page_incomplete` | Not all elements of a web page could be checked, so `tap` on an element could choose the wrong one of two with the same name. Tap again, or use `tap --point`. |
 | `target_changed` | The element that `--value` selected got a different value before the touch. |
 | `device_unreadable`, `input_failed` | The device did not answer, or refused the input. |
 | `unsupported_host`, `helper_missing`, `version_mismatch` | This Mac or this installation of sim-use cannot send input. |

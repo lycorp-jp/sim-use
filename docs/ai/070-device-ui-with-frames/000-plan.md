@@ -67,7 +67,9 @@ does not have the classes above. `SIM_USE_DEVICE_READ=audit` always uses it;
 `tap` with `#<id>`, a label, a value, a type or `--frame` uses one session for
 these steps:
 
-1. Read the screen, and select the element with the rules of the simulator.
+1. Read the screen, and select the element with the rules of the simulator. If a
+   web page is not complete, select nothing (`web_page_incomplete`): the missing
+   element can have the same name, and step 2 cannot tell that.
 2. Ask the device which element is at the touch point.
 3. Accept only the element, or a part of it, in the same process. If the point
    has a different element, send nothing (`target_not_at_point`). An element
