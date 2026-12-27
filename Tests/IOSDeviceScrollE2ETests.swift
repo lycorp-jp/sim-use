@@ -43,7 +43,7 @@ struct IOSDeviceScrollE2ETests {
         <script>for (let i = 0; i < 80; i++) document.write(`<p><button onclick="this.textContent='Done ${i}'">Item ${i}</button></p>`)</script>
         """, frame: [0, 100, 390, 600])
         try await E2E.run("wait --label 'Item 3' --timeout 15")
-        let output = try await E2E.run("scroll down --until 'Item 30' --timeout 50")
+        let output = try await E2E.run("scroll down --until 'Item 30' --in 0,100,390,600 --timeout 50")
         try await E2E.run("tap @\(try found(output)) --no-wait")
         try await E2E.run("wait --label 'Done 30' --timeout 10")
     }

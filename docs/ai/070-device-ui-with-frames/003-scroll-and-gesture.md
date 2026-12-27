@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Implemented |
 | **Anchor date** | 2026-12-28 |
-| **Related** | [000](000-plan.md), [002](002-actions.md), [054](../054-scroll-until.md) |
+| **Related** | [000](000-plan.md), [002](002-actions.md), [034](../034-scroll-until/) |
 
 ## Scroll
 
@@ -38,7 +38,24 @@ After a preset, the watch of [002](002-actions.md) gives the result.
 
 ## Measurements
 
-MEASURE
+Release build, iPad Pro 11 (iPadOS 26.7.4, cable), complete time of the command:
+
+| Command | Native screen | Web page, 120 buttons |
+| --- | --- | --- |
+| `scroll down` | 4.4 to 6.1 s | not measured |
+| `scroll --until`, target after 1 scroll | 6.0 to 7.1 s | 8.1 s |
+| `scroll --until`, target after 2 scrolls | not measured | 13.0 s |
+| `scroll --until`, no such target, end after 2 scrolls | 9.2 and 12.7 s | not measured |
+| `gesture scroll-up`, with the watch | 3.7 s | not measured |
+| `gesture scroll-up --no-wait` | 2.6 s | not measured |
+| `gesture pinch-in`, `pinch-out` | 3.7 and 4.3 s | not measured |
+| `gesture` from an edge | 3.4 to 3.6 s | not measured |
+
+So one more scroll costs 3 to 5 s, and the default limit of 15 s is sufficient for two or
+three scrolls. On the web page it ended after two, before a target that was farther
+away. Give `--timeout` for a long page.
+
+All four edge presets were sent and changed the screen.
 
 ## Limits
 
