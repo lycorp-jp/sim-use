@@ -59,6 +59,32 @@ struct DTXConnectionTests {
         #expect(closePeer(), "only the end of the peer ended the reader")
     }
 
+    /// A reader waits as long as its session is open. On a thread of the
+    /// cooperative pool, some sessions stop all other tasks of the process.
+    @Test("many open connections leave the threads to the other tasks", .timeLimit(.minutes(1)))
+    func readersLeavePool() async throws {
+        var connections: [DTXConnection] = [], sockets: [Int32] = []
+        defer { for socket in sockets { Darwin.close(socket) } }
+        for _ in 0..<ProcessInfo.processInfo.activeProcessorCount * 2 {
+            var pair: [Int32] = [-1, -1]
+            try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+            sockets += pair
+            try connections.append(DTXConnection(borrowing: pair[0]))
+            try connections[connections.count - 1].handshake()
+        }
+        let expired = OSAllocatedUnfairLock(initialState: false)
+        // A thread, because a dispatch queue also gets none when the pool is full.
+        Thread.detachNewThread { [connections] in
+            sleep(20)
+            expired.withLock { $0 = true }
+            for connection in connections { connection.close() }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        await Task.detached(priority: .userInitiated) {}.value
+        #expect(!expired.withLock { $0 }, "the task ran only after the connections closed")
+        for connection in connections { await connection.finish() }
+    }
+
     /// `FIONREAD`, a macro that Swift does not import.
     private static let bytesToRead: UInt = 0x4004_667F
 

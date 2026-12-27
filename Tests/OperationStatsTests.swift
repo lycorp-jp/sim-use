@@ -158,6 +158,7 @@ struct OperationStatsTests {
             "iOSSimBackend/HID/HIDSendDeadline.swift": "a deadline next to the work, not a pause of it",
             "iOSSimBackend/Sim/BundleIdentifierResolver.swift": "waits for a child process to exit",
             "iOSDeviceBackend/AXAudit/AXAuditClient.swift": "physical devices have no counts",
+            "iOSDeviceBackend/Frames/TranslatorSession.swift": "a deadline next to the work, not a pause of it",
             "iOSDeviceBackend/Input/IOSDeviceInput.swift": "a deadline next to the work, not a pause of it",
             "DeviceInput/InputSender.swift": "a separate program, for physical devices",
         ]

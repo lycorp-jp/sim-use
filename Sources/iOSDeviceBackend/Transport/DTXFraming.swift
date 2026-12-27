@@ -119,6 +119,42 @@ enum DTXFraming {
         return data
     }
 
+    /// A call that the device makes by itself. The arguments stay archived.
+    struct Event {
+        var selector: String
+        var arguments: [Data]
+    }
+
+    static func decodeEvent(_ payload: Data) throws -> Event {
+        var cursor = DataCursor(payload)
+        // 0x1000 asks for a reply; the other bits of this field mean compression.
+        guard cursor.readUInt32() & 0xFE000 == 0 else { throw DTXError.compressedPayload }
+        let auxiliaryLength = Int(cursor.readUInt32())
+        _ = cursor.readUInt64()
+        var auxiliary = DataCursor(cursor.read(auxiliaryLength))
+        guard let selector = try unarchive(cursor.read(cursor.remaining)) as? String else { throw DTXError.undecodableValue }
+
+        var arguments: [Data] = []
+        _ = auxiliary.read(16)
+        while auxiliary.remaining > 8 {
+            _ = auxiliary.readUInt32()
+            let type = auxiliary.readUInt32()
+            guard type == objectArgumentType else { throw DTXError.unsupportedArgumentType(type) }
+            arguments.append(auxiliary.read(Int(auxiliary.readUInt32())))
+        }
+        return Event(selector: selector, arguments: arguments)
+    }
+
+    /// The empty reply that the device waits for after some of its calls.
+    static func encodeAcknowledgement(of event: Header) -> Data {
+        var header = Header()
+        header.length = 16
+        header.identifier = event.identifier
+        header.conversationIndex = event.conversationIndex + 1
+        header.channelCode = event.channelCode
+        return header.encoded + PayloadHeader(flags: 0, auxiliaryLength: 0, totalLength: 0).encoded
+    }
+
     struct Reply {
         var returnValue: Any?
         var auxiliaryValues: [Any]

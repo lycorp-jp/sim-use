@@ -38,7 +38,7 @@ print_error()   { echo -e "${RED}❌ $1${NC}" >&2; }
 
 # Not the identifier of the usual Playground: this script removes the app.
 BUNDLE_ID="com.cameroncooke.SimUsePlayground.device-e2e"
-SUITES="IOSDeviceInputE2ETests"
+SUITES="IOSDeviceInputE2ETests|IOSDeviceReadE2ETests"
 MANUAL=0
 RESTART=0
 FILTER=""
@@ -46,7 +46,7 @@ FILTER=""
 while [[ $# -gt 0 ]]; do
     case $1 in
         -h|--help) sed -n '4,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        --manual) MANUAL=1; SUITES="IOSDeviceInputE2ETests|IOSDeviceManualE2ETests"; shift ;;
+        --manual) MANUAL=1; SUITES="$SUITES|IOSDeviceManualE2ETests"; shift ;;
         --restart) RESTART=1; MANUAL=1; FILTER="IOSDeviceManualE2ETests/restartedDevice"; shift ;;
         --taps)
             [[ "${2:-}" =~ ^[0-9]+$ && "$2" -ge 2 ]] || { print_error "--taps needs a number of at least 2."; exit 2; }
@@ -70,10 +70,12 @@ fi
 WORK="$(mktemp -d)"
 INSTALLED=0
 ORIENTATION=""
+PROMPTER=""
 
 cleanup() {
     local status=$?
     trap - EXIT
+    if [[ -n "$PROMPTER" ]]; then kill "$PROMPTER" 2>/dev/null || true; fi
     if [[ "$INSTALLED" == 1 ]]; then
         if [[ -n "$ORIENTATION" ]]; then
             xcrun devicectl device orientation set "$ORIENTATION" --device "$DEVICE_UDID" --timeout 30 --quiet >/dev/null 2>&1 \
@@ -209,6 +211,29 @@ confirm_restart() {
     export SIM_USE_E2E_DEVICE_RESTART="$DEVICE_UDID"
 }
 
+# Counts test functions, not their arguments. The last line of `swift test`
+# counts a skipped test like one that passed.
+summarize() {
+    python3 -I - "$WORK/events.jsonl" <<'PY'
+import json, sys
+names, results, reasons = {}, {}, {}
+for line in open(sys.argv[1]):
+    record = json.loads(line)
+    payload = record["payload"]
+    if record["kind"] == "test" and payload["kind"] == "function":
+        names[payload["id"]] = payload.get("displayName") or payload["name"]
+    elif record["kind"] == "event" and payload["kind"] in ("testEnded", "testSkipped") and payload["testID"] in names:
+        test, message = payload["testID"], payload["messages"][0]
+        results[test] = {"pass": "passed", "skip": "skipped"}.get(message["symbol"], "failed")
+        reasons[test] = message["text"]
+lists = {result: [test for test in names if results.get(test, "failed") == result] for result in ("passed", "skipped", "failed")}
+print("\nResult: " + ", ".join(f"{len(tests)} {result}" for result, tests in lists.items()) + f" (of {len(names)} tests)")
+for result in ("skipped", "failed"):
+    for test in lists[result]:
+        print(f"  {result}: " + reasons.get(test, f'Test "{names[test]}" did not end.'))
+PY
+}
+
 for tool in swift xcodebuild xcodegen python3; do
     command -v "$tool" >/dev/null || { print_error "$tool not found."; exit 1; }
 done
@@ -226,7 +251,16 @@ unset SIM_USE_E2E_DEVICE_RESTART
 if [[ "$RESTART" == 1 ]]; then confirm_restart; fi
 export SIM_USE_E2E_DEVICE=1 SIM_USE_E2E_DEVICE_MANUAL="$MANUAL"
 export SIM_USE_E2E_DEVICE_TYPE="$DEVICE_TYPE" SIM_USE_E2E_DEVICE_BUNDLE="$BUNDLE_ID"
-if swift test --skip-build --no-parallel --filter "${FILTER:-$SUITES}"; then
+# `swift test` holds back the output of the tests until its end when it does not
+# write to a terminal. The prompts must appear at once, so they take another way.
+export SIM_USE_E2E_DEVICE_PROMPTS="$WORK/prompts"
+: > "$SIM_USE_E2E_DEVICE_PROMPTS"
+tail -f "$SIM_USE_E2E_DEVICE_PROMPTS" >&2 &
+PROMPTER=$!
+STATUS=0
+swift test --skip-build --no-parallel --filter "${FILTER:-$SUITES}" --event-stream-output-path "$WORK/events.jsonl" --event-stream-version 0 || STATUS=$?
+summarize || print_warning "Could not count the results."
+if [[ "$STATUS" == 0 ]]; then
     print_success "The device tests passed."
 else
     print_error "The device tests failed."

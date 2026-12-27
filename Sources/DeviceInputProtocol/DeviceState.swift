@@ -15,8 +15,18 @@ public struct DeviceState: Equatable, Sendable {
         public let width: Double
         public let height: Double
         public let scale: Double
+        /// Nil for a rotation with an unknown name.
+        public let orientation: Orientation?
         /// The orientation of the display is half a turn away from that of the device.
         public let isStale: Bool
+    }
+
+    /// The orientation of the interface, with the names of a simulator.
+    public enum Orientation: String, Sendable {
+        case portrait
+        case portraitUpsideDown = "portrait-upside-down"
+        case landscapeRight = "landscape-right"
+        case landscapeLeft = "landscape-left"
     }
 
     public let connection: Connection
@@ -83,7 +93,19 @@ public struct DeviceState: Equatable, Sendable {
         let isTurned = ["rot90", "rot270"].contains(display.currentOrientation)
         return Screen(
             width: isTurned ? size[1] : size[0], height: isTurned ? size[0] : size[1], scale: display.pointScale,
+            orientation: orientation(display.currentOrientation, isPad: isPad),
             isStale: isPad && isHalfTurn(display.currentOrientation, displays.orientation))
+    }
+
+    /// The panel of an iPad is mounted a quarter of a turn away from that of an iPhone.
+    private static func orientation(_ display: String, isPad: Bool) -> Orientation? {
+        switch display {
+        case "rot0": isPad ? .landscapeRight : .portrait
+        case "rot90": isPad ? .portrait : .landscapeLeft
+        case "rot180": isPad ? .landscapeLeft : .portraitUpsideDown
+        case "rot270": isPad ? .portraitUpsideDown : .landscapeRight
+        default: nil
+        }
     }
 
     /// After a turn by 180 degrees an iPad can keep the old orientation of its
@@ -156,7 +178,18 @@ public struct DeviceState: Equatable, Sendable {
 }
 
 extension DeviceState.Screen {
-    func contains(_ point: DevicePoint) -> Bool {
+    /// The same place in the axes of the screen in portrait.
+    public func portraitPoint(_ point: DevicePoint) -> DevicePoint? {
+        switch orientation {
+        case .portrait: point
+        case .portraitUpsideDown: DevicePoint(x: width - point.x, y: height - point.y)
+        case .landscapeRight: DevicePoint(x: height - point.y, y: point.x)
+        case .landscapeLeft: DevicePoint(x: point.y, y: width - point.x)
+        case nil: nil
+        }
+    }
+
+    public func contains(_ point: DevicePoint) -> Bool {
         point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height
     }
 }

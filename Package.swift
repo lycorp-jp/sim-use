@@ -192,6 +192,7 @@ let package = Package(
             dependencies: [
                 "SimUseCore",
                 "SimUseVideo",
+                "IOSAccessibility",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/iOSSimBackend",
@@ -199,6 +200,12 @@ let package = Package(
                 .unsafeFlags(privateModuleMapFlags)
             ],
             plugins: ["VersionPlugin"]
+        ),
+        // What iOS tells about an element, for both iOS backends.
+        .target(
+            name: "IOSAccessibility",
+            path: "Sources/IOSAccessibility",
+            swiftSettings: [.unsafeFlags(privateModuleMapFlags)]
         ),
         // Physical iOS devices, driven over the accessibility audit daemon
         // (usbmux lockdown -> DTX). sim-use installs no XCUITest runner and
@@ -209,6 +216,7 @@ let package = Package(
             name: "iOSDeviceBackend",
             dependencies: [
                 "SimUseCore",
+                "IOSAccessibility",
                 "DeviceInputProtocol",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
@@ -287,7 +295,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SimUseTests",
-            dependencies: ["SimUse", "iOSSimBackend", "iOSDeviceBackend", "SimUseCore", "SimUseVideo", "DeviceInputProtocol"],
+            dependencies: ["SimUse", "iOSSimBackend", "iOSDeviceBackend", "SimUseCore", "SimUseVideo", "DeviceInputProtocol", "IOSAccessibility"],
             path: "Tests",
             // `Tests/` is the umbrella path; the sub-target test
             // directories below sit under it as separate testTargets.

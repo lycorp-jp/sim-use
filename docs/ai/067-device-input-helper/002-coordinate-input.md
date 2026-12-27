@@ -97,8 +97,9 @@ the result of one tap for each connection, on a service that was just started:
   that get lost at the end are **reported as sent**.
 - A test program without the wait of 0.4 s lost 3 of 30 taps at 210 connections,
   and all taps from 240.
-- The number of connections counts, not the number of inputs: 480 taps over 12
-  connections changed nothing.
+- The number of inputs does not count: 12 processes that each sent 40 taps, with
+  a separate call for each tap, changed nothing. The service seems to get slower
+  with each process that uses it. The connections were not counted.
 - It is not the end of the helper: a helper that closes its connection and stays
   for 1.5 s more gives the same result.
 - A restart of the service repairs it at once. The service starts again with the
