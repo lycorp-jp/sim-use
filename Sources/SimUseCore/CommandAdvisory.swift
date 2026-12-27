@@ -48,6 +48,8 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         /// `tap` on a physical device used an accessibility action, because
         /// a touch was not possible.
         case activatedWithoutTouch = "activated_without_touch"
+        /// `ui` could not check all elements of a web page on a physical device.
+        case webPageIncomplete = "web_page_incomplete"
     }
 
     public let kind: Kind

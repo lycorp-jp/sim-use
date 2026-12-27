@@ -128,11 +128,21 @@ enum IOSDeviceE2E {
         _ = try await scene(name)
     }
 
+    /// Opens `html` in a web view at `frame`, which is `[x, y, width, height]` on the screen.
+    static func launch(web html: String, frame: [Double]) async throws {
+        let environment = [
+            "BASELINE_URL": "data:text/html;base64,\(Data(html.utf8).base64EncodedString())",
+            "BASELINE_WEB_FRAME": frame.map { "\($0)" }.joined(separator: ","),
+        ]
+        try await open("\(try variable("SIM_USE_E2E_DEVICE_BUNDLE")) --launch-arg screen=baseline-web", environment: environment)
+    }
+
     /// `app` is a bundle identifier and the arguments for the app.
-    static func open(_ app: String) async throws {
+    static func open(_ app: String, environment: [String: String] = [:]) async throws {
+        let variables = environment.isEmpty ? "" : "--environment-variables '\(String(decoding: try JSONEncoder().encode(environment), as: UTF8.self))'"
         _ = try await CommandRunner.run("""
         xcrun devicectl device process launch --terminate-existing --quiet --timeout 30 \
-        --device '\(try variable("DEVICE_UDID"))' -- \(app)
+        \(variables) --device '\(try variable("DEVICE_UDID"))' -- \(app)
         """, timeout: 60)
     }
 

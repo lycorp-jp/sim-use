@@ -39,8 +39,8 @@ public enum DeviceScreenReader {
         let state = try await readableState(of: udid, environment: environment)
         let target = try point.map { try portraitPoint($0, on: state.screen) }
         return try await withService(of: udid, state: state) { connect in
-            let (tree, reconnected) = try await tree(point: target, includeRaw: includeRaw, connect: connect)
-            return try Snapshot(tree: tree, state: state, reconnected: reconnected)
+            let (reading, reconnected) = try await tree(point: target, includeRaw: includeRaw, connect: connect)
+            return try Snapshot(reading, state: state, reconnected: reconnected)
         }
     }
 
@@ -72,7 +72,7 @@ public enum DeviceScreenReader {
         try await withSession(connect: connect, first: { try await $0.frontmostApplication() }, body: { session, root, reconnected in
             let reader = FrameTreeReader(session: session, includeRaw: false)
             let snapshot = try Snapshot(
-                tree: try await tree(from: root, isPoint: false, reader: reader), state: state, reconnected: reconnected)
+                try await tree(from: root, isPoint: false, reader: reader), state: state, reconnected: reconnected)
             let point = try portraitPoint(try choose(snapshot), on: state.screen)
             let hit = try await readFully { () -> [String: Any]? in
                 guard let element = try await session.hitTest(point) else { return nil }
@@ -162,7 +162,7 @@ public enum DeviceScreenReader {
 
     static func tree(
         point: CGPoint?, includeRaw: Bool, connect: () throws -> Int32
-    ) async throws -> (tree: [String: Any], reconnected: Bool) {
+    ) async throws -> (reading: FrameTreeReader.Reading, reconnected: Bool) {
         try await withSession(connect: connect, first: {
             if let point { try await $0.hitTest(point) } else { try await $0.frontmostApplication() }
         }, body: { session, root, _ in
@@ -204,17 +204,17 @@ public enum DeviceScreenReader {
 
     private static func tree(
         from root: AXPTranslationObject?, isPoint: Bool, reader: FrameTreeReader
-    ) async throws -> [String: Any] {
+    ) async throws -> FrameTreeReader.Reading {
         guard let root else {
             throw DeviceReadError(
                 code: "nothing_to_read", errorDescription: isPoint ? "There is no element at this point." : "The device reports no app on the screen.",
                 hint: "Look at the screen with `sim-use screenshot`.")
         }
-        guard let tree = try await readFully({ try await reader.tree(from: root) }) else {
+        guard let reading = try await readFully({ try await reader.tree(from: root, isApp: !isPoint) }) else {
             throw DeviceReadError(
                 code: "device_read_failed", errorDescription: "The element went away during the read.", hint: "Run the command again.")
         }
-        return tree
+        return reading
     }
 
     private static func readFully<T>(_ read: () async throws -> T) async throws -> T {
@@ -235,9 +235,9 @@ public enum DeviceScreenReader {
 }
 
 private extension DeviceScreenReader.Snapshot {
-    init(tree: [String: Any], state: DeviceState, reconnected: Bool) throws {
+    init(_ reading: FrameTreeReader.Reading, state: DeviceState, reconnected: Bool) throws {
         self.init(
-            elements: Data("[".utf8) + (try DeviceScreenReader.json(tree)) + Data("]".utf8), orientation: state.screen?.orientation,
-            report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil))
+            elements: Data("[".utf8) + (try DeviceScreenReader.json(reading.tree)) + Data("]".utf8), orientation: state.screen?.orientation,
+            report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil, webPage: reading.webPage))
     }
 }

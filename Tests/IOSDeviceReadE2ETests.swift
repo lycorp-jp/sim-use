@@ -26,7 +26,9 @@ struct IOSDeviceReadE2ETests {
         struct Report: Decodable {
             let method: String
             let reconnected: Bool?
+            let webPage: WebPage?
         }
+        struct WebPage: Decodable { let added, removed: Int; let isComplete: Bool }
         struct Screen: Decodable { let width, height: Double }
 
         let entries: [Entry]
@@ -120,6 +122,73 @@ struct IOSDeviceReadE2ETests {
             reconnected += reading.deviceRead?.reconnected == true ? 1 : 0
         }
         print("10 readings in \(Date().timeIntervalSince(start)) s, \(reconnected) with a second connection.")
+    }
+
+    // MARK: Web pages
+
+    /// Rows of two buttons, at the left and the right edge of the view, 40 points apart.
+    /// The name of a button has its row and column.
+    private static let rows = 100
+    private static func page(scrolledTo offset: Double) -> String {
+        """
+        <meta name=viewport content="width=device-width"><style>button{position:absolute;width:60px;height:20px;padding:0}</style>
+        <body style="margin:0;height:\(rows * 40)px"><script>
+        for (let i = 0; i < \(rows) * 2; i++) {
+          const b = document.body.appendChild(document.createElement("button"))
+          b.textContent = "Item " + Math.floor(i / 2) + "-" + i % 2
+          b.style.top = Math.floor(i / 2) * 40 + 10 + "px"
+          b.style[i % 2 ? "right" : "left"] = "10px"
+        }
+        scrollTo(0, \(offset))
+        </script>
+        """
+    }
+
+    /// From its second answer, the device lists the elements of a different part of the page.
+    private func checkWebPage(frame: [Double], offset: Double) async throws {
+        var expected: [String: [Double]] = [:]
+        for row in 0..<Self.rows {
+            let y = Double(row) * 40 + 10 - offset
+            guard y + 20 > 0, y < frame[3] else { continue }
+            for (column, x) in [10, frame[2] - 70].enumerated() { expected["Item \(row)-\(column)"] = [frame[0] + x, frame[1] + y, 60, 20] }
+        }
+        try await E2E.waitUntil("the page is loaded") { try await read().entries.contains { $0.label?.hasPrefix("Item ") == true } }
+        for reading in 1...3 {
+            let result = try await read()
+            let found = result.entries.filter { $0.label?.hasPrefix("Item ") == true }
+            #expect(found.compactMap(\.label).sorted() == expected.keys.sorted(), "reading \(reading): \(result.entries.count) elements, \(String(describing: result.deviceRead?.webPage))")
+            for entry in found {
+                guard let place = entry.label.flatMap({ expected[$0] }) else { continue }
+                // After a scroll, the device reports the elements of a page up to 1.5 points too low.
+                #expect(entry.frame.error(to: place) <= 2, "\(entry.label ?? "") is at \(place), read \(entry.frame)")
+            }
+            #expect(result.deviceRead?.webPage?.isComplete != false)
+        }
+    }
+
+    @Test("a web page has the elements that are inside its view, in each reading", arguments: ["middle", "right", "bottom"], [0.0, 1000])
+    func webPage(place: String, offset: Double) async throws {
+        try await E2E.launch()
+        let screen = try #require(try await read().screen)
+        let frame = switch place {
+        case "middle": [0, 250, screen.width, 400]
+        case "right": [screen.width / 2, 150, screen.width / 2, 400]
+        // Nothing of the page is in the rectangle that the device uses.
+        default: [0, screen.height - 330, screen.width, 300]
+        }
+        try await E2E.launch(web: Self.page(scrolledTo: offset), frame: frame)
+        try await checkWebPage(frame: frame, offset: offset)
+    }
+
+    @Test("a web page has the elements that are inside its view after a turn", .needsTurnByCommand)
+    func webPageAfterTurn() async throws {
+        let frame = [100.0, 250, 300, 400]
+        try await E2E.launch()
+        try await E2E.turn(to: .landscapeLeft)
+        try await E2E.launch(web: Self.page(scrolledTo: 1000), frame: frame)
+        try await checkWebPage(frame: frame, offset: 1000)
+        try await E2E.launch()
+        try await E2E.turn(to: .portrait)
     }
 
     @Test("an app that is not signed for development is read")

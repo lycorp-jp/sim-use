@@ -46,6 +46,14 @@ The device sometimes closes a new connection before its first answer. Then the
 read connects one more time, and `--json` has `deviceRead.reconnected: true`.
 After the first answer it does not connect again: the read fails.
 
+### An app without a frame
+
+One time, the first read after a fresh install gave an app of 0 x 0 points without
+its elements, and `ui` returned it as a success. The state did not come back in 8
+new installs and after 12 minutes without a read, so its cause is not known. Now
+such an app is read again, 8 times in 2 s, and then the command fails with
+`device_read_failed`.
+
 ### The older read
 
 When the new read cannot start, `ui` uses the audit service, and the output has
@@ -80,6 +88,8 @@ reads, so it uses the older service also after such a failure. `ios-device tap` 
   0.7 to 1.5 points below their place. The device itself reports it so. It did
   not occur on iPadOS 26.7.4. `ui` lists the positions as read: the difference
   is not the same for all elements, so there is no correction for a full page.
+- **Elements of a web page that the device does not list.** `ui` corrects the
+  list, see [001](001-web-pages.md).
 - **Elements that an app hides** from accessibility are not found. The search of
   the simulator with many hit tests is not used here.
 - **No `tap @N`.** The outline has numbers, but the device has no stored read

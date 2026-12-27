@@ -893,6 +893,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
   * **When the positions cannot be read**, for example on another version of iOS, `ui` uses the older audit channel. The output then says so and gives the reason (advisory `device_positions_unavailable`; in `--json` also `data.deviceRead`). That read has no positions, takes several seconds and needs a development-signed app. `--point` fails. Set `SIM_USE_DEVICE_READ=frames` to try the positions on another version of iOS.
   * **`data.deviceRead.reconnected: true`** in `--json`: the device closed the first connection before it answered, and the read connected one more time.
   * **Web pages on iOS 27.2.1:** after a scroll, the device reports the elements of a web page 0.7 to 1.5 points too low. `ui` lists the positions as the device reports them and does not correct them. This did not occur on iPadOS 26.7.4.
+  * **Web pages:** when a web view does not start at the top left corner of the screen, iOS lists the wrong part of the page. `ui` corrects this. In `--json`, `data.deviceRead.webPage` then has the numbers of `added` and `removed` elements. The advisory `web_page_incomplete` (`isComplete: false`) means that some visible elements can be missing.
   * **The `@N` numbers of the outline cannot be tapped on a device yet.** Use `#<id>`, a label, or the position.
 
 ### Tap on an element
