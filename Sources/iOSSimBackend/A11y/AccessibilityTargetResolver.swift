@@ -331,6 +331,7 @@ public struct AccessibilityTargetResolver {
     }
 
     public struct ResolvedTarget {
+        var webElement: AccessibilityElement?
         var sideToolbar: SideToolbar? = nil
         public let x: Double
         public let y: Double
@@ -390,6 +391,7 @@ public struct AccessibilityTargetResolver {
         }
         var target = ResolvedTarget(x: centerX, y: centerY, advisory: advisory, frame: frame)
         if matchedElement.traits?.contains("WebContent") == true {
+            target.webElement = matchedElement
             target.sideToolbar = SideToolbar(in: roots)
         }
         return target

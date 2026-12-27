@@ -44,6 +44,7 @@ enum WebControlRecovery {
         var advisory: CommandAdvisory?
         var listed = 0
         var added = 0
+        var uncorrectedWeb: Set<Int> = []
     }
 
     /// Adds the missed controls to `roots`. A list that cannot be read leaves `roots` as they are.
@@ -53,16 +54,32 @@ enum WebControlRecovery {
         display: CGRect,
         logger: SimUseLogger,
         list: () async throws -> Listing,
+        unplaced: Set<Int> = [],
+        transform: WebLinkPlacement.Transform? = nil,
         probe: CollapsedChildrenRecovery.PointProbe
     ) async throws -> Result {
         guard hasWebContent(roots) else { return Result(roots: roots) }
         do {
             try Task.checkCancellation()
             let listing = try await list()
-            let added = try await missing(from: roots, elements: listing.elements, display: display, probe: probe)
+            var risks: Set<Int> = []
+            let added = try await missing(
+                from: roots, elements: listing.elements, display: display, transform: transform, probe: probe
+            ).filter { node in
+                guard let pid = (node["pid"] as? NSNumber)?.intValue, unplaced.contains(pid) else { return true }
+                guard isWebContent(node) else { return false }
+                risks.insert(pid)
+                return true
+            }
+            // The list can contain the first scaled link. Do not classify
+            // rounding errors from a verified transform as fresh drift.
+            let completed = append(added, to: roots)
+            if !added.isEmpty { risks.formUnion(WebLinkPlacement.risks(in: completed)) }
+            if let transform { risks.remove(transform.pid) }
+            let advisory = listing.isComplete ? nil : limitAdvisory
             return Result(
-                roots: append(added, to: roots), advisory: listing.isComplete ? nil : limitAdvisory,
-                listed: listing.elements.count, added: added.count)
+                roots: completed, advisory: risks.isEmpty ? advisory : WebLinkPlacement.warning,
+                listed: listing.elements.count, added: added.count, uncorrectedWeb: risks)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -97,6 +114,7 @@ enum WebControlRecovery {
         from roots: [[String: Any]],
         elements: [Element],
         display: CGRect,
+        transform: WebLinkPlacement.Transform? = nil,
         probe: CollapsedChildrenRecovery.PointProbe
     ) async throws -> [[String: Any]] {
         var known: [CGRect] = []
@@ -110,13 +128,14 @@ enum WebControlRecovery {
 
         var added: [[String: Any]] = []
         for element in elements where !element.isText {
-            let frame = element.frame
+            let placement = transform?.pid == element.pid ? transform : nil
+            let frame = placement?.corrected(element.frame) ?? element.frame
             let centre = CGPoint(x: frame.midX, y: frame.midY)
             guard !frame.isEmpty, display.contains(centre), !known.contains(where: { isSame($0, frame) }) else { continue }
             try Task.checkCancellation()
             var answer: [String: Any]?
             do {
-                answer = try await probe(centre)
+                answer = try await probe(centre).map { placement?.apply($0) ?? $0 }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {}

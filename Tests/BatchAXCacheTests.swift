@@ -189,6 +189,46 @@ struct BatchAXCacheStepParserTests {
         )
     }
 
+    @Test("A cached page must not let a batch bypass a live web check")
+    func cachedWebCheck() async throws {
+        let data = Data(#"[{"type":"Application","frame":{"x":0,"y":0,"width":402,"height":874},"children":[{"type":"Link","AXLabel":"Page","pid":2,"traits":["WebContent"],"frame":{"x":42,"y":120,"width":180,"height":21.042}}]}]"#.utf8)
+        let fetcher = FakeAXFetcher(tree: try JSONDecoder().decode([AccessibilityElement].self, from: data))
+        let context = makeContext(policy: .perBatch, fetcher: fetcher)
+        _ = try await context.accessibilityRoots(logger: quietLogger)
+        var probes = 0
+        context.webCheck = WebTargetCheck(pids: [2], display: CGRect(x: 0, y: 0, width: 402, height: 874)) { _ in
+            probes += 1
+            return nil
+        }
+        for _ in 0..<2 {
+            await #expect(throws: WebTargetCheck.Failure.self) { try await parseTap(label: "Page", context: context) }
+        }
+        #expect(probes == 2)
+        #expect(fetcher.fetchCount == 1)
+    }
+
+    @Test("A cached value selector must not tap the same label with a new value")
+    func cachedValueChanged() async throws {
+        let data = Data(#"[{"type":"Link","AXLabel":"Page","AXValue":"Before","pid":2,"traits":["WebContent"],"frame":{"x":42,"y":120,"width":180,"height":21.042}}]"#.utf8)
+        let fetcher = FakeAXFetcher(tree: try JSONDecoder().decode([AccessibilityElement].self, from: data))
+        let context = makeContext(policy: .perBatch, fetcher: fetcher)
+        _ = try await context.accessibilityRoots(logger: quietLogger)
+        var value = "Before"
+        context.webCheck = WebTargetCheck(pids: [2], display: CGRect(x: 0, y: 0, width: 402, height: 874)) { _ in
+            ["role": "AXLink", "AXLabel": "Page", "AXValue": value, "pid": 2, "traits": ["WebContent"],
+             "frame": ["x": 42, "y": 120, "width": 180, "height": 21.042]]
+        }
+        func step() async throws {
+            context.beginStep()
+            _ = try await BatchStepParser.parseStepTokens(
+                ["tap", "--value", "Before"], globalUDID: "FAKE-UDID", context: context, logger: quietLogger)
+        }
+        try await step()
+        value = "After"
+        await #expect(throws: WebTargetCheck.Failure.self) { try await step() }
+        #expect(fetcher.fetchCount == 1)
+    }
+
     @Test("perBatch: two tap-by-label steps share one fetch")
     func perBatchSharesFetchAcrossTapSteps() async throws {
         let fetcher = FakeAXFetcher(tree: try makeButtonTree(labels: ["First", "Second"]))

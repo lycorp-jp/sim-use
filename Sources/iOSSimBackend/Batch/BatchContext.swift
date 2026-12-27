@@ -36,8 +36,10 @@ public final class BatchContext {
     /// unit-tested without a booted simulator.
     public typealias Calibrator = @MainActor (String, [AccessibilityElement], SimUseLogger) async -> OrientationCalibration
 
-    private let fetchElements: ElementFetcher
+    private let fetchOverride: ElementFetcher?
+    private let deepRead: DeepReadMode
     private let calibrator: Calibrator
+    var webCheck: WebTargetCheck?
     private var cachedRoots: [AccessibilityElement]?
     /// Reads of the screen so far. A step that used the cached snapshot leaves it unchanged.
     private(set) var readCount = 0
@@ -79,9 +81,8 @@ public final class BatchContext {
         self.pollInterval = pollInterval
         self.quiet = quiet
         self.restLimit = restLimit ?? max(TargetRest.defaultLimit, waitTimeout)
-        self.fetchElements = fetchElements ?? { udid, logger in
-            try await AccessibilityFetcher.fetchAccessibilityElements(for: udid, logger: logger, deepRead: deepRead)
-        }
+        self.fetchOverride = fetchElements
+        self.deepRead = deepRead
         self.calibrator = calibrator
     }
 
@@ -113,6 +114,15 @@ public final class BatchContext {
             ? "Step \(currentStepNumber): \(advisory.message)"
             : advisory.message
         commandAdvisories.append(CommandAdvisory(kind: advisory.kind, message: message))
+    }
+
+    private func fetchElements(_ udid: String, _ logger: SimUseLogger) async throws -> [AccessibilityElement] {
+        if let fetchOverride { return try await fetchOverride(udid, logger) }
+        let result = try await AccessibilityFetcher.fetchAccessibilityInfo(
+            for: udid, logger: logger, includeRaw: false, deepRead: deepRead)
+        let roots = try AccessibilityFetcher.roots(of: result)
+        webCheck = result.webCheck
+        return roots
     }
 
     /// Returns the AX roots honouring the cache policy. `forceRefresh`

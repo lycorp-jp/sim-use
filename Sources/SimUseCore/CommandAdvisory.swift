@@ -15,6 +15,7 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         case remoteFramesUnknown = "remote_frames_unknown"
         /// The web page shows more elements than one read checks.
         case webElementLimit = "web_element_limit"
+        case webPositionsUncorrected = "web_positions_uncorrected"
         /// Some elements are outside the visible part of a panel, or behind
         /// another element, and are not listed.
         case cutOffElements = "cut_off_elements"

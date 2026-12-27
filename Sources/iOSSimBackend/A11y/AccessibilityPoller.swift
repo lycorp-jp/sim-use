@@ -17,6 +17,7 @@ public struct AccessibilityPoller {
 
     /// One read of the screen, also with the elements that a tap cannot reach.
     struct ScreenRead {
+        var webCheck: WebTargetCheck?
         let roots: [AccessibilityElement]
         let calibration: OrientationCalibration?
         let leftOut: [AccessibilityElement]
@@ -40,6 +41,7 @@ public struct AccessibilityPoller {
             self.init(
                 roots: try AccessibilityFetcher.roots(of: result), calibration: result.calibration, leftOut: result.leftOut,
                 interfaceSize: interfaceSize)
+            webCheck = result.webCheck
         }
     }
     typealias ScreenProvider = @MainActor (_ forceRefresh: Bool) async throws -> ScreenRead
@@ -181,6 +183,12 @@ public struct AccessibilityPoller {
             do {
                 let found = try target(in: screen.roots)
                 if let place = offScreen(found, in: screen) { throw ElementResolutionError.offScreen(query, place) }
+                if let element = found.webElement, let point = try await screen.webCheck?.point(for: element, query: query) {
+                    var verified = AccessibilityTargetResolver.ResolvedTarget(
+                        x: point.x, y: point.y, advisory: found.advisory, frame: found.frame)
+                    verified.sideToolbar = found.sideToolbar
+                    return ResolvedHIDTarget(target: verified, calibration: screen.calibration)
+                }
                 return ResolvedHIDTarget(target: found, calibration: screen.calibration)
             } catch ElementResolutionError.notFound(let kind, let value, _, _, _) where isLeftOut() {
                 throw ElementResolutionError.outOfReach(kind: kind, value: value)
