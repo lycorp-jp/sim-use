@@ -795,8 +795,11 @@ struct DeviceScreenReaderTests {
         #expect(device.sessions.filter { $0 == "start" }.count == device.sessions.filter { $0 == "end" }.count)
     }
 
-    @Test("a scroll goes on until its target is on the screen, and the target has a number", .timeLimit(.minutes(1)))
-    func scroll() async throws {
+    /// Scrolls a list by 5 rows with each swipe. `swipe` gets the number of the swipe.
+    private func scroll(
+        _ arguments: [String], swipe: @escaping (Int) throws -> CommandAdvisory? = { _ in nil },
+        check: (ScrollResult, OutlineCache.Payload) throws -> Void = { _, _ in }
+    ) async throws {
         let device = FakeDevice()
         func show(rows: ClosedRange<Int>) {
             device.elements = [1: ("App", rows.map { UInt64($0) + 10 })]
@@ -809,18 +812,87 @@ struct DeviceScreenReaderTests {
         show(rows: 0...9)
         let home = try home()
         defer { try? FileManager.default.removeItem(at: home) }
-        var swipes: [(CGPoint, CGPoint)] = []
+        var count = 0
         let result = try await PhysicalScroll.run(
-            .parse(["down", "--until", "Row 14", "--in", "0,120,430,700"]), udid: "device", on: screen(device), home: home
-        ) {
-            swipes.append(($0, $1))
-            show(rows: swipes.count * 5...swipes.count * 5 + 9)
+            .parse(["down", "--in", "0,120,430,700"] + arguments), udid: "device", open: { try await $1(screen(device)) }, home: home
+        ) { from, to in
+            #expect(from.y > to.y)
+            count += 1
+            let advisory = try swipe(count)
+            show(rows: count * 5...count * 5 + 9)
+            return advisory
         }
-        #expect(result.scrolls == 1)
-        #expect(swipes.count == 1 && swipes[0].0.y > swipes[0].1.y)
-        let match = try #require(result.matches.first)
-        let stored = try OutlineCache.read(udid: "device", home: home)
-        #expect(stored.entries.first { $0.label == "Row 14" }?.aliases.at == match.aliases.at)
+        #expect(result.scrolls == count)
+        try check(result, OutlineCache.read(udid: "device", home: home))
+    }
+
+    @Test("a scroll goes on until its target is on the screen, and the target has a number", .timeLimit(.minutes(1)))
+    func scroll() async throws {
+        try await scroll(["--until", "Row 14"]) { result, stored in
+            #expect(result.scrolls == 1)
+            #expect(result.commandAdvisory == nil)
+            let match = try #require(result.matches.first)
+            #expect(stored.entries.first { $0.label == "Row 14" }?.aliases.at == match.aliases.at)
+        }
+    }
+
+    @Test("a scroll gives the advisory of its swipes one time, and not in its data", .timeLimit(.minutes(1)))
+    func scrollAdvisory() async throws {
+        try await scroll(["--until", "Row 19"], swipe: { .init(kind: .inputServiceWorn, message: "\($0) connections") }) { result, _ in
+            #expect(result.scrolls == 2)
+            #expect(result.commandAdvisory == .init(kind: .inputServiceWorn, message: "2 connections"))
+            let data = String(decoding: try JSONEncoder().encode(result), as: UTF8.self)
+            #expect(!data.contains("connections") && !data.contains("dvisory"))
+        }
+        try await scroll(["--until", "Row 3"], swipe: { _ in .init(kind: .inputServiceWorn, message: "") }) { result, _ in
+            #expect(result.scrolls == 0 && result.commandAdvisory == nil)
+        }
+    }
+
+    @Test("a refused swipe is not counted as sent, and only an unknown result says so", .timeLimit(.minutes(1)))
+    func scrollRefused() async throws {
+        func failure(at swipe: Int, _ failure: DeviceInputFailure) async throws -> (code: String?, text: String, hint: String) {
+            let error = try #require(await #expect(throws: (any Error).self) {
+                try await scroll(["--until", "Row 99"], swipe: { if $0 == swipe { throw IOSDeviceInputError(failure) } else { nil } })
+            })
+            return ((error as? CodeProviding)?.code, error.localizedDescription, (error as? HintProviding)?.hint ?? "")
+        }
+        let locked = DeviceInputFailure(.deviceLocked, "The device is locked. No input was sent.", hint: "Unlock it.")
+        #expect(try await failure(at: 1, locked) == ("device_locked", "The device is locked. No input was sent.", "Unlock it."))
+        #expect(try await failure(at: 2, locked) == (
+            "device_locked",
+            "scroll_refused: 1 scroll down sent. The next one was not sent: The device is locked. No input was sent.",
+            "Unlock it. The screen moved already: run sim-use ui before you scroll again."))
+        let unknown = try await failure(at: 1, .outcomeUnknown("The helper ended."))
+        #expect(unknown.code == "outcome_unknown")
+        #expect(unknown.text.hasPrefix("scroll_unknown: Scroll 1 may have been sent."), "\(unknown.text)")
+    }
+
+    @Test("the time limit of a scroll is also that of the state of the device", .timeLimit(.minutes(1)), arguments: [true, false])
+    func scrollWithSlowState(_ isStuck: Bool) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        let stuck = Stuck()
+        defer { stuck.open() }
+        await #expect {
+            try await PhysicalScroll.run(.parse(["down", "--until", "Row", "--timeout", "1"]), udid: "device", open: { end, body in
+                guard isStuck else {
+                    // The state came in time, but it left no time for a read that needs 0.5 s.
+                    try await Task.sleep(for: .seconds(0.9))
+                    return try await body(screen(device))
+                }
+                return try await DeviceScreenReader.withScreen(of: "device", until: end, environment: [:], info: { _ in
+                    stuck.wait()
+                    return Data()
+                }, body)
+            }) { _, _ in
+                Issue.record("a swipe was sent")
+                return nil
+            }
+        } throws: {
+            $0.localizedDescription.hasPrefix("scroll_timeout: Reached the 1s search limit after 0 scrolls down. No swipe sent.")
+        }
     }
 
     @Test("a scroll does not wait longer than its time limit for a read, and says whether it sent something", .timeLimit(.minutes(1)))
@@ -828,8 +900,9 @@ struct DeviceScreenReaderTests {
         let device = FakeDevice()
         let screen = try DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(.isSilent) }, currentState: { _ in try state() })
         await #expect {
-            try await PhysicalScroll.run(.parse(["down", "--until", "Row", "--timeout", "0.5"]), udid: "device", on: screen) { _, _ in
+            try await PhysicalScroll.run(.parse(["down", "--until", "Row", "--timeout", "0.5"]), udid: "device", open: { try await $1(screen) }) { _, _ in
                 Issue.record("a swipe was sent")
+                return nil
             }
         } throws: {
             $0.localizedDescription == "scroll_timeout: Reached the 0.5s search limit after 0 scrolls down. No swipe sent."

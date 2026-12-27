@@ -20,8 +20,13 @@ The engine needs the elements and not only a digest, so the fast read of
 [002](002-actions.md#the-watch-after-an-action) is of no use. A step is one swipe and
 two or three complete reads.
 
-The time limit is also that of a read that has started. When nothing was sent, the
-error says so.
+The time limit starts with the command. It is also that of the state of the device and of
+a read that has started. When nothing was sent, the error says so.
+
+The input helper can refuse a swipe, for example when the device was locked. That is not
+a swipe with an unknown result: the first one gives the error of the helper, and a later
+one says how many scrolls were sent (`scroll_refused`). Both keep the `code` of the
+helper. The advisories of the helper appear one time for the command.
 
 ## Gesture presets
 

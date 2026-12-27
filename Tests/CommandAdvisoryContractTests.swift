@@ -70,6 +70,15 @@ struct CommandAdvisoryContractTests {
         #expect(decoded.coordinates.endY == 4)
     }
 
+    @Test("scroll result encodes without the advisory and decodes it as nil")
+    func scrollResult() throws {
+        let data = #"{"matches":[],"scrolls":1}"#
+        var result = try JSONDecoder().decode(ScrollResult.self, from: Data(data.utf8))
+        #expect(result.commandAdvisory == nil)
+        result.commandAdvisory = contractAdvisory
+        #expect(try encodedJSON(result) == data)
+    }
+
     @Test("button result encodes without the advisory and decodes it as nil")
     func buttonResult() throws {
         let result = IOSSimButtonCommand.ExecutionResult(commandAdvisory: contractAdvisory)

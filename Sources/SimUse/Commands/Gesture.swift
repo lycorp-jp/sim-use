@@ -18,7 +18,7 @@ struct Gesture: SimUseExecutableCommand {
     typealias ExecutionResult = IOSSimGestureCommand.ExecutionResult
 
     static let configuration = CommandConfiguration(
-        abstract: "Perform preset gesture patterns on the simulator.",
+        abstract: "Perform preset gesture patterns.",
         discussion: """
         Execute common gesture patterns without specifying coordinates.
 
@@ -43,6 +43,10 @@ struct Gesture: SimUseExecutableCommand {
             presets remain device-native portrait space (390×844 default).
             HID granularity is controlled by --delta (single-finger) or
             --steps / --step-ms (multi-touch).
+          * Physical iPhone or iPad — all presets use the points of the screen in
+            its present orientation, as `ui` prints them. The single-finger and
+            pinch presets work. rotate-*, --steps, --step-ms and
+            --coordinate-space native are refused.
           * Android — coordinates default to the device's real display in pixels
             (auto-detected via the bridge). --delta, --steps, --step-ms are
             iOS-HID-specific and silently ignored on Android, since

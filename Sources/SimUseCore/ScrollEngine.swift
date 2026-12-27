@@ -14,7 +14,23 @@ struct ScrollFailure: LocalizedError, HintProviding {
     }
 }
 
-public struct ScrollResult: Codable {
+/// A failed swipe, with the code of its cause.
+struct ScrollInputFailure: LocalizedError, HintProviding, CodeProviding {
+    let errorDescription: String?
+    let hint: String?
+    let code: String
+}
+
+/// `swipe` throws this when the device got nothing of the swipe.
+package struct ScrollNotSent: Error {
+    let cause: any LocalizedError & HintProviding & CodeProviding
+
+    package init(_ cause: any LocalizedError & HintProviding & CodeProviding) { self.cause = cause }
+}
+
+public struct ScrollResult: Codable, CommandAdvisoryProviding {
+    private enum CodingKeys: String, CodingKey { case scrolls, matches, settle }
+
     struct Match: Codable {
         let aliases: Outline.Aliases
         let role: String
@@ -27,6 +43,8 @@ public struct ScrollResult: Codable {
     let scrolls: Int
     let matches: [Match]
     let settle: ActionObservation?
+    /// Not a part of `data`: see `CommandAdvisoryProviding`.
+    public package(set) var commandAdvisory: CommandAdvisory?
 
     package func output(for options: ScrollOptions) -> CommandOutput {
         let lines = matches.map {
@@ -157,17 +175,29 @@ package struct ScrollScreen {
 }
 
 package enum ScrollEngine {
+    private static func limitMessage(_ budget: Double, _ distance: String) -> String {
+        "scroll_timeout: Reached the \(String(format: "%gs", budget)) search limit after \(distance)."
+    }
+
+    /// The time ended before `run` could start.
+    package static func timeoutBeforeStart(_ options: ScrollOptions, budget: Double) -> any Error {
+        ScrollFailure(
+            limitMessage(budget, "0 scrolls \(options.direction.rawValue)") + " No swipe sent.",
+            "Check sim-use ui before retrying. Allow more time with --timeout.")
+    }
+
     /// `defaultTimeout` has the seconds for a command without `--timeout`.
     /// `fetch` can throw `ActionSettle.TimeIsOver` when a read does not end before the time limit.
+    /// `start` is the time of `now` when the command started, if it had to do something before this.
     package static func run(
         _ options: ScrollOptions, udid: String, quiet: TimeInterval,
-        home: URL = OutlineCache.homeDirectory, defaultTimeout: Double = 15,
+        home: URL = OutlineCache.homeDirectory, defaultTimeout: Double = 15, start: TimeInterval? = nil,
         now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         sleep: (TimeInterval) async throws -> Void = { try await HostWait.poll(for: .seconds($0)) },
         fetch: (ScrollRead) async throws -> ScrollScreen,
         swipe: (CGPoint, CGPoint) async throws -> Void
     ) async throws -> ScrollResult {
-        let start = now()
+        let start = start ?? now()
         let budget = options.timeout ?? defaultTimeout
         let deadline = start + budget
         let published = ActionSettle.Baseline.read(udid: udid, home: home)
@@ -195,8 +225,7 @@ package enum ScrollEngine {
                     "scroll_timeout: Time limit after \(distance). Last screen read took \(duration).\(state)",
                     "Check sim-use ui before retrying. Limit the area with --in x,y,width,height or increase --timeout.")
             }
-            let limit = String(format: "%gs", budget)
-            var message = "scroll_timeout: Reached the \(limit) search limit after \(distance)."
+            var message = limitMessage(budget, distance)
             message += count == 0 ? " No swipe sent." : state
             if lastSignature != nil { message += " Last screen read took \(duration)." }
             let check = "Check sim-use ui before retrying."
@@ -335,8 +364,17 @@ package enum ScrollEngine {
             count += 1
             do {
                 try await swipe(from, to)
+            } catch let refusal as ScrollNotSent {
+                count -= 1
+                guard count > 0 else { throw refusal.cause }
+                throw ScrollInputFailure(
+                    errorDescription: "scroll_refused: \(distance) sent. The next one was not sent: \(refusal.cause.localizedDescription)",
+                    hint: [refusal.cause.hint, "The screen moved already: run sim-use ui before you scroll again."].compactMap { $0 }.joined(separator: " "),
+                    code: refusal.cause.code)
             } catch {
-                throw unknown(error.localizedDescription)
+                let failure = unknown(error.localizedDescription)
+                guard let code = (error as? CodeProviding)?.code else { throw failure }
+                throw ScrollInputFailure(errorDescription: failure.errorDescription, hint: failure.hint, code: code)
             }
             observingSince = now()
             lastSignature = nil
