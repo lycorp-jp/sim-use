@@ -135,8 +135,7 @@ struct WebPageCorrection {
             guard Page(frame: frame, elements: []).isMoved else { continue }
             let elements = try await allElements(of: container)
             // Another process owns the elements of a web page.
-            guard let first = elements.first(where: { $0.pid != app.pid }), try await isWebContent(first) else { continue }
-            pages.append(Page(frame: frame, elements: elements))
+            if try await isWebPage(elements.filter { $0.pid != app.pid }) { pages.append(Page(frame: frame, elements: elements)) }
         }
         return pages
     }
@@ -159,10 +158,15 @@ struct WebPageCorrection {
         try await attribute(Attribute.allElements, of: element) as? [AXPTranslationObject] ?? []
     }
 
-    private mutating func isWebContent(_ element: AXPTranslationObject) async throws -> Bool {
-        guard take(1) == 1 else { return false }
-        try session.requestValues([.traits], of: element)
-        return try await session.nextValues().map(ElementValues.isWebContent) ?? false
+    /// The first element that answers decides.
+    private mutating func isWebPage(_ elements: [AXPTranslationObject]) async throws -> Bool {
+        for element in elements {
+            guard take(1) == 1 else { return false }
+            try session.requestValues([.traits], of: element)
+            if let values = try await session.nextValues() { return ElementValues.isWebContent(values) }
+            report.isComplete = false
+        }
+        return false
     }
 
     /// Zero for an element that does not answer, or is after the limit.

@@ -339,6 +339,18 @@ struct DeviceScreenReaderTests {
         #expect(report == .init(added: 4, isComplete: false))
     }
 
+    @Test("a page that is not listed is found also when its first element went away", .timeLimit(.minutes(1)))
+    func unlistedWebPageWithoutFirstElement() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.elements[100] = nil
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...2)).subtracting(["Text 0"]))
+        #expect(report == .init(added: 5, isComplete: false))
+        // No element answers, so nothing tells whether this is a page.
+        for id in UInt64(100)..<130 { device.elements[id] = nil }
+        #expect(try await read(device).webPage == .init(isComplete: false))
+    }
+
     @Test("a page with an element that does not answer the search is not complete", .timeLimit(.minutes(1)))
     func searchWithoutAnswer() async throws {
         let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: -600..<600)
