@@ -487,6 +487,12 @@ struct DeviceScreenReaderTests {
             }
         } throws: { ($0 as? DeviceReadError)?.code == "device_unreadable" }
         #expect(ends.isEmpty)
+        await #expect {
+            try await DeviceScreenReader.beforeTouch { throw DeviceScreenReader.Unavailable(didNotStart: TranslatorSessionError.noAnswer) }
+        } throws: {
+            let error = $0 as? DeviceReadError
+            return error?.code == "device_service_stuck" && error?.hint?.hasPrefix("Open the app that was in front before") == true
+        }
         // A version or a Mac without the read is not a failure of the device.
         await #expect(throws: DeviceScreenReader.Unavailable.self) {
             try await DeviceScreenReader.beforeTouch { try DeviceScreenReader.check(state(version: "18.5"), acceptsAnyVersion: false) }

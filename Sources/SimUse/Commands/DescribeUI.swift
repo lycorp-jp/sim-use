@@ -170,7 +170,9 @@ struct DescribeUI: SimUseExecutableCommand {
                 )
             }
             return Self.physicalExecutionResult(
-                from: try await IOSDeviceCommand.UI.performUI(udid: device.resolved), reason: unavailable.reason)
+                from: try await IOSDeviceCommand.UI.performUI(udid: device.resolved),
+                reason: unavailable.reason,
+                hint: unavailable.isServiceStuck ? unavailable.hint : nil)
         }
     }
 
@@ -214,7 +216,7 @@ struct DescribeUI: SimUseExecutableCommand {
     /// exposes no frames, so there is nothing to alias or sort), no `screen`.
     /// The outline text, with its summary line, is byte-identical to
     /// `ios-device ui`; elements are addressed by the `#id`s it renders.
-    static func physicalExecutionResult(from result: IOSDeviceCommand.UI.ExecutionResult, reason: String) -> ExecutionResult {
+    static func physicalExecutionResult(from result: IOSDeviceCommand.UI.ExecutionResult, reason: String, hint: String? = nil) -> ExecutionResult {
         ExecutionResult(
             platform: "ios",
             kind: "physical",
@@ -227,7 +229,7 @@ struct DescribeUI: SimUseExecutableCommand {
             appPackage: "",
             deviceRead: DeviceReadReport(method: .audit, reason: reason),
             commandAdvisory: CommandAdvisory(
-                kind: .devicePositionsUnavailable, message: "This read has no positions and only shows apps that are signed for development. \(reason).")
+                kind: .devicePositionsUnavailable, message: "This read has no positions and only shows apps that are signed for development. \(reason).\(hint.map { " \($0)" } ?? "")")
         )
     }
 

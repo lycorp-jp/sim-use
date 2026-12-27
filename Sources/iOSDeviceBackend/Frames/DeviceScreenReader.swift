@@ -39,6 +39,20 @@ public enum DeviceScreenReader {
         public let reason: String
         /// The device or its connection failed. The read can be possible the next time.
         public internal(set) var isFault = false
+        /// The service took the connection, but does not answer: it can wait
+        /// without end for an app that iOS suspended.
+        /// See "The service of the device can stop to answer" in docs/ai/070-device-ui-with-frames/002-actions.md
+        public internal(set) var isServiceStuck = false
+
+        public var failure: DeviceReadError {
+            DeviceReadError(code: isServiceStuck ? "device_service_stuck" : "device_unreadable", errorDescription: "\(reason).", hint: hint)
+        }
+
+        public var hint: String {
+            isServiceStuck
+                ? "Open the app that was in front before this one, so that the service can go on, then run the command again. If this does not help, see \"Positions in ui\" in the README."
+                : "Run the command again."
+        }
     }
 
     /// The versions of iOS on which the positions were compared with those in the app.
@@ -159,8 +173,8 @@ public enum DeviceScreenReader {
     public static func beforeTouch<T>(_ read: () async throws -> T) async throws -> T {
         do { return try await read() } catch let unavailable as Unavailable where unavailable.isFault {
             throw DeviceReadError(
-                code: "device_unreadable", errorDescription: "\(unavailable.reason). Nothing was sent.",
-                hint: "Run the command again. `sim-use ios-device tap` does not need this read, but it sends an accessibility action and not a touch.")
+                code: unavailable.failure.code, errorDescription: "\(unavailable.reason). Nothing was sent.",
+                hint: "\(unavailable.hint) `sim-use ios-device tap` does not need this read, but it sends an accessibility action and not a touch.")
         }
     }
 
@@ -262,7 +276,7 @@ public enum DeviceScreenReader {
             return try await body { try service.connect(isRetry: $0) }
         } catch let error where error is RemoteServiceDirectory.Failure || error is DTXError {
             service.forget()
-            throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
+            throw Unavailable(didNotStart: error)
         } catch let unavailable as Unavailable where unavailable.isFault {
             service.forget()
             throw unavailable
@@ -301,7 +315,7 @@ public enum DeviceScreenReader {
                     reconnected = true
                     continue
                 }
-                throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
+                throw Unavailable(didNotStart: error)
             }
             do {
                 let result = try await body(session, root, reconnected)
@@ -362,5 +376,12 @@ private extension DeviceScreenReader.Snapshot {
             orientation: state.screen.flatMap { $0.isStale ? nil : $0.orientation },
             report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil, webPage: reading.webPage),
             digest: reading.digest)
+    }
+}
+
+extension DeviceScreenReader.Unavailable {
+    init(didNotStart error: Error) {
+        self.init(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
+        if case TranslatorSessionError.noAnswer = error { isServiceStuck = true }
     }
 }

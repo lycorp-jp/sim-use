@@ -153,13 +153,35 @@ the screen is read, thus before an input.
 - On a very long web page the watch usually ends at its limit.
 - The device can close a connection during a read. A command tries again in the time
   that it has.
-- **The service of the device can stop to answer.** This occurred one time, in the
-  first of two complete runs of the device tests, after more than an hour of tests
-  with one process of the service (`axauditd`). It took new connections but did not
-  answer, also not to a client that opened the directory. Each command then failed
-  and said that nothing was sent. The service did not recover in 5 minutes. After
-  `SIGKILL` it started again and answered at once. The cause is not known, and the
-  same sequence of commands did not repeat it.
+- **The service of the device can stop to answer**, see below.
+
+## The service of the device can stop to answer
+
+This is a fault of iOS, and it is also in the version before this change. It
+occurred in 2 of 3 complete runs of the device tests on the iPad, each time at the
+start of the tests for `tap` on an element. Every command then fails with
+`device_service_stuck`, and nothing is sent.
+
+**Cause.** 0.75 s after a session starts, the service (`axauditd`) starts to read the
+whole tree of the app by itself. The end of the session does not stop this. In the
+framework of iOS 26.5, `clientNeedsAccessibility:` with `false` only drops the object
+that wants the tree; only the start of the next session stops the work. So the service
+can still ask an app for its elements after a different app came to the front:
+
+- iOS suspended the app: the request gets no answer and has no time limit. A stack of
+  the stuck service has its main thread in
+  `axTreeDumpGenerateNextSetOfElementAttrsOnMainThread`, in `mach_msg`. All later
+  sessions wait for this thread.
+- The app ended: the service crashes, and iOS starts it again. A command does not
+  notice this. After many crashes in a few minutes, iOS waits some minutes before it
+  starts the service again.
+
+**Recovery.** When the suspended app comes to the front again, the service gets its
+answer and goes on at once. `SIGKILL` for the service also helps.
+
+**What does not help.** One more `true` before the `false` stops the work, but it also
+starts the 0.75 s again. sim-use does not stop the service by itself, because other
+programs can use it.
 
 ## Decisions
 

@@ -14,7 +14,7 @@ enum PhysicalWait {
                     verb: "wait", reason: "it needs a read with positions, which is not available. \(unavailable.reason).",
                     alternative: "Run `sim-use ui` again until the outline shows the state you expect.")
             }
-            throw CLIError(errorDescription: "\(unavailable.reason). Run the command again.")
+            throw unavailable.failure
         }
     }
 
