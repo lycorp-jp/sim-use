@@ -88,7 +88,7 @@ without the correction. The page has 200 buttons and is scrolled.
 | View at the right side | 0 → 20 | 3 + 97 | 0.8 → 1.8 s |
 | View at the bottom | 16, of which 0 visible → 16 | 19 + 83 | 0.7 → 1.8 s |
 | View below a navigation bar | 54, of which 50 visible → 54 | 57 + 61 | 1.2 → 2.2 s |
-| Middle, page with 2,000 buttons | 20, of which 8 visible → 20 | 23 + 69 | 0.9 → 4.6 s, one command 12 s |
+| Middle, page with 2,000 buttons | 20, of which 8 visible → 20 | 23 + 69 | 1.0 → 4.5 s, one command 15 s |
 | View at the corner | no change | 63 + 7 | 1.3 → 1.6 s, one command 6 s |
 | Settings, no web page | no change | 40 + 4 | 1.2 → 1.3 s |
 | Dense native controls | no change | 93 + 3 | 1.2 → 1.4 s |

@@ -888,7 +888,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 
 ### Positions in `ui`
 
-`sim-use ui` gives the same outline and the same `--json` as on a simulator: points of the screen in its present orientation, which `tap --point`, `long-press` and `swipe` accept directly. A read takes about 1 s; a web page with hundreds of elements takes longer. The device must be connected by cable. The positions were compared with those in an app on iOS 26 and 27.
+`sim-use ui` gives the same outline and the same `--json` as on a simulator: points of the screen in its present orientation, which `tap --point`, `long-press` and `swipe` accept directly. A read takes about 1 s; a web page with hundreds of elements takes longer. The device must be connected by cable. When an iPad reports two opposite orientations, which can occur after a turn by 180 degrees, `orientation` is left out of the JSON; the positions stay right. The positions were compared with those in an app on iOS 26 and 27.
 
   * **When the positions cannot be read**, for example on another version of iOS, `ui` uses the older audit channel. The output then says so and gives the reason (advisory `device_positions_unavailable`; in `--json` also `data.deviceRead`). That read has no positions, takes several seconds and needs a development-signed app. `--point` fails. Set `SIM_USE_DEVICE_READ=frames` to try the positions on another version of iOS.
   * **`data.deviceRead.reconnected: true`** in `--json`: the device closed the first connection before it answered, and the read connected one more time.

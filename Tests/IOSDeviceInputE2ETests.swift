@@ -130,7 +130,7 @@ struct IOSDeviceInputE2ETests {
         var refused = 0
         for _ in 0..<6 {
             orientation = orientation.opposite
-            try await E2E.turn(to: orientation)
+            try await E2E.turn(to: orientation, atOnce: true)
             let before = try await E2E.touches().count
             let target = CGPoint(x: 200, y: 400)
             let result = try await CommandRunner.run("""

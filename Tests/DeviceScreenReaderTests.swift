@@ -197,6 +197,22 @@ struct DeviceScreenReaderTests {
         #expect(try await labels(read(device, at: CGPoint(x: 1, y: 2)).tree) == ["2"])
     }
 
+    @Test("the orientation is left out when the device reports two opposite ones", .timeLimit(.minutes(1)), arguments: [
+        ("portrait", "portrait"), ("portraitUpsideDown", nil),
+    ])
+    func orientation(device orientation: String, reported: String?) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        // The display of the iPad is in portrait.
+        let state = try state(display: "rot90", device: orientation, isPad: true)
+        var found: DeviceState.Orientation?
+        _ = try? await DeviceScreenReader.read(state: state, connect: { try device.connect() }) { snapshot in
+            found = snapshot.orientation
+            return CoordinatePair(x: 1, y: 2)
+        }
+        #expect(found?.rawValue == reported)
+    }
+
     @Test("the element at the chosen point comes from the same session as the tree", .timeLimit(.minutes(1)))
     func chosenPoint() async throws {
         let device = FakeDevice()

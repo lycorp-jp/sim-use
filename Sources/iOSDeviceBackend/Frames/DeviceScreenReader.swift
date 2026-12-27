@@ -237,7 +237,9 @@ public enum DeviceScreenReader {
 private extension DeviceScreenReader.Snapshot {
     init(_ reading: FrameTreeReader.Reading, state: DeviceState, reconnected: Bool) throws {
         self.init(
-            elements: Data("[".utf8) + (try DeviceScreenReader.json(reading.tree)) + Data("]".utf8), orientation: state.screen?.orientation,
+            elements: Data("[".utf8) + (try DeviceScreenReader.json(reading.tree)) + Data("]".utf8),
+            // The device reports two opposite orientations, and nothing tells which one is right.
+            orientation: state.screen.flatMap { $0.isStale ? nil : $0.orientation },
             report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil, webPage: reading.webPage))
     }
 }

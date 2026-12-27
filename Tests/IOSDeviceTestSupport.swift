@@ -72,10 +72,12 @@ enum IOSDeviceE2E {
 
         static let turned = allCases.filter { $0 != .portrait }
 
-        var opposite: Self {
+        var next: Self {
             let all = Self.allCases
-            return all[(all.firstIndex(of: self)! + 2) % 4]
+            return all[(all.firstIndex(of: self)! + 1) % 4]
         }
+
+        var opposite: Self { next.next }
 
         var testDescription: String { rawValue }
     }
@@ -194,7 +196,12 @@ enum IOSDeviceE2E {
 
     // MARK: Orientation
 
-    static func turn(to orientation: Orientation) async throws {
+    /// After half a turn an iPad often keeps the old orientation of its display,
+    /// so this turns two times by a quarter, but not when a test needs the half turn.
+    static func turn(to orientation: Orientation, atOnce: Bool = false) async throws {
+        if !atOnce, let start = try? await interface().orientation, start == orientation.opposite.interfaceName {
+            try await turn(to: orientation.next)
+        }
         try await devicectl("device orientation set \(orientation.rawValue)")
         try await waitUntil("the Playground is in \(orientation.rawValue)") {
             try await interface().orientation == orientation.interfaceName
