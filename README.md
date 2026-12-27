@@ -900,7 +900,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 
 `sim-use tap '#<id>'`, `--label`, `--label-contains`, `--label-regex` and `--value`, with `--element-type` and `--frame`, select the element as on a simulator. The command reads the screen, asks the device which element is at the touch point, and sends the touch. It takes about 3 s and has the requirements of [input at a point](#input-at-a-point).
 
-  * **When another element is at the point**, for example a bar above the target, nothing is sent and the command fails with the `code` `target_not_at_point` and the name of that element. A cover that accessibility does not know, such as a plain dimmed view, cannot be noticed: the touch goes to the cover.
+  * **When another element is at the point**, for example a bar above the target, nothing is sent and the command fails with the `code` `target_not_at_point` and the name of that element. A cover that accessibility does not know, such as a plain dimmed view or the area around a floating bar, cannot be noticed: the touch goes to the cover.
   * **When the positions or the input are not available**, for example on an Intel Mac or on a version of iOS that was not verified, the element gets the accessibility action *Activate* and not a touch. The output then says so and gives the reason (advisory `activated_without_touch`). That action needs a development-signed app, and finds an element only by `#<id>`, `--label` or `--label-contains`. `sim-use ios-device tap` always uses it. When the device fails during the read, for example because its connection closes, the command fails and sends nothing.
 
 ### Input at a point
