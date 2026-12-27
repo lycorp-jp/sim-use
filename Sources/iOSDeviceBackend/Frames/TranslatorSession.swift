@@ -17,12 +17,17 @@ final class TranslatorSession {
     /// Ends when the connection closes.
     private let closed: AsyncStream<Never>
     private let answerTime: Duration
+    /// No answer after this time is used.
+    private let end: ContinuousClock.Instant?
     private let closeTime: Duration
     private let deadline: OSAllocatedUnfairLock<ContinuousClock.Instant>
     private let watchdog: Task<Void, Error>
 
     /// Takes over `descriptor`. `finish` must follow.
-    init(descriptor: Int32, answerTime: Duration = .seconds(10), closeTime: Duration = .seconds(2)) throws {
+    init(
+        descriptor: Int32, until end: ContinuousClock.Instant? = nil,
+        answerTime: Duration = .seconds(10), closeTime: Duration = .seconds(2)
+    ) throws {
         let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
         let (closed, closing) = AsyncStream<Never>.makeStream()
         let connection = try DTXConnection(borrowing: descriptor) { event in
@@ -34,18 +39,25 @@ final class TranslatorSession {
                 closing.finish()
             }
         }
-        let deadline = OSAllocatedUnfairLock(initialState: ContinuousClock.now + answerTime)
+        let deadline = OSAllocatedUnfairLock(initialState: Self.limit(answerTime, end))
         (self.descriptor, self.connection, self.deadline, self.closed) = (descriptor, connection, deadline, closed)
-        (self.answerTime, self.closeTime) = (answerTime, closeTime)
+        (self.answerTime, self.closeTime, self.end) = (answerTime, closeTime, end)
         events = stream.makeAsyncIterator()
         watchdog = Task {
             while true {
-                let end = deadline.withLock { $0 }
+                let next = deadline.withLock { $0 }
                 // The connection stays open: `finish` still has to send the end.
-                guard end > .now else { return continuation.finish(throwing: TranslatorSessionError.noAnswer) }
-                try await Task.sleep(until: end)
+                guard next > .now else {
+                    return continuation.finish(throwing: next == end ? TranslatorSessionError.timeIsOver : .noAnswer)
+                }
+                try await Task.sleep(until: next)
             }
         }
+    }
+
+    private static func limit(_ answerTime: Duration, _ end: ContinuousClock.Instant?) -> ContinuousClock.Instant {
+        let next = ContinuousClock.now + answerTime
+        return end.map { min($0, next) } ?? next
     }
 
     func start() throws {
@@ -109,7 +121,7 @@ final class TranslatorSession {
     }
 
     private func answer(_ type: TranslatorArchive.RequestType) async throws -> Any? {
-        deadline.withLock { $0 = .now + answerTime }
+        deadline.withLock { $0 = Self.limit(answerTime, end) }
         while let archive = try await events.next() {
             guard let answer = try TranslatorArchive.answer(archive) else { continue }
             guard answer.type == type else { throw TranslatorSessionError.wrongAnswer }
@@ -121,12 +133,14 @@ final class TranslatorSession {
 
 enum TranslatorSessionError: Error, LocalizedError {
     case noAnswer
+    case timeIsOver
     case wrongAnswer
     case unknownAnswer
 
     var errorDescription: String? {
         switch self {
         case .noAnswer: "the accessibility service of the device did not answer"
+        case .timeIsOver: "the time for the read is over"
         case .wrongAnswer: "the accessibility service of the device gave an answer to a different request"
         case .unknownAnswer: "the accessibility service of the device gave an answer with an unknown format"
         }

@@ -109,7 +109,7 @@ package struct ScrollScreen {
         return (inside, around)
     }
 
-    func progress(in area: CGRect) -> [WaitSnapshot.Signature] {
+    func progress(in area: CGRect) -> WaitSnapshot.Signature {
         let content = entries(in: area).filter { $0.region.kind != "Top" && $0.role != "StatusBar" }
         return WaitSnapshot(appLabel: outline.appLabel, entries: content).signature
     }
@@ -178,7 +178,7 @@ package enum ScrollEngine {
         var reads = 0
         var lastRead = 0.0
         var observingSince = start
-        var lastSignature: [WaitSnapshot.Signature]?
+        var lastSignature: WaitSnapshot.Signature?
         var consecutiveChanges = 0
         let advice = "Run sim-use ui before scrolling again. Limit the content area with --in x,y,width,height."
         var distance: String { "\(count) \(count == 1 ? "scroll" : "scrolls") \(direction)" }

@@ -123,38 +123,63 @@ public struct WaitSnapshot: Sendable {
     /// This read did not get the deeper tree, for any reason. The screen can
     /// count as stable then, but nothing is known about the elements of that tree.
     let missesDeepElements: Bool
+    /// Elements of a web page can be missing. The screen can count as stable
+    /// then, but a missing element is not a sign that it is gone.
+    let isIncomplete: Bool
+    /// Compared instead of `entries` by a reader that gives it with each read.
+    let digest: Int?
+    let elementCount: Int
+
+    /// A read that only shows whether the screen moves. `isFinal` tells that
+    /// no better read of this screen comes.
+    public init(appLabel: String, digest: Int, elementCount: Int, isFinal: Bool) {
+        self.appLabel = appLabel
+        self.digest = digest
+        self.elementCount = elementCount
+        (entries, comparesDeepElements, isPartial) = ([], true, !isFinal)
+        (missesDeepElements, isIncomplete) = (true, true)
+    }
 
     public init(
         appLabel: String, entries: [Outline.Entry], comparesDeepElements: Bool = true, isPartial: Bool = false,
-        missesDeepElements: Bool = false
+        missesDeepElements: Bool = false, isIncomplete: Bool = false, digest: Int? = nil
     ) {
         self.appLabel = appLabel
         self.entries = entries
         self.comparesDeepElements = comparesDeepElements
         self.isPartial = isPartial
         self.missesDeepElements = missesDeepElements || isPartial
+        self.isIncomplete = isIncomplete
+        self.digest = digest
+        elementCount = entries.count
     }
 
     /// What must be equal for two reads to show the same screen. The `@N`
     /// numbers are left out: they are positions in the list, and the list
     /// order is already compared.
-    var signature: [Signature] {
-        entries.filter { comparesDeepElements || $0.deep != true }.map {
-            Signature(
+    var signature: Signature {
+        if let digest { return Signature(elements: [], digest: digest) }
+        return Signature(elements: entries.filter { comparesDeepElements || $0.deep != true }.map {
+            Signature.Element(
                 role: $0.role, label: $0.label, value: $0.value, frame: $0.frame,
                 states: $0.states, uniqueId: $0.uniqueId, resourceId: $0.resourceId
             )
-        }
+        }, digest: nil)
     }
 
     struct Signature: Equatable {
-        let role: String
-        let label: String
-        let value: String?
-        let frame: Outline.Frame
-        let states: [String]
-        let uniqueId: String?
-        let resourceId: String?
+        let elements: [Element]
+        let digest: Int?
+
+        struct Element: Equatable {
+            let role: String
+            let label: String
+            let value: String?
+            let frame: Outline.Frame
+            let states: [String]
+            let uniqueId: String?
+            let resourceId: String?
+        }
     }
 }
 
@@ -231,6 +256,8 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
     case invalidDuration(flag: String)
     /// The selector condition did not hold at the deadline.
     case timedOut(selector: String, absent: Bool, timeout: TimeInterval, reads: Int, appLabel: String, entryCount: Int, matchCount: Int)
+    /// No element matched, but the read did not have all elements of the screen.
+    case absenceUnproven(selector: String, timeout: TimeInterval, reads: Int)
     /// The outline was not seen unchanged for the quiet time before the
     /// deadline. `changes` is how often it differed from the read before;
     /// with 0 the deadline came before two reads far enough apart.
@@ -252,6 +279,9 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
             }
             return "Timed out after \(seconds)s: no element matched \(selector). "
                 + "Last screen: \(appLabel), \(entryCount) elements, read \(reads) time(s)."
+        case .absenceUnproven(let selector, let timeout, let reads):
+            return "Timed out after \(String(format: "%g", timeout))s: no element matched \(selector), but not all elements of the web page "
+                + "could be read, so it can still be there. The screen was read \(reads) time(s)."
         case .notStable(let timeout, let quiet, let reads, let changes, let appLabel, let entryCount):
             let last = "Last screen: \(appLabel), \(entryCount) elements, read \(reads) time(s)."
             if changes == 0 {
@@ -271,6 +301,8 @@ public enum WaitError: LocalizedError, HintProviding, Equatable {
             return absent
                 ? "Nothing was sent to the device. Run `sim-use ui` to see what is still on screen."
                 : "Nothing was sent to the device. Run `sim-use ui` to see the current screen and the names it shows."
+        case .absenceUnproven:
+            return "Nothing was sent to the device. Look at the screen with `sim-use screenshot`."
         case .notStable(_, _, _, let changes, _, _):
             return changes == 0
                 ? "Nothing was sent to the device. Raise --timeout, or lower --quiet: the timeout must leave room for two reads that far apart."
@@ -330,7 +362,7 @@ public enum WaitEngine {
         var changes = 0
         // The outline that is being watched for the quiet time, and when
         // it was first read. Nil while the selector does not hold.
-        var quietSignature: [WaitSnapshot.Signature]?
+        var quietSignature: WaitSnapshot.Signature?
         var quietSince: TimeInterval = 0
 
         while true {
@@ -341,7 +373,7 @@ public enum WaitEngine {
             reads += 1
 
             let matches = try selector?.matches(in: snapshot.entries) ?? []
-            let selectorHolds = selector == nil || (request.absent ? matches.isEmpty : !matches.isEmpty)
+            let selectorHolds = selector == nil || (request.absent ? matches.isEmpty && !snapshot.isIncomplete : !matches.isEmpty)
 
             if selectorHolds {
                 // Every answer comes from this read, the last one.
@@ -387,15 +419,19 @@ public enum WaitEngine {
             }
             if now() >= deadline {
                 if !selectorHolds, let selector {
+                    guard !request.absent || !matches.isEmpty else {
+                        return .notMet(WaitError.absenceUnproven(
+                            selector: selector.summary, timeout: request.timeout, reads: reads), last: snapshot)
+                    }
                     return .notMet(WaitError.timedOut(
                         selector: selector.summary, absent: request.absent, timeout: request.timeout,
-                        reads: reads, appLabel: snapshot.appLabel, entryCount: snapshot.entries.count,
+                        reads: reads, appLabel: snapshot.appLabel, entryCount: snapshot.elementCount,
                         matchCount: matches.count
                     ), last: snapshot)
                 }
                 return .notMet(WaitError.notStable(
                     timeout: request.timeout, quiet: request.quiet, reads: reads, changes: changes,
-                    appLabel: snapshot.appLabel, entryCount: snapshot.entries.count
+                    appLabel: snapshot.appLabel, entryCount: snapshot.elementCount
                 ), last: snapshot)
             }
         }

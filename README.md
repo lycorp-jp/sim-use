@@ -271,14 +271,14 @@ For Android, run `sim-use android init --device <serial>` once to install the br
 
 When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>:<port>`), sim-use reaches the bridge on that host, since that is where `adb forward` listens; `SIM_USE_BRIDGE_HOST` overrides the host.
 
-**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `button home` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap '#<id>' / --label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
+**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `button home`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
 
 
 ## Commands
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `button home` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `button home`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -517,7 +517,7 @@ The tap is never sent a second time. With `--json` the confirmed result is in `d
 
 One read with the element is enough for `--expect`, so a short message counts. An element of `--expect-gone` must still be gone on the last read. For a page change use `--expect-gone` with a name that only the old page has: elements of the new page can be listed while the old page is still there. Do not use the title of the old page, because it often becomes the back button of the new one.
 
-The options are for `tap` on simulators and Android. They cannot be combined with `--no-wait` and are not available in `ios batch` steps or on physical iOS devices.
+The options are for `tap`. They cannot be combined with `--no-wait` and are not available in `ios batch` steps.
 
 ### Waiting
 
@@ -841,9 +841,7 @@ Daemons self-exit after 600 s of idle and log to `/tmp/sim-use-<uid>/<UDID>.log`
 
 A connected iPhone or iPad must be paired, trusted, unlocked and in Developer Mode. sim-use installs no XCUITest runner and performs no signing. `ui`, `screenshot` and input at a point work with every app, system apps included; see [Positions in `ui`](#positions-in-ui) and [Input at a point](#input-at-a-point).
 
-Only `tap` on an element has one more condition, because it uses the accessibility audit daemon of the device: the foreground app must be signed with a Development provisioning profile whose final code-sign entitlements contain `get-task-allow=true`. A Release-configuration build remains supported when installed with a Development profile.
-
-In Distribution/Ad Hoc, TestFlight, App Store and system apps, `tap` on an element fails with an entitlement-oriented diagnostic instead of reporting a successful action. There, use `tap --point` with the position from `ui`.
+The older channel, which `sim-use ios-device` always uses and the top-level verbs only when the positions are not available, has one more condition: the foreground app must be signed with a Development provisioning profile whose final code-sign entitlements contain `get-task-allow=true`. A Release-configuration build remains supported when installed with a Development profile. In Distribution/Ad Hoc, TestFlight, App Store and system apps, that channel fails with an entitlement-oriented diagnostic.
 
 Verify the app before installing it when in doubt:
 
@@ -863,8 +861,11 @@ sim-use ui --device $UDID
 # The same outline as for a simulator, with the position of each element
 sim-use ui --point 200,400 --device $UDID
 
-sim-use tap --label "Friends" --element-type Button --device $UDID
+sim-use tap @5 --device $UDID
 # ✓ Tap at (196.5, 412.0) completed successfully
+# sent, changed: +3 -1 compared with your last read, settled after 1.52s
+# …
+sim-use tap --label "Friends" --element-type Button --device $UDID
 
 # Dynamic labels can use the regular substring selector vocabulary.
 sim-use tap --label-contains "Reply" --element-type Button --device $UDID
@@ -884,7 +885,7 @@ sim-use tap '#BackButton' --json --device $UDID
 
 The `sim-use ios-device` namespace remains as the physical-only peer of `ios`/`android` — same three verbs plus `devices`, and additionally accepts ECIDs (shape-based routing can't recognise a bare ECID) and hierarchy tuning flags (`--fast`, `--concurrency`, `--connections`).
 
-A device is addressed by UDID or ECID, and `--device` is optional only when exactly one is attached (top-level auto-resolution still picks booted simulators only). A freshly attached device may be listed by ECID until a session has opened (AMDevice publishes the lockdown UDID lazily). Run `ui` again after every action: a successful tap means that the touch was sent, not that the app did what you want.
+A device is addressed by UDID or ECID, and `--device` is optional only when exactly one is attached (top-level auto-resolution still picks booted simulators only). A freshly attached device may be listed by ECID until a session has opened (AMDevice publishes the lockdown UDID lazily). Look at the result of every action: a successful tap means that the touch was sent, not that the app did what you want.
 
 ### Positions in `ui`
 
@@ -894,14 +895,23 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
   * **`data.deviceRead.reconnected: true`** in `--json`: the device closed the first connection before it answered, and the read connected one more time.
   * **Web pages on iOS 27.2.1:** after a scroll, the device reports the elements of a web page 0.7 to 1.5 points too low. `ui` lists the positions as the device reports them and does not correct them. This did not occur on iPadOS 26.7.4.
   * **Web pages:** when a web view does not start at the top left corner of the screen, iOS lists the wrong part of the page. `ui` corrects this. In `--json`, `data.deviceRead.webPage` then has the numbers of `added` and `removed` elements. The advisory `web_page_incomplete` (`isComplete: false`) means that some visible elements can be missing.
-  * **The `@N` numbers of the outline cannot be tapped on a device yet.** Use `#<id>`, a label, or the position.
 
 ### Tap on an element
 
-`sim-use tap '#<id>'`, `--label`, `--label-contains`, `--label-regex` and `--value`, with `--element-type` and `--frame`, select the element as on a simulator. The command reads the screen, asks the device which element is at the touch point, and sends the touch. It takes about 3 s and has the requirements of [input at a point](#input-at-a-point).
+`sim-use tap @N`, `'#N'`, `'#<id>'`, `--label`, `--label-contains`, `--label-regex` and `--value`, with `--element-type` and `--frame`, select the element as on a simulator, also with `--duration`, `--wait-timeout` and the [`--expect` options](#confirming-the-result-of-a-tap). `long-press` takes the same targets. The command reads the screen, asks the device which element is at the touch point, and sends the touch. It has the requirements of [input at a point](#input-at-a-point).
+
+  * **`@N` names an element of the last `ui`, not a place.** When the element is still at its place, one question to the device is enough, so this form is the fastest. When it moved, the touch follows it. When it is gone, has another name, or the app started again, nothing is sent.
 
   * **When another element is at the point**, for example a bar above the target, nothing is sent and the command fails with the `code` `target_not_at_point` and the name of that element. A cover that accessibility does not know, such as a plain dimmed view or the area around a floating bar, cannot be noticed: the touch goes to the cover.
-  * **When the positions or the input are not available**, for example on an Intel Mac or on a version of iOS that was not verified, the element gets the accessibility action *Activate* and not a touch. The output then says so and gives the reason (advisory `activated_without_touch`). That action needs a development-signed app, and finds an element only by `#<id>`, `--label` or `--label-contains`. `sim-use ios-device tap` always uses it. When the device fails during the read, for example because its connection closes, the command fails and sends nothing.
+  * **When the positions or the input are not available**, for example on an Intel Mac or on a version of iOS that was not verified, the element gets the accessibility action *Activate* and not a touch. The output then says so and gives the reason (advisory `activated_without_touch`). That action needs a development-signed app, and finds an element only by `#<id>`, `--label` or `--label-contains`. `sim-use ios-device tap` always uses it. `@N`, `--duration`, `--wait-timeout` and `--expect` need the positions, so they fail there. When the device fails during the read, for example because its connection closes, the command fails and sends nothing.
+
+### After an action
+
+`tap`, `long-press`, `swipe` and `button home` wait until the screen stops changing and print what differs from your last `ui`, as on a simulator. New elements get numbers that you can use at once. `--no-wait` returns as soon as the input was sent.
+
+  * **The wait has a limit of 3 s**, also for a read that has started. After it the command succeeds and says that the screen is not known to be settled. This is usual for a very long web page, whose reads take some seconds each: use `--no-wait` there.
+  * **On a web page** the command only tells that the screen came to rest. A complete read can take more than 10 s for a long page, so the changes are not compared and the numbers stay those of your last `ui`: run `ui` again. In `--json`, `data.settle.incompleteWebPage` is `true`. With an `--expect` option the reads are complete, and the changes are given.
+  * **`sim-use wait`** reads the screen until an element is there, is gone, or the screen is stable. A read that has started before the timeout is finished, so the command can take a few seconds more. When elements of a web page are missing in the read, an element does not count as gone.
 
 ### Input at a point
 
@@ -949,16 +959,17 @@ A command that cannot send its input safely sends nothing and fails. With `--jso
 | Verb | Simulator | Android | Physical iOS |
 |---|---|---|---|
 | `ui` / `describe-ui`, also with `--point` | ✅ | ✅ | ✅ any app, with positions |
-| `tap` on an element, by `#<id>`, label, value, type or `--frame` | ✅ | ✅ | ✅ any app |
+| `tap` and `long-press` on an element, by `@N`, `#N`, `#<id>`, label, value, type or `--frame` | ✅ | ✅ | ✅ any app |
+| `tap --wait-timeout`, `--expect` and its other forms | ✅ | ✅ | ✅ |
 | `tap -x/-y/--point`, also with `--duration` | ✅ | ✅ | ✅ less than 5 s |
-| `long-press`, `swipe` | ✅ | ✅ | ✅ points only, less than 5 s |
+| `long-press`, `swipe` | ✅ | ✅ | ✅ less than 5 s |
 | `button` | ✅ | ✅ | ✅ `home` only |
 | `screenshot` | ✅ | ✅ | ✅ any screen (CoreDevice) |
 | `gesture`, `touch`, `multi-touch`, `scroll` | ✅ | ✅ | ❌ use `swipe` |
-| `@N` / `#N` aliases, `--wait-timeout`, `--duration` on an element | ✅ | ✅ | ❌ rejected per form |
 | `type` | ✅ | ✅ | ❌ no text-input channel yet |
 | `paste` | ✅ | ❌ use `type` for Unicode | ❌ no text-input channel yet |
-| `keyboard-state`, `wait` | ✅ | ✅ | ❌ |
+| `wait` | ✅ | ✅ | ✅ any app |
+| `keyboard-state` | ✅ | ✅ | ❌ |
 | `record-video`, `stream-video` | ✅ | ✅ | ❌ use `screenshot` |
 | `ios key` / `key-combo` / `key-sequence` / `batch` | ✅ | ❌ | ❌ |
 | `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ❌ use `xcrun devicectl device` |
@@ -969,7 +980,7 @@ Pass a physical UDID to a `sim-use ios <verb>` (simulator-only by contract) and 
 This channel deliberately differs from the simulator backend:
 
   * **No silent difference.** The verbs that are not supported reject a physical UDID with the reason and the nearest alternative.
-  * **`tap` takes stable `#id`s, not `@N`.** sim-use does not store the reads of a device, so a number from an earlier `ui` cannot be used. The stable accessibility identifier can: the outline shows each element's `#id`, and `tap` accepts it as a positional `#<id>` or `--id`. Prefer the `#id` when a label is dynamic — a navigation-bar back button is labelled with the previous screen's title but keeps `#BackButton`, and is an ordinary, tappable row in the outline.
+  * **The device does not name the app in front.** sim-use compares its process instead, so the numbers of the last `ui` end when the app starts again, and `appPackage` is empty.
   * **Screenshots go over CoreDevice, not the audit daemon.** `screenshot` shells out to `xcrun devicectl device capture screenshot`, a separate channel with different rules: it is not limited to development-signed foreground apps and captures whatever is on screen, SpringBoard and system apps included. Screen *recording* exists on the same channel (`devicectl device capture screen-record`) but is capability-gated per device (CoreDevice can report "Screen Recording is not supported by this device") and is not exposed yet.
   * **No recording yet.** Screen recording is not exposed (see the CoreDevice capability gate above). `--json` *is* supported on every `ios-device` verb, with the same `{ok, data}` envelope as the rest of the CLI: `devices` returns unified device rows (the `deviceId` / `kind` / `runtime` schema of top-level `sim-use devices --json`), `ui` returns the outline text plus structured rows (`depth` / `role` / `label` / `#identifier`) with element/node counts and timing, `tap` returns the matched element, and `screenshot` returns the saved path. Errors carry a machine-readable `hint` alongside the message.
   * **`sim-use ios-device ui` is the older read.** It uses the audit daemon: no positions, development-signed apps only, and a few seconds for a full tree. `--fast` stops at labelled elements and is roughly 40% quicker, at the cost of about a quarter of the elements. Its outline follows accessibility nesting and reading order. Use `sim-use ui`.

@@ -17,7 +17,11 @@ struct FrameTreeReader {
         var errorDescription: String? { "the app on the screen does not give its position yet" }
     }
 
-    typealias Reading = (tree: [String: Any], webPage: DeviceReadReport.WebPage?)
+    typealias Reading = (tree: [String: Any], webPage: DeviceReadReport.WebPage?, digest: Int)
+
+    /// The attributes that show a movement. The others take the device much
+    /// longer: of a page with 145 elements 4 seconds, and these 0.7.
+    static let movement: [ElementAttribute] = [.children, .frame, .label, .value, .traits]
 
     struct ElementID: Hashable {
         let pid: pid_t
@@ -31,6 +35,9 @@ struct FrameTreeReader {
         let parent: Int
         var isWeb = false
         var frame = CGRect.zero
+        var label: String?
+        /// Of the values of `movement`.
+        var digest = 0
         /// Nil for an element that is gone or not on the screen.
         var result: [String: Any]?
     }
@@ -40,15 +47,8 @@ struct FrameTreeReader {
 
     /// Nil when `root` is gone.
     func tree(from root: AXPTranslationObject, isApp: Bool) async throws -> Reading? {
-        var (nodes, seen) = try await list(from: root)
-        // An app without a frame also lists no elements. That is not an empty screen.
-        var reads = 1
-        while isApp, nodes[0].result != nil, nodes[0].frame.isEmpty {
-            guard reads < Self.appReads else { throw AppNotReady() }
-            try await HostWait.poll(for: Self.appPause)
-            (nodes, seen) = try await list(from: root)
-            reads += 1
-        }
+        var (nodes, seen) = try await list(from: root, isApp: isApp)
+        let digest = Self.digest(nodes)
         var webPage: DeviceReadReport.WebPage?
         if isApp {
             let listed = nodes
@@ -60,6 +60,8 @@ struct FrameTreeReader {
                 report.added = missing.count { nodes[$0].result != nil }
                 if report.added < missing.count { report.isComplete = false }
                 webPage = report == .init() ? nil : report
+            } catch TranslatorSessionError.timeIsOver {
+                throw TranslatorSessionError.timeIsOver
             } catch {
                 // The list of the device is still better than no answer.
                 (nodes, webPage) = (listed, .init(isComplete: false))
@@ -70,22 +72,52 @@ struct FrameTreeReader {
         for index in nodes.indices.reversed() {
             guard var result = nodes[index].result else { continue }
             result["children"] = Array(children[index].reversed())
-            guard index > 0 else { return (result, webPage) }
+            guard index > 0 else { return (result, webPage, digest) }
             children[nodes[index].parent].append(result)
         }
         return nil
     }
 
-    private func list(from root: AXPTranslationObject) async throws -> (nodes: [Node], seen: Set<ElementID>) {
-        var nodes = [Node(element: root, parent: -1)]
-        // An app can give an element that is its own child, or two times the same.
-        var seen: Set<ElementID> = [ElementID(root)]
-        try await read(&nodes, from: 0, seen: &seen)
-        return (nodes, seen)
+    /// What the screen shows now, for a comparison with the next read. Nil when
+    /// `root` is gone.
+    func movement(from root: AXPTranslationObject) async throws -> DeviceScreenReader.Movement? {
+        let nodes = try await list(from: root, isApp: true, attributes: Self.movement).nodes
+        guard nodes[0].result != nil else { return nil }
+        return .init(digest: Self.digest(nodes), hasWebPage: nodes.contains(where: \.isWeb), appLabel: nodes[0].label ?? "", count: nodes.count)
     }
 
-    private func read(_ nodes: inout [Node], from first: Int, seen: inout Set<ElementID>) async throws {
-        let attributes = ElementValues.attributes(children: true, activationPoint: true, includeRaw: includeRaw)
+    private static func digest(_ nodes: [Node]) -> Int { nodes.map(\.digest).hashValue }
+
+    private static func digest(_ values: ElementValues.Values) -> Int {
+        var hasher = Hasher()
+        hasher.combine(NSStringFromRect(ElementValues.frame(in: values)))
+        hasher.combine(ElementValues.label(in: values))
+        hasher.combine(values[.value].map(String.init(describing:)))
+        hasher.combine((values[.traits] as? NSNumber)?.uint64Value)
+        return hasher.finalize()
+    }
+
+    private func list(
+        from root: AXPTranslationObject, isApp: Bool, attributes: [ElementAttribute]? = nil
+    ) async throws -> (nodes: [Node], seen: Set<ElementID>) {
+        var reads = 0
+        while true {
+            var nodes = [Node(element: root, parent: -1)]
+            // An app can give an element that is its own child, or two times the same.
+            var seen: Set<ElementID> = [ElementID(root)]
+            try await read(&nodes, from: 0, seen: &seen, attributes: attributes)
+            reads += 1
+            // An app without a frame also lists no elements. That is not an empty screen.
+            guard isApp, nodes[0].result != nil, nodes[0].frame.isEmpty else { return (nodes, seen) }
+            guard reads < Self.appReads else { throw AppNotReady() }
+            try await HostWait.poll(for: Self.appPause)
+        }
+    }
+
+    private func read(
+        _ nodes: inout [Node], from first: Int, seen: inout Set<ElementID>, attributes: [ElementAttribute]? = nil
+    ) async throws {
+        let attributes = attributes ?? ElementValues.attributes(children: true, activationPoint: true, includeRaw: includeRaw)
         var sent = first, received = first
         while received < nodes.count {
             while sent < nodes.count, sent - received < Self.window {
@@ -98,6 +130,8 @@ struct FrameTreeReader {
             guard let values else { continue }
             nodes[received].isWeb = ElementValues.isWebContent(values)
             nodes[received].frame = ElementValues.frame(in: values)
+            nodes[received].label = ElementValues.label(in: values)
+            nodes[received].digest = Self.digest(values)
             nodes[received].result = ElementValues.dictionary(
                 values, pid: nodes[received].element.pid, activationPoint: true, includeRaw: includeRaw)
             for case let child as AXPTranslationObject in values[.children] as? [Any] ?? [] where seen.insert(ElementID(child)).inserted {

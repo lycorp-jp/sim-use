@@ -68,9 +68,9 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
 
     public struct ExecutionResult: Codable, CommandAdvisoryProviding, ActionFailureProviding {
         /// Dispatch coordinates. Present on simulator and Android
-        /// results; nil on physical-iOS results — the audit channel has
-        /// no geometry, so a routed physical tap reports the matched
-        /// element instead (the four fields below, nil here otherwise).
+        /// results, and on physical iOS when a touch was sent. Nil when
+        /// the element got an accessibility action instead: the four
+        /// fields below then name it (nil here otherwise).
         public let x: Double?
         public let y: Double?
         public let action: String?
@@ -87,7 +87,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
         /// `CommandAdvisoryProviding` for the contract.
         public var commandAdvisory: CommandAdvisory? = nil
         /// What the screen did after the tap was sent. Nil with
-        /// `--no-wait` and on physical iOS.
+        /// `--no-wait`, and when an accessibility action replaced it.
         public var settle: ActionObservation? = nil
         /// Whether the result that the caller named came. Nil when none
         /// was named.
