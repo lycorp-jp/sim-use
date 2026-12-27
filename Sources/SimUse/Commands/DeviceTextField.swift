@@ -35,6 +35,13 @@ struct DeviceTextField {
     private let field: AccessibilityElement
     private var secure: Bool { field.traits?.contains("SecureTextField") == true }
 
+    // An empty native editor can omit its value. A missing web value
+    // does not tell us whether the field was empty.
+    private var value: String? {
+        if field.traits?.contains("WebContent") == true { return field.AXValue }
+        return field.AXValue ?? ""
+    }
+
     init(_ roots: [AccessibilityElement]) throws {
         let editing = roots.flatMap { $0.flattened() }.filter {
             $0.traits?.contains("IsEditing") == true && $0.traits?.contains("TextEntry") == true
@@ -53,6 +60,8 @@ struct DeviceTextField {
               field.normalizedUniqueId == other.field.normalizedUniqueId,
               let a = field.frame, let b = other.field.frame else { return false }
         // Identifiers can be absent on the web or shared by a whole SwiftUI screen.
+        if let first = field.normalizedLabel, !first.isEmpty,
+           let second = other.field.normalizedLabel, !second.isEmpty, first != second { return false }
         return a.x == b.x && a.y == b.y && a.width == b.width
     }
 
@@ -65,8 +74,7 @@ struct DeviceTextField {
             throw DeviceTextFailure("outcome_unknown", "Input sent, but the same focused field could not be found.")
         }
         if secure { return .secure }
-        if after.field.AXValue == nil, field.traits?.contains("WebContent") == true { return .unreadableWeb }
-        let old = field.AXValue ?? "", new = after.field.AXValue ?? ""
+        guard let old = value, let new = after.value else { return .unreadableWeb }
         if Self.inserted(text, into: old, gives: new) { return .matched }
         let expected = old + text
         let first = zip(expected, new).prefix { $0 == $1 }.count + 1
@@ -78,8 +86,9 @@ struct DeviceTextField {
 
     /// After an interrupted sequence, count only a confirmed prefix of the input.
     func prefixCount(_ roots: [AccessibilityElement], text: String) -> Int? {
-        guard !secure, let after = try? Self(roots), sameTarget(after), let new = after.field.AXValue else { return nil }
-        let old = field.AXValue ?? "", count = new.count - (field.AXValue?.count ?? 0)
+        guard !secure, let old = value, let after = try? Self(roots), sameTarget(after),
+              let new = after.field.AXValue else { return nil }
+        let count = new.count - old.count
         guard (0...text.count).contains(count) else { return nil }
         return Self.inserted(String(text.prefix(count)), into: old, gives: new) ? count : nil
     }

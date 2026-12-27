@@ -7,8 +7,10 @@ import Testing
 
 @Suite("Verify the text of a physical device")
 struct DeviceTextTests {
-    private func field(_ value: String? = "", id: String = "field", pid: Int = 5, traits: [String] = []) throws -> AccessibilityElement {
-        let node: [String: Any] = ["type": "TextField", "pid": pid, "AXUniqueId": id, "AXValue": value as Any,
+    private func field(_ value: String? = "", id: String? = "field", pid: Int = 5,
+                       traits: [String] = [], label: String? = nil) throws -> AccessibilityElement {
+        let node: [String: Any] = ["type": "TextField", "pid": pid, "AXUniqueId": id as Any,
+            "AXLabel": label as Any, "AXValue": value as Any,
             "enabled": true, "traits": ["TextEntry", "IsEditing"] + traits, "frame": ["x": 1, "y": 2, "width": 100, "height": 28]]
         return try JSONDecoder().decode(AccessibilityElement.self, from: JSONSerialization.data(withJSONObject: node))
     }
@@ -51,6 +53,36 @@ struct DeviceTextTests {
             let element = try field(nil, traits: [trait])
             #expect(try DeviceTextField([element]).verify([element], text: "sample", paste: false) == result)
         }
+    }
+
+    @Test("A missing web value on either read is not an empty string")
+    func webValues() throws {
+        let missing = try field(nil, traits: ["WebContent"])
+        let empty = try field("", traits: ["WebContent"])
+        let filled = try field("old", traits: ["WebContent"])
+        for (before, after) in [(missing, filled), (empty, missing)] {
+            let target = try DeviceTextField([before])
+            #expect(try target.verify([after], text: "old", paste: false) == .unreadableWeb)
+            #expect(target.prefixCount([after], text: "older") == nil)
+        }
+        let target = try DeviceTextField([empty])
+        #expect(try target.verify([filled], text: "old", paste: false) == .matched)
+        #expect(target.prefixCount([filled], text: "older") == 3)
+    }
+
+    @Test("A different web field can occupy the same frame without an identifier")
+    func webIdentity() throws {
+        let target = try DeviceTextField([field(id: nil, traits: ["WebContent"], label: "Name")])
+        let city = try field("old", id: nil, traits: ["WebContent"], label: "City")
+        do {
+            _ = try target.verify([city], text: "old", paste: true)
+            Issue.record("The label changed")
+        } catch let failure as DeviceTextFailure {
+            #expect(failure.code == "outcome_unknown")
+        }
+        #expect(target.prefixCount([city], text: "older") == nil)
+        let name = try field("old", id: nil, traits: ["WebContent"], label: " Name ")
+        #expect(try target.verify([name], text: "old", paste: true) == .matched)
     }
 
     @Test("A paste prompt needs a separate action, not a second paste")

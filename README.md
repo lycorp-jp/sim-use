@@ -959,7 +959,7 @@ sim-use keyboard-state --device "$UDID"  # soft or hidden
 
 By default, the command reads the field again. With `--json`, `data.verification` is `matched` only for a complete insertion. A selection replacement, a placeholder, or an app that formats its value can prevent an exact comparison. `text_focus` means no keys were sent. For `text_mismatch` or `outcome_unknown`, inspect the field before any further input. Do not assume that a failure means nothing arrived.
 
-`secure` (password), `unreadable_web` (no value), `timeout` (the second read took over 5 seconds) and `skipped` (`--no-wait`) mean **sent, not verified**. They exit with success. Check the result yourself, including any paste prompt. The output does not include the text.
+`secure` (password), `unreadable_web` (missing value before or after input), `timeout` (the second read took over 5 seconds) and `skipped` (`--no-wait`) mean **sent, not verified**. They exit with success. Check the result yourself, including any paste prompt. The output does not include the text.
 
 ### Capability matrix
 
