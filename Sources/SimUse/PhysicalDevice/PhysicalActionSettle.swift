@@ -6,7 +6,8 @@ import SimUseCore
 
 /// What an action on a physical device does after it was sent, as
 /// `IOSSimActionSettle` for a simulator. One read takes 0.3 to 2 seconds here,
-/// and more on a long web page, so also a read that has started has a limit.
+/// and more on a long web page, so the limit is for each step: the state of the
+/// device, the connection, and a read that has started.
 /// Work record: docs/ai/070-device-ui-with-frames/002-actions.md
 struct PhysicalActionSettle {
     typealias Reader = DeviceScreenReader
@@ -15,9 +16,15 @@ struct PhysicalActionSettle {
     /// an expected result is watched.
     static let isDefault = true
 
+    /// Gives the screen before `end`, or throws `TimeIsOver`.
+    typealias Open = (
+        _ end: ContinuousClock.Instant, _ body: (Reader.Screen) async throws -> ActionObservation
+    ) async throws -> ActionObservation
+
     let udid: String
     let baseline: ActionSettle.Baseline
-    /// Seconds from the end of the action to the end of the last read.
+    /// Seconds from the end of the action to the end of the last read. The end
+    /// of the session can take 0.3 seconds more.
     var limit = 3.0
 
     /// The caller's last read, before anything is sent. Nil when nothing is watched.
@@ -28,10 +35,14 @@ struct PhysicalActionSettle {
 
     /// For an action that did not read the screen. Nil when the screen of this
     /// device cannot be read with positions at all.
-    func observe() async -> ActionObservation? {
+    func observe(open: Open? = nil, home: URL = OutlineCache.homeDirectory) async -> ActionObservation? {
         let start = ContinuousClock.now
+        let open = open ?? { try await Reader.withScreen(of: udid, until: $0, $1) }
         do {
-            return try await Reader.withScreen(of: udid) { await observe(on: $0, since: start) }
+            return try await open(start + .seconds(limit)) { await observe(on: $0, since: start, home: home) }
+        } catch is Reader.TimeIsOver {
+            return ActionObservation(
+                outcome: .notSettled, seconds: Self.seconds(since: start), reads: 0, readError: ActionSettle.TimeIsOver().errorDescription)
         } catch let unavailable as Reader.Unavailable where !unavailable.isFault {
             return nil
         } catch {

@@ -23,6 +23,8 @@ private final class FakeDevice: @unchecked Sendable {
     private let smallRequests = OSAllocatedUnfairLock(initialState: 0)
     /// The requests for one value of an element.
     var smallRequestCount: Int { smallRequests.withLock { $0 } }
+    /// The element that the device gives as the app in front.
+    var front: UInt64 = 1
     /// The app gives no frame and no children to so many first reads of it.
     var emptyReads = 0
     /// The web page has the elements from 100. 9000 is its container in the app.
@@ -105,7 +107,7 @@ private final class FakeDevice: @unchecked Sendable {
             let found = guestAttributes[number]?[request.translation.objectID]?.map(Self.element)
             response.resultData = number == WebPageCorrection.Attribute.container ? found?.first : found as NSArray?
         } else {
-            response.resultData = Self.element(request.requestType == 4 ? 1 : 2)
+            response.resultData = Self.element(request.requestType == 4 ? front : 2)
         }
         guard let inner = try? NSKeyedArchiver.archivedData(withRootObject: response, requiringSecureCoding: false) else { return nil }
         return Self.call("processDataFromRemoteDevice:", [inner], identifier: 1, expectsReply: false)
@@ -149,7 +151,7 @@ struct DeviceScreenReaderTests {
     }
 
     private func screen(_ device: FakeDevice, state given: DeviceState? = nil) throws -> DeviceScreenReader.Screen {
-        try DeviceScreenReader.Screen(state: given ?? state(), connect: { _ in try device.connect() }, currentState: { try state() })
+        try DeviceScreenReader.Screen(state: given ?? state(), connect: { _ in try device.connect() }, currentState: { _ in try state() })
     }
 
     // MARK: The tree
@@ -481,7 +483,7 @@ struct DeviceScreenReaderTests {
         var ends: [FakeDevice.Behaviour] = [.closesAtFirstRequest, .closesAtFirstRequest]
         await #expect {
             try await DeviceScreenReader.beforeTouch {
-                try await DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(ends.removeFirst()) }, currentState: { try state() }).session { _ in }
+                try await DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(ends.removeFirst()) }, currentState: { _ in try state() }).session { _ in }
             }
         } throws: { ($0 as? DeviceReadError)?.code == "device_unreadable" }
         #expect(ends.isEmpty)
@@ -521,6 +523,17 @@ struct DeviceScreenReaderTests {
         let time = await ContinuousClock().measure { await session.finish() }
         // The device gets this time to end its work.
         #expect(time >= .milliseconds(200), "\(time)")
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("the end of a session with a limit has the same limit, and still tells the device", .timeLimit(.minutes(1)))
+    func staysOpenWithLimit() async throws {
+        let device = FakeDevice()
+        let session = try TranslatorSession(
+            descriptor: device.connect(.staysOpen), until: .now + .milliseconds(200), closeTime: .seconds(300))
+        try session.start()
+        let time = await ContinuousClock().measure { await session.finish() }
+        #expect(time < .seconds(30), "\(time)")
         #expect(device.sessions == ["start", "end"])
     }
 
@@ -713,12 +726,67 @@ struct DeviceScreenReaderTests {
     @Test("a read that does not end in time ends the watch, and is not a failure", .timeLimit(.minutes(1)))
     func settleWithoutAnswer() async throws {
         let device = FakeDevice()
-        let screen = try DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(.isSilent) }, currentState: { try state() })
+        let screen = try DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(.isSilent) }, currentState: { _ in try state() })
         let result = await PhysicalActionSettle(
             udid: "device", baseline: .init(items: nil, snapshotId: nil, appPackage: nil), limit: 0.3).observe(on: screen)
         #expect(result.outcome == .notSettled)
         #expect(result.text.contains("the read of the screen had not ended"))
         #expect(device.sessions == ["start", "end"])
+    }
+
+    /// A step that does not end in the time of a test.
+    private final class Stuck: @unchecked Sendable {
+        private let gate = DispatchSemaphore(value: 0)
+        func wait() { _ = gate.wait(timeout: .now() + 50) }
+        func open() { for _ in 0..<10 { gate.signal() } }
+    }
+
+    enum SlowStep: CaseIterable { case state, connection, stateOfNewApp }
+
+    @Test("the limit of a watch is also that of the state of the device and of the connection", .timeLimit(.minutes(1)), arguments: SlowStep.allCases)
+    func settleWithSlowStep(_ slow: SlowStep) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", []), 100: ("Other", [2])]
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        let home = try home()
+        let stuck = Stuck()
+        defer {
+            stuck.open()
+            try? FileManager.default.removeItem(at: home)
+        }
+        var isSent = false
+        let screen = try DeviceScreenReader.Screen(state: state(), connect: { _ in
+            if isSent, slow == .connection { stuck.wait() }
+            return try device.connect()
+        }, currentState: { end in
+            try await DeviceScreenReader.withScreen(of: "device", until: end, environment: [:], info: { _ in
+                stuck.wait()
+                return Data()
+            }) { _ in try state() }
+        })
+        let before = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        _ = DescribeUI.writePhysicalAliases(before, udid: "device", home: home)
+        let stored = try OutlineCache.read(udid: "device", home: home)
+        isSent = true
+        device.front = 100
+        let settle = PhysicalActionSettle(udid: "device", baseline: .read(udid: "device", home: home), limit: 0.5)
+        var result: ActionObservation?
+        let time = await ContinuousClock().measure {
+            result = await settle.observe(open: { end, body in
+                guard slow == .state else { return try await body(screen) }
+                return try await DeviceScreenReader.withScreen(of: "device", until: end, environment: [:], info: { _ in
+                    stuck.wait()
+                    return Data()
+                }, body)
+            }, home: home)
+        }
+        #expect(time < .seconds(25), "\(time)")
+        #expect(result?.outcome == .notSettled)
+        #expect(result?.readError == ActionSettle.TimeIsOver().errorDescription)
+        #expect(result?.snapshotId == nil)
+        #expect(try OutlineCache.read(udid: "device", home: home).snapshotId == stored.snapshotId)
+        // Each session that started has its end.
+        #expect(device.sessions.filter { $0 == "start" }.count == device.sessions.filter { $0 == "end" }.count)
     }
 
     @Test("another process in front makes every number new", .timeLimit(.minutes(1)))

@@ -21,9 +21,11 @@ package.
 `tap @N` and `long-press @N` do not trust the stored place:
 
 1. Ask the device which element is at the stored centre. When it is the same
-   element at the same place, send the touch. This takes two requests.
-2. Otherwise, and always for an element of a web page, read the screen, find the
-   element with `AliasVerification`, and ask who is at its present touch point.
+   element at the same place, and a tap goes to its centre, send the touch to the
+   point that was asked. This takes two requests.
+2. Otherwise read the screen, find the element with `AliasVerification`, and ask
+   who is at its present touch point. This is also the way for an element of a web
+   page, and for a row with a switch, whose touch point is not the centre.
 
 `AliasVerification` is the code of the simulator. It refuses an element that is
 gone, that has another name, or that is one of some equal ones on a changed
@@ -78,9 +80,13 @@ took 5 s, and in a new session 0.6 s.
 
 ### The limit
 
-The watch ends 3 s after the action, also in the middle of a read. The session then
-gets its normal end, so the device does not go on with its work for it. The command
-succeeds with `not_settled`, and says that a read had not ended.
+The watch ends 3 s after the action. The limit is the same point in time for each
+step: the state of the device, also when a different app comes to the front, the
+connection, and a read that has started. A session that is open at that time gets its
+normal end, so the device does not go on with its work for it. The device has 0.3 s
+for this, and not the usual 2 s. The command succeeds with `not_settled`, says that a
+read had not ended, and keeps the numbers of the last read. With `--expect` the limit
+is 3 s after the time for the expected result.
 
 ### The default
 

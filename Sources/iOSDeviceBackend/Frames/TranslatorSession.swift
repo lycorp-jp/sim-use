@@ -66,13 +66,17 @@ final class TranslatorSession {
         try connection.post("clientNeedsAccessibility:", arguments: [.bool(true)])
     }
 
+    /// The device gets so much time for the end of a session, also after `end`.
+    static let shortestCloseTime = Duration.milliseconds(300)
+
     /// Without this end, the device goes on with its own dump of the tree, and
     /// does not answer the next session for more than 10 seconds.
     func finish() async {
         watchdog.cancel()
+        let closeTime = end.map { min(closeTime, max($0 - .now, Self.shortestCloseTime)) } ?? closeTime
         if (try? connection.post("clientNeedsAccessibility:", arguments: [.bool(false)])) != nil {
             // The device closes the connection when it is done.
-            let limit = Task { [connection, closeTime] in
+            let limit = Task { [connection] in
                 try await Task.sleep(for: closeTime)
                 connection.close()
             }

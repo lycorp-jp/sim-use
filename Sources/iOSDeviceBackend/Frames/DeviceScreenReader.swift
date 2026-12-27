@@ -2,6 +2,7 @@
 import AccessibilityPlatformTranslation
 import DeviceInputProtocol
 import Foundation
+import os
 import SimUseCore
 
 public struct DeviceReadError: LocalizedError, HintProviding, CodeProviding {
@@ -53,7 +54,7 @@ public enum DeviceScreenReader {
         udid: String, point: CoordinatePair?, includeRaw: Bool,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws -> Snapshot {
-        let state = try await readableState(of: udid, environment: environment)
+        let state = try await readableState(environment: environment) { try Devicectl.info($0, udid: udid) }
         let target = try point.map { try portraitPoint($0, on: state.screen) }
         return try await withService(of: udid, state: state) { connect in
             let (reading, reconnected) = try await tree(point: target, includeRaw: includeRaw, connect: connect)
@@ -62,15 +63,20 @@ public enum DeviceScreenReader {
     }
 
     /// Gives `body` the screen of the device, to read it as often as it needs.
+    /// Throws `TimeIsOver` when the state of the device is not known at `end`.
     public static func withScreen<T>(
-        of udid: String, environment: [String: String] = ProcessInfo.processInfo.environment,
+        of udid: String, until end: ContinuousClock.Instant? = nil, environment: [String: String] = ProcessInfo.processInfo.environment,
         _ body: (Screen) async throws -> T
     ) async throws -> T {
-        let state = try await readableState(of: udid, environment: environment)
+        try await withScreen(of: udid, until: end, environment: environment, info: { try Devicectl.info($0, udid: udid) }, body)
+    }
+
+    static func withScreen<T>(
+        of udid: String, until end: ContinuousClock.Instant?, environment: [String: String], info: @escaping Info, _ body: (Screen) async throws -> T
+    ) async throws -> T {
+        let state = try await readableState(until: end, environment: environment, info: info)
         return try await withService(of: udid, state: state) { connect in
-            try await withoutActuallyEscaping(connect) { connect in
-                try await body(Screen(state: state, connect: connect) { try await readableState(of: udid, environment: environment) })
-            }
+            try await body(Screen(state: state, connect: connect) { try await readableState(until: $0, environment: environment, info: info) })
         }
     }
 
@@ -78,21 +84,25 @@ public enum DeviceScreenReader {
     public final class Screen {
         private var state: DeviceState
         private let connect: TranslatorService.Connect
-        private let currentState: () async throws -> DeviceState
+        private let currentState: (_ end: ContinuousClock.Instant?) async throws -> DeviceState
         private var lastApp: pid_t?
 
-        init(state: DeviceState, connect: @escaping TranslatorService.Connect, currentState: @escaping () async throws -> DeviceState) {
+        init(
+            state: DeviceState, connect: @escaping TranslatorService.Connect,
+            currentState: @escaping (_ end: ContinuousClock.Instant?) async throws -> DeviceState
+        ) {
             (self.state, self.connect, self.currentState) = (state, connect, currentState)
         }
 
         /// All requests of `body` go to the app that is in front at the start.
         /// A new session for each read is faster: after 0.75 seconds the device
         /// starts to send the whole tree by itself, and this slows its answers.
-        /// Throws `TimeIsOver` when an answer comes after `end`.
+        /// Throws `TimeIsOver` at `end`, or a moment later because the device
+        /// must know that the session ends.
         public func session<T>(until end: ContinuousClock.Instant? = nil, _ body: (Session) async throws -> T) async throws -> T {
             try await withSession(connect: connect, until: end, first: { try await $0.frontmostApplication() }, body: { translator, app, reconnected in
                 // Also the lock screen is another app, and the state is from the time before it.
-                if let lastApp, lastApp != app?.pid { state = try await currentState() }
+                if let lastApp, lastApp != app?.pid { state = try await currentState(end) }
                 lastApp = app?.pid
                 return try await body(Session(translator: translator, app: app, state: state, reconnected: reconnected))
             }).0
@@ -154,11 +164,16 @@ public enum DeviceScreenReader {
         }
     }
 
-    private static func readableState(of udid: String, environment: [String: String]) async throws -> DeviceState {
+    /// Gives one of the answers of `devicectl` about a device.
+    typealias Info = (_ name: String) throws -> Data
+
+    private static func readableState(
+        until end: ContinuousClock.Instant? = nil, environment: [String: String], info: @escaping Info
+    ) async throws -> DeviceState {
         let method = environment[methodVariable].flatMap(DeviceReadReport.Method.init)
         guard method != .audit else { throw Unavailable(reason: "\(methodVariable) is audit") }
         guard TranslatorArchive.isAvailable else { throw Unavailable(reason: "This version of macOS cannot read the positions") }
-        let state = try await state(of: udid)
+        let state = try await state(until: end, info: info)
         try check(state, acceptsAnyVersion: method == .frames)
         return state
     }
@@ -195,12 +210,14 @@ public enum DeviceScreenReader {
         return CGPoint(x: portrait.x, y: portrait.y)
     }
 
-    private static func state(of udid: String) async throws -> DeviceState {
+    private static func state(until end: ContinuousClock.Instant?, info: @escaping Info) async throws -> DeviceState {
         do {
-            async let details = info("details", udid)
-            async let displays = info("displays", udid)
-            async let lock = info("lockState", udid)
+            async let details = blocking(until: end) { try info("details") }
+            async let displays = blocking(until: end) { try info("displays") }
+            async let lock = blocking(until: end) { try info("lockState") }
             return try await DeviceState(details: details, displays: displays, lockState: lock)
+        } catch let error as TimeIsOver {
+            throw error
         } catch let failure as DeviceInputFailure {
             throw Unavailable(reason: failure.message, isFault: true)
         } catch {
@@ -208,15 +225,34 @@ public enum DeviceScreenReader {
         }
     }
 
-    private static func info(_ name: String, _ udid: String) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async { continuation.resume(with: Result { try Devicectl.info(name, udid: udid) }) }
+    /// Runs `work`, which stops its thread, and throws `TimeIsOver` when it has
+    /// not ended at `end`. It then goes on, and `late` gets its result.
+    private static func blocking<T>(
+        until end: ContinuousClock.Instant?, late: @escaping (T) -> Void = { _ in }, _ work: @escaping () throws -> T
+    ) async throws -> T {
+        try checkTime(end)
+        return try await withCheckedThrowingContinuation { continuation in
+            let isOpen = OSAllocatedUnfairLock(initialState: true)
+            func close() -> Bool { isOpen.withLock { defer { $0 = false }; return $0 } }
+            DispatchQueue.global().async {
+                let result = Result { try work() }
+                if close() { return continuation.resume(with: result) }
+                if case .success(let value) = result { late(value) }
+            }
+            guard let end else { return }
+            DispatchQueue.global().asyncAfter(deadline: .now() + (end - .now) / .seconds(1)) {
+                if close() { continuation.resume(throwing: TimeIsOver()) }
+            }
         }
+    }
+
+    private static func checkTime(_ end: ContinuousClock.Instant?) throws {
+        if let end, end <= .now { throw TimeIsOver() }
     }
 
     /// Gives `body` a way to connect to the service.
     private static func withService<T>(
-        of udid: String, state: DeviceState, _ body: (TranslatorService.Connect) async throws -> T
+        of udid: String, state: DeviceState, _ body: (@escaping TranslatorService.Connect) async throws -> T
     ) async throws -> T {
         guard let address = state.connection.tunnelAddress else {
             throw Unavailable(reason: "The read with positions did not start: the device has no tunnel address", isFault: true)
@@ -234,7 +270,7 @@ public enum DeviceScreenReader {
     }
 
     static func tree(
-        point: CGPoint?, includeRaw: Bool, connect: TranslatorService.Connect
+        point: CGPoint?, includeRaw: Bool, connect: @escaping TranslatorService.Connect
     ) async throws -> (reading: FrameTreeReader.Reading, reconnected: Bool) {
         try await withSession(connect: connect, first: {
             if let point { try await $0.hitTest(point) } else { try await $0.frontmostApplication() }
@@ -246,12 +282,14 @@ public enum DeviceScreenReader {
     /// The device sometimes closes a new connection before it answers `first`.
     /// Nothing was read then, so one more try is safe.
     private static func withSession<T>(
-        connect: TranslatorService.Connect, until end: ContinuousClock.Instant? = nil, first: (TranslatorSession) async throws -> AXPTranslationObject?,
+        connect: @escaping TranslatorService.Connect, until end: ContinuousClock.Instant? = nil, first: (TranslatorSession) async throws -> AXPTranslationObject?,
         body: (TranslatorSession, AXPTranslationObject?, _ reconnected: Bool) async throws -> T
     ) async throws -> (T, reconnected: Bool) {
         var reconnected = false
         while true {
-            let session = try TranslatorSession(descriptor: connect(reconnected), until: end)
+            let isRetry = reconnected
+            let descriptor = try await blocking(until: end, late: { close($0) }) { try connect(isRetry) }
+            let session = try TranslatorSession(descriptor: descriptor, until: end)
             let root: AXPTranslationObject?
             do {
                 try session.start()
