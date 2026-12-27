@@ -9,7 +9,7 @@
 # Usage:
 #   scripts/test-runner-device.sh             # all automatic tests
 #   scripts/test-runner-device.sh --manual    # also the tests that need a person
-#                                             # (lock, turn by hand, unplug)
+#                                             # (lock, turn by hand, unplug, restart)
 #   scripts/test-runner-device.sh --filter NAME   # only the tests that match
 #   scripts/test-runner-device.sh --taps 500  # only the long run of one helper
 #                                             # (about 15 minutes)

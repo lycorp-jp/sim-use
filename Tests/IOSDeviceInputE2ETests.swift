@@ -288,14 +288,40 @@ struct IOSDeviceManualE2ETests {
     @Test("a device without a cable is refused")
     func unplugged() async throws {
         try await E2E.launch()
+        try await E2E.run("tap -x 200 -y 300")
         ask("Unplug the cable, and do not lock the device. It must be on the same Wi-Fi network as this Mac.")
         try await E2E.waitUntil("the device is connected by Wi-Fi", timeout: 60) { try await transport() == "localNetwork" }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_not_wired")
         ask("Connect the cable again.")
         try await E2E.waitUntil("the device is connected by cable", timeout: 60) { try await transport() == "wired" }
-        #expect(try await E2E.touches().isEmpty)
+        #expect(try await E2E.touches().filter { $0.phase == "down" }.count == 1)
+        // The helper from before must reach the device, or be replaced.
         try await E2E.run("tap -x 200 -y 400")
-        let down = try #require(try await E2E.touches().first { $0.phase == "down" })
-        #expect(down.point.error(to: CGPoint(x: 200, y: 400)) <= 1, "arrived at \(down.point)")
+        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
+        try #require(arrived.count == 2, "\(arrived)")
+        #expect(arrived[1].error(to: CGPoint(x: 200, y: 400)) <= 1)
+    }
+
+    @Test("after a restart of the device a new helper sends the tap")
+    func restartedDevice() async throws {
+        try await E2E.launch()
+        try await E2E.run("tap -x 200 -y 300")
+        let helper = try await E2E.helperPIDs()
+        try #require(helper.count == 1)
+        ask("The device restarts now. Keep the cable connected. Unlock it when it shows the Lock Screen.")
+        try await E2E.devicectl("device reboot")
+        // The device can still answer for some seconds.
+        try await Task.sleep(for: .seconds(15))
+        try await E2E.waitUntil("the device is unlocked and opens the Playground", timeout: 300) {
+            guard try await transport() == "wired", try await !isLocked() else { return false }
+            try await E2E.launch()
+            return true
+        }
+        try await E2E.run("tap -x 200 -y 500")
+        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
+        try #require(arrived.count == 1, "\(arrived)")
+        #expect(arrived[0].error(to: CGPoint(x: 200, y: 500)) <= 1)
+        #expect(try await E2E.helperPIDs().count == 1)
+        #expect(try await E2E.helperPIDs() != helper)
     }
 }

@@ -98,7 +98,7 @@ e2e-android:
 
 # Physical iPhone or iPad E2E: signs and installs the Playground, runs the
 # input tests, then removes it. Does nothing without a connected device. Pass
-# `ARGS=--manual` for the tests that need a person (lock, turn, unplug).
+# `ARGS=--manual` for the tests that need a person (lock, turn, unplug, restart).
 e2e-device:
 	./scripts/test-runner-device.sh $(ARGS)
 
