@@ -6,8 +6,8 @@ import Foundation
 /// Sends one input, and refuses it when the device cannot take it now.
 struct InputSender {
     let request: DeviceInputRequest
-    /// Empty for a helper that ends after this input.
-    var resident = ResidentInput()
+    /// Nil for a helper that ends after this input.
+    var resident: ResidentInput?
 
     /// CoreDevice drops an input that is still on its way when the process ends.
     private static let deliveryTime = Duration.milliseconds(500)
@@ -17,11 +17,11 @@ struct InputSender {
         let lockState = Task { try await Self.deviceInfo("lockState", udid: udid) }
         let state = StateBox()
         // At the same time as the other queries, so that it does not add its time.
-        let service = resident.needsServiceCheck ? Task { try? await Self.servicePID(udid: udid) } : nil
+        let service = resident?.needsServiceCheck == true ? Task { try? await Self.servicePID(udid: udid) } : nil
         let hid = DeviceHIDCommands(udid: udid) { [request, resident] details, displays in
             let current = try DeviceState(details: details, displays: displays, lockState: try await lockState.value)
             if let refusal = current.refusal(of: request) { throw refusal }
-            if let refusal = resident.refusal(connection: current.connection, servicePID: await service?.value) { throw refusal }
+            if let refusal = resident?.refusal(connection: current.connection, servicePID: await service?.value) { throw refusal }
             await state.set(current)
         }
         do {
@@ -46,9 +46,9 @@ struct InputSender {
         guard after == before.connection else {
             throw .outcomeUnknown("The connection to the device changed while the input was sent.")
         }
-        // For the first input of a process it is only for an advisory: without it, the input is still good.
+        // For a helper that ends now it is only for an advisory: without it, the input is still good.
         let servicePID = await serviceAfter
-        if let loss = resident.loss(servicePID: servicePID) { throw loss }
+        if let loss = resident?.loss(servicePID: servicePID) { throw loss }
         return (DeviceInputReply(osVersion: before.osVersion, inputServicePID: servicePID), before.connection)
     }
 

@@ -27,7 +27,8 @@ enum InputServer {
             }
             try checkHost()
             var (reply, connection) = try await InputSender(request: request, resident: resident).send()
-            reply.resident = resident.succeeded(connection: connection, servicePID: reply.inputServicePID, pid: pid)
+            guard let servicePID = reply.inputServicePID else { throw .outcomeUnknown("The input service of the device is not known.") }
+            reply.resident = resident.succeeded(connection: connection, servicePID: servicePID, pid: pid)
             return reply
         } catch {
             var reply = DeviceInputReply(failure: error)

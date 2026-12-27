@@ -47,7 +47,7 @@ build with the same version thus replaces the running process.
 | When | What | Result |
 | --- | --- | --- |
 | Before an input | `dtuhidd` has another process ID or does not run, or the tunnel to the device has another address (cable, restart of the device) | `helper_outdated`: nothing was sent. sim-use stops the process and sends the input with a new one. |
-| After an input | `dtuhidd` has another process ID, does not run, or cannot be read | `outcome_unknown`. The process is stopped, and the input is not sent again. |
+| After an input | `dtuhidd` has another process ID, does not run, or cannot be read | `outcome_unknown`, also for the first input of a process. The process is stopped, and the input is not sent again. |
 | The device refuses (locked, no cable, orientation, point) | | The process stays. |
 | No input was sent yet | The first input fails | The process is stopped. |
 

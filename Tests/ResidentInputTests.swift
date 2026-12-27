@@ -9,7 +9,7 @@ import Testing
 struct ResidentInputTests {
     private func connection(_ address: String) throws -> DeviceState.Connection {
         try DeviceState.connection(details: Data(#"""
-        {"result":{"properties":{"connection":{"transportType":"wired","tunnelIPAddress":"\#(address)"},
+        {"result":{"properties":{"connection":{"transportType":"wired","tunnelIPAddressString":"\#(address)"},
         "hardware":{"deviceType":"iPad"},"software":{"osVersionNumber":{"stringValue":"26.7.4"}}}}}
         """#.utf8))
     }
@@ -26,7 +26,7 @@ struct ResidentInputTests {
         #expect(!resident.needsServiceCheck)
         // The service starts on demand, so it is normal that it does not run.
         #expect(resident.refusal(connection: try connection("a"), servicePID: nil) == nil)
-        #expect(resident.loss(servicePID: nil) == nil)
+        #expect(resident.loss(servicePID: 7) == nil)
         let first = resident.succeeded(connection: try connection("a"), servicePID: 7, pid: 1)
         #expect(first == .init(pid: 1, isFirstInput: true, isReusable: true))
         #expect(resident.needsServiceCheck)
@@ -47,6 +47,7 @@ struct ResidentInputTests {
 
     @Test("a cable that was connected again needs a new process")
     func otherConnection() throws {
+        #expect(try connection("a").tunnelAddress == "a")
         #expect(try used().refusal(connection: try connection("b"), servicePID: 7)?.code == .helperOutdated)
     }
 
@@ -69,9 +70,11 @@ struct ResidentInputTests {
         #expect(!unused.failed(locked, pid: 1).isReusable)
     }
 
-    @Test("without the process of the service, a later loss would stay unseen")
-    func unknownService() throws {
+    @Test("the first input must start the service")
+    func serviceDidNotStart() throws {
         var resident = ResidentInput()
-        #expect(!resident.succeeded(connection: try connection("a"), servicePID: nil, pid: 1).isReusable)
+        let loss = try #require(resident.loss(servicePID: nil))
+        #expect(loss.code == .outcomeUnknown)
+        #expect(!resident.failed(loss, pid: 1).isReusable)
     }
 }

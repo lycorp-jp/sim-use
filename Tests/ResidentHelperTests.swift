@@ -17,7 +17,7 @@ struct ResidentHelperTests {
 
         /// - Parameter answers: What each process does with its inputs, by the
         ///   number of the process. The last item repeats.
-        ///   ok, outdated, unknown, locked, hang, or die.
+        ///   ok, outdated, unknown, locked, hang, die, error (after it ran) or refused (before it ran).
         init(_ answers: [[String]], serves: Bool = true) throws {
             // A socket path has a limit of 104 bytes.
             directory = URL(fileURLWithPath: "/tmp/sim-use-rh-\(UUID().uuidString.prefix(6))")
@@ -101,6 +101,9 @@ struct ResidentHelperTests {
                 count += 1
                 if kind == "die": os._exit(9)
                 if kind == "hang": time.sleep(30)
+                if kind in ("error", "refused"):
+                    answer = {"ok": False, "error": kind, "kind": "other" if kind == "error" else "permanent"}
+                    client.sendall((json.dumps(answer) + "\n").encode()); client.close(); continue
                 data = reply(kind, count == 1, True)
             client.sendall((json.dumps({"ok": True, "data": data}) + "\n").encode()); client.close()
             if command == "_stop":
@@ -135,6 +138,23 @@ struct ResidentHelperTests {
         #expect(fixture.alive.isEmpty)
         _ = try await fixture.send()
         #expect(fixture.record == ["serve 1", "serve 2"])
+    }
+
+    @Test("an error after the input ran is not sent again")
+    func errorAfterDispatch() async throws {
+        let fixture = try Fixture([["error"]])
+        defer { fixture.remove() }
+        #expect(await fixture.failure() == "outcome_unknown")
+        #expect(fixture.record == ["serve 1"])
+        #expect(fixture.alive.isEmpty)
+    }
+
+    @Test("a request that the server refused before it ran goes to a helper for one input")
+    func refusedByServer() async throws {
+        let fixture = try Fixture([["refused"]])
+        defer { fixture.remove() }
+        _ = try await fixture.send()
+        #expect(fixture.record == ["serve 1", "send 0"])
     }
 
     @Test("a process that dies during an input leaves the result unknown, and the next input recovers")

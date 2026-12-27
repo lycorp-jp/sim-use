@@ -45,17 +45,19 @@ public struct ResidentInput: Equatable, Sendable {
     }
 
     /// After an input that CoreDevice reported as sent.
+    /// The first input starts the service, so it must run now.
     public func loss(servicePID: Int?) -> DeviceInputFailure? {
+        guard let servicePID else {
+            return .outcomeUnknown("The input service of the device was not found after the input.")
+        }
         guard let link, link.servicePID != servicePID else { return nil }
         return .outcomeUnknown("The input service of the device stopped while the input was sent.")
     }
 
-    public mutating func succeeded(connection: DeviceState.Connection, servicePID: Int?, pid: Int32) -> Status {
+    public mutating func succeeded(connection: DeviceState.Connection, servicePID: Int, pid: Int32) -> Status {
         let isFirst = link == nil
-        // Without the process of the service, a later loss would stay unseen.
-        link = servicePID.map { Link(connection: connection, servicePID: $0) }
-        isBroken = link == nil
-        return Status(pid: pid, isFirstInput: isFirst, isReusable: !isBroken)
+        link = Link(connection: connection, servicePID: servicePID)
+        return Status(pid: pid, isFirstInput: isFirst, isReusable: true)
     }
 
     public mutating func failed(_ failure: DeviceInputFailure, pid: Int32) -> Status {

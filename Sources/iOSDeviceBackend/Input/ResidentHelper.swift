@@ -56,7 +56,10 @@ struct ResidentHelper {
         case is DaemonSocketError, is DaemonPaths.DaemonPathsError: true
         case let error as DaemonClientError:
             switch error {
-            case .cannotLocateExecutable, .spawnFailed, .spawnTimedOut, .notDelivered, .remote: true
+            case .cannotLocateExecutable, .spawnFailed, .spawnTimedOut, .notDelivered: true
+            // The server refused the request before it ran. Every other kind
+            // can come from a request that ran.
+            case .remote(_, let kind, _): kind == .permanent
             case .transportFailure(let operation, _, _): operation == "write"
             case .emptyResponse, .malformedResponse, .ambiguousExecution: false
             }

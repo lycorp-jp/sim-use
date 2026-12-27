@@ -28,7 +28,7 @@ public struct DeviceState: Equatable, Sendable {
     public init(details: Data, displays: Data?, lockState: Data) throws {
         let details = try Self.decode(Details.self, details, "details").properties
         connection = Connection(
-            transport: details.connection.transportType ?? "none", tunnelAddress: details.connection.tunnelIPAddress)
+            transport: details.connection.transportType ?? "none", tunnelAddress: details.connection.tunnelIPAddressString)
         osVersion = details.software.osVersionNumber.stringValue
         isLocked = try Self.decode(LockState.self, lockState, "lockState").passcodeRequired
         screen = try displays.map {
@@ -38,7 +38,7 @@ public struct DeviceState: Equatable, Sendable {
 
     public static func connection(details: Data) throws -> Connection {
         let connection = try decode(Details.self, details, "details").properties.connection
-        return Connection(transport: connection.transportType ?? "none", tunnelAddress: connection.tunnelIPAddress)
+        return Connection(transport: connection.transportType ?? "none", tunnelAddress: connection.tunnelIPAddressString)
     }
 
     /// The process ID of `dtuhidd`, which takes the input on the device.
@@ -121,7 +121,7 @@ public struct DeviceState: Equatable, Sendable {
         }
         struct Connection: Decodable {
             let transportType: String?
-            let tunnelIPAddress: String?
+            let tunnelIPAddressString: String?
         }
         struct Hardware: Decodable { let deviceType: String }
         struct Software: Decodable { let osVersionNumber: Version }

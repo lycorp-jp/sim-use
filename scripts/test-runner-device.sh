@@ -43,7 +43,9 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         -h|--help) sed -n '4,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --manual) MANUAL=1; SUITES="IOSDeviceInputE2ETests|IOSDeviceManualE2ETests"; shift ;;
-        --taps) export SIM_USE_E2E_DEVICE_TAPS="${2:?--taps needs a number}"; FILTER="IOSDeviceInputE2ETests/manyInputs"; shift 2 ;;
+        --taps)
+            [[ "${2:-}" =~ ^[0-9]+$ && "$2" -ge 2 ]] || { print_error "--taps needs a number of at least 2."; exit 2; }
+            export SIM_USE_E2E_DEVICE_TAPS="$2"; FILTER="IOSDeviceInputE2ETests/manyInputs"; shift 2 ;;
         --filter) FILTER="${2:?--filter needs a name}"; shift 2 ;;
         *) print_error "Unknown option: $1"; exit 2 ;;
     esac
