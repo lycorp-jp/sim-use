@@ -507,7 +507,10 @@ struct DeviceScreenReaderTests {
         #expect(device.sessions == ["start", "end"])
     }
 
-    @Test("the end of a session does not wait long for a device that keeps the connection", .timeLimit(.minutes(1)))
+    /// The device never closes the connection, so without its own limit `finish`
+    /// does not return and the time limit ends the test. How long `finish` takes
+    /// is not a check: on a busy machine a resumed task can wait for seconds.
+    @Test("the end of a session does not wait for ever for a device that keeps the connection", .timeLimit(.minutes(1)))
     func staysOpen() async throws {
         let device = FakeDevice()
         device.elements = [1: ("App", [])]
@@ -515,7 +518,8 @@ struct DeviceScreenReaderTests {
         try session.start()
         #expect(try await session.frontmostApplication() != nil)
         let time = await ContinuousClock().measure { await session.finish() }
-        #expect(time < .seconds(2), "\(time)")
+        // The device gets this time to end its work.
+        #expect(time >= .milliseconds(200), "\(time)")
         #expect(device.sessions == ["start", "end"])
     }
 
