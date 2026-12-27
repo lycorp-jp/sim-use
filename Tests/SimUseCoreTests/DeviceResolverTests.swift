@@ -145,6 +145,31 @@ struct DeviceResolverDaemonPathTests {
         #expect(resolved == "ONLY-DAEMON")
     }
 
+    /// The input helper of a physical device has its files next to those of the
+    /// daemons, and stays for minutes. A command without `--device` must not
+    /// read or touch that device.
+    @Test("the input helper of a physical device is never chosen",
+          arguments: ["00008027-001E204411F2002E", "0123456789abcdef0123456789abcdef01234567"])
+    func physicalHelperIsSkipped(physical: String) throws {
+        let baseDir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+        try makeFakeDaemon(udid: physical, in: baseDir)
+
+        #expect(try Resolver.resolve(explicit: nil, environment: [:], baseDirectory: baseDir) {
+            [BootedSimulator(udid: "BOOTED-X", name: "iPhone X")]
+        } == "BOOTED-X")
+        #expect(throws: ResolutionError.self) {
+            try Resolver.resolve(explicit: nil, environment: [:], baseDirectory: baseDir) { [] }
+        }
+        // `daemon status` and `daemon stop --all` still find it.
+        #expect(try DaemonPaths.enumerateLiveDaemons(baseDirectory: baseDir).map(\.udid) == [physical])
+
+        try makeFakeDaemon(udid: "SIMULATOR-DAEMON", in: baseDir)
+        #expect(try Resolver.resolve(
+            explicit: nil, environment: [:], baseDirectory: baseDir, bootedListProvider: neverCalledProvider
+        ) == "SIMULATOR-DAEMON")
+    }
+
     @Test("multiple alive daemons fall through to simctl")
     func multipleDaemonsFallThrough() throws {
         let baseDir = makeTempDir()

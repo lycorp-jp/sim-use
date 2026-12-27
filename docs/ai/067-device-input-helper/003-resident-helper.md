@@ -39,6 +39,11 @@ as they are: start on demand, one request at a time, end after 10 minutes, no
 second delivery of a command, and recovery after a crash. `sim-use daemon stop`
 and `daemon status` need no change.
 
+Without `--device`, sim-use takes the only live daemon. The files of the helper
+are in the same directory, so `DeviceResolver` skips the UDIDs of physical
+devices. Without that, `ui` or `tap` went to the device for 10 minutes after an
+input, and not to the booted simulator.
+
 The identity has the path, the inode and the date of the helper file. A new
 build with the same version thus replaces the running process.
 
