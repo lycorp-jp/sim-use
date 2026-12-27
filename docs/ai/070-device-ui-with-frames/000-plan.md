@@ -60,7 +60,6 @@ does not have the classes above. `SIM_USE_DEVICE_READ=audit` always uses it;
   0.7 to 1.5 points below their place. The device itself reports it so. It did
   not occur on iPadOS 26.7.4. `ui` lists the positions as read: the difference
   is not the same for all elements, so there is no correction for a full page.
-- **The Home Screen** gives only a part of its icons.
 - **Elements that an app hides** from accessibility are not found. The search of
   the simulator with many hit tests is not used here.
 - **No `tap @N`.** The outline has numbers, but the device has no stored read
