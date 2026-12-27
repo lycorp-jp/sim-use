@@ -113,8 +113,8 @@ of a second.** Its purpose is that taps are not lost.
   type `restart` in a terminal right before the test.
 
 Results on devices, all with `4a28737` (the iPhone suite with `c07b24a`), one
-run each. For each input the test compares the point, the press and the release
-that the Playground recorded:
+run each. The last three rows compare the point, the press and the release of
+the next tap with those that the Playground recorded:
 
 | Test | iPad Pro 11 (iPadOS 26.7.4) | iPhone 15 Pro Max (iOS 27.2.1) |
 | --- | --- | --- |
