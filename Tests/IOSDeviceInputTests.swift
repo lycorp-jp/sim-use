@@ -95,6 +95,31 @@ struct IOSDeviceInputTests {
         #expect(error.hint?.contains("reinstall") == true)
     }
 
+    @Test("the end of the helper is seen each time")
+    func manyInputs() async throws {
+        actor Count {
+            private(set) var value = 0
+            func add() { value += 1 }
+        }
+        let count = Count(), all = 200
+        // One helper for all: macOS checks each new executable, which takes 0.2 s.
+        let helper = FileManager.default.temporaryDirectory.appendingPathComponent("device-input-\(UUID().uuidString)")
+        try Data("#!/bin/bash\nexit 1\n".utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        defer { try? FileManager.default.removeItem(at: helper) }
+        // A wait that never ends cannot be cancelled, so it must not be a child of this test.
+        Task {
+            for _ in 0..<all {
+                _ = try? await IOSDeviceInput.send(Self.request, helper: helper)
+                await count.add()
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(20)
+        while await count.value < all, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let seen = await count.value
+        #expect(seen == all)
+    }
+
     @Test("a missing helper tells how to repair it")
     func missing() async throws {
         await #expect { _ = try await IOSDeviceInput.send(Self.request, helper: URL(fileURLWithPath: "/nonexistent/helper")) } throws: {
