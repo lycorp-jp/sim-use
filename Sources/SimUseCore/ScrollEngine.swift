@@ -369,7 +369,8 @@ package enum ScrollEngine {
                 guard count > 0 else { throw refusal.cause }
                 throw ScrollInputFailure(
                     errorDescription: "scroll_refused: \(distance) sent. The next one was not sent: \(refusal.cause.localizedDescription)",
-                    hint: [refusal.cause.hint, "The screen moved already: run sim-use ui before you scroll again."].compactMap { $0 }.joined(separator: " "),
+                    // The hint of the cause can say to run the command again, which would scroll too far.
+                    hint: "Do not repeat this command: the screen moved already. When the device takes input again, run sim-use ui and scroll on from there.",
                     code: refusal.cause.code)
             } catch {
                 let failure = unknown(error.localizedDescription)

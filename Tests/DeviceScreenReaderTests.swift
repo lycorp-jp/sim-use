@@ -857,12 +857,12 @@ struct DeviceScreenReaderTests {
             })
             return ((error as? CodeProviding)?.code, error.localizedDescription, (error as? HintProviding)?.hint ?? "")
         }
-        let locked = DeviceInputFailure(.deviceLocked, "The device is locked. No input was sent.", hint: "Unlock it.")
-        #expect(try await failure(at: 1, locked) == ("device_locked", "The device is locked. No input was sent.", "Unlock it."))
+        let locked = DeviceInputFailure(.deviceLocked, "The device is locked. No input was sent.", hint: "Unlock the device, then run the command again.")
+        #expect(try await failure(at: 1, locked) == ("device_locked", "The device is locked. No input was sent.", "Unlock the device, then run the command again."))
         #expect(try await failure(at: 2, locked) == (
             "device_locked",
             "scroll_refused: 1 scroll down sent. The next one was not sent: The device is locked. No input was sent.",
-            "Unlock it. The screen moved already: run sim-use ui before you scroll again."))
+            "Do not repeat this command: the screen moved already. When the device takes input again, run sim-use ui and scroll on from there."))
         let unknown = try await failure(at: 1, .outcomeUnknown("The helper ended."))
         #expect(unknown.code == "outcome_unknown")
         #expect(unknown.text.hasPrefix("scroll_unknown: Scroll 1 may have been sent."), "\(unknown.text)")
