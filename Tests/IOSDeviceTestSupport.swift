@@ -12,13 +12,14 @@ let isManualDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_
 extension Trait where Self == ConditionTrait {
     /// An iPhone refuses to be turned by a command: `--manual` covers it.
     static var needsTurnByCommand: Self {
-        .enabled(if: ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_TYPE"] == "iPad", "Only an iPad can be turned by a command.")
+        .enabled(if: IOSDeviceE2E.isPad, "Only an iPad can be turned by a command.")
     }
 }
 
 /// Physical device under test. What arrived comes from the files that the
 /// Playground writes, never from sim-use.
 enum IOSDeviceE2E {
+    static let isPad = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_TYPE"] == "iPad"
     struct Touch: Decodable {
         let phase: String
         let x: Double

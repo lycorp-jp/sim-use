@@ -24,13 +24,14 @@ struct IOSDeviceTapE2ETests {
         #expect(try await E2E.received(scene).dropFirst(before.count) == [id])
     }
 
-    /// The bar covers the middle of this picture after the scroll.
+    /// After the scroll, the bar covers the middle of a picture. An iPad shows more rows.
     @Test("an element behind a control is refused, and nothing is sent")
     func covered() async throws {
+        let picture = E2E.isPad ? "#named-64" : "#cover-2"
         try await E2E.launch("images-scrolled")
-        #expect(try await E2E.refusal("tap '#cover-2'").code == "target_not_at_point")
+        #expect(try await E2E.refusal("tap '\(picture)'").code == "target_not_at_point")
         // A touch at that point leaves the scene.
-        #expect(try await E2E.run("ui").contains("#cover-2"))
+        #expect(try await E2E.run("ui").contains(picture))
     }
 
     @Test("a tap after a turn reaches the element", .needsTurnByCommand, arguments: IOSDeviceE2E.Orientation.turned)
