@@ -8,6 +8,14 @@ import SimUseCore
 struct FrameTreeReader {
     /// More requests at the same time do not make a read faster.
     static let window = 8
+    /// How often an app without a frame is read, and the time between the reads.
+    static let appReads = 8
+    static let appPause = Duration.milliseconds(250)
+
+    /// The app is on the screen, but gives no frame.
+    struct AppNotReady: LocalizedError {
+        var errorDescription: String? { "the app on the screen does not give its position yet" }
+    }
 
     typealias Reading = (tree: [String: Any], webPage: DeviceReadReport.WebPage?)
 
@@ -32,10 +40,15 @@ struct FrameTreeReader {
 
     /// Nil when `root` is gone.
     func tree(from root: AXPTranslationObject, isApp: Bool) async throws -> Reading? {
-        var nodes = [Node(element: root, parent: -1)]
-        // An app can give an element that is its own child, or two times the same.
-        var seen: Set<ElementID> = [ElementID(root)]
-        try await read(&nodes, from: 0, seen: &seen)
+        var (nodes, seen) = try await list(from: root)
+        // An app without a frame also lists no elements. That is not an empty screen.
+        var reads = 1
+        while isApp, nodes[0].result != nil, nodes[0].frame.isEmpty {
+            guard reads < Self.appReads else { throw AppNotReady() }
+            try await HostWait.poll(for: Self.appPause)
+            (nodes, seen) = try await list(from: root)
+            reads += 1
+        }
         var webPage: DeviceReadReport.WebPage?
         if isApp {
             let listed = nodes
@@ -57,6 +70,14 @@ struct FrameTreeReader {
             children[nodes[index].parent].append(result)
         }
         return nil
+    }
+
+    private func list(from root: AXPTranslationObject) async throws -> (nodes: [Node], seen: Set<ElementID>) {
+        var nodes = [Node(element: root, parent: -1)]
+        // An app can give an element that is its own child, or two times the same.
+        var seen: Set<ElementID> = [ElementID(root)]
+        try await read(&nodes, from: 0, seen: &seen)
+        return (nodes, seen)
     }
 
     private func read(_ nodes: inout [Node], from first: Int, seen: inout Set<ElementID>) async throws {

@@ -18,6 +18,8 @@ private final class FakeDevice: @unchecked Sendable {
     var elements: [UInt64: (label: Any, children: [UInt64])] = [:]
     /// The frames that a test gives. The others come from the number of the element.
     var frames: [UInt64: CGRect] = [:]
+    /// The app gives no frame and no children to so many first reads of it.
+    var emptyReads = 0
     /// The web page has the elements from 100. 9000 is its container in the app.
     static func pid(_ id: UInt64) -> pid_t { (100..<9000).contains(id) ? 8 : 7 }
     /// The elements that an attribute with its number on the device gives.
@@ -81,10 +83,12 @@ private final class FakeDevice: @unchecked Sendable {
         response.setValue(request.requestType, forKey: "associatedRequestType")
         if request.requestType == TranslatorArchive.RequestType.multipleAttributes.rawValue {
             let id = request.translation.objectID
+            let isEmpty = id == 1 && emptyReads > 0
+            if isEmpty { emptyReads -= 1 }
             response.resultData = malformed.contains(id) ? "?" as NSString : elements[id].map { element in
                 [
-                    21: NSValue(rect: frames[id] ?? CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
-                    33: element.label, 8: element.children.map(Self.element), 27: true, 77: Self.pid(id) == 8 ? 1 << 17 : 1,
+                    21: NSValue(rect: isEmpty ? .zero : frames[id] ?? CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
+                    33: element.label, 8: isEmpty ? [] : element.children.map(Self.element), 27: true, 77: Self.pid(id) == 8 ? 1 << 17 : 1,
                 ] as [NSNumber: Any] as NSDictionary
             }
         } else if request.requestType == TranslatorArchive.RequestType.attribute.rawValue {
@@ -156,6 +160,24 @@ struct DeviceScreenReaderTests {
         let device = FakeDevice()
         device.elements = [1: ("App", [2, 3]), 3: ("3", [])]
         #expect(try await labels(read(device).tree) == ["App", "3"])
+    }
+
+    @Test("an app that gives no frame yet is read again", .timeLimit(.minutes(1)))
+    func emptyApp() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        device.emptyReads = 2
+        #expect(try await labels(read(device).tree) == ["App", "2"])
+    }
+
+    @Test("an app that never gives a frame is an error, not an empty screen", .timeLimit(.minutes(1)))
+    func emptyAppStays() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        device.emptyReads = .max
+        let error = await #expect(throws: DeviceReadError.self) { try await read(device) }
+        #expect(error?.code == "device_read_failed")
+        #expect(device.sessions == ["start", "end"])
     }
 
     @Test("a read at a point has only the element there", .timeLimit(.minutes(1)))
