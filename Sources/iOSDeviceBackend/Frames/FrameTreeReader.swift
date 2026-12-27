@@ -54,8 +54,12 @@ struct FrameTreeReader {
             let listed = nodes
             do {
                 var correction = WebPageCorrection(session: session)
-                webPage = try await correction.correct(&nodes, seen: &seen)
+                var report = try await correction.correct(&nodes, seen: &seen)
+                let missing = listed.count..<nodes.count
                 try await read(&nodes, from: listed.count, seen: &seen)
+                report.added = missing.count { nodes[$0].result != nil }
+                if report.added < missing.count { report.isComplete = false }
+                webPage = report == .init() ? nil : report
             } catch {
                 // The list of the device is still better than no answer.
                 (nodes, webPage) = (listed, .init(isComplete: false))

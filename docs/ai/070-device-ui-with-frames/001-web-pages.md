@@ -22,7 +22,7 @@ the web view.
 - iOS 27.2.1: the first request for the children after a new page is right, and
   all later ones are wrong. Time, a scroll or a new session does not help.
 - A view that starts at the corner has the right list. `SFSafariViewController`
-  is such a view on both devices.
+  and Safari have such a view on both devices.
 - The simulator (iOS 27.2) did not have this problem in five reads.
 
 The frames of the elements are right, also of those that are not listed.
@@ -44,9 +44,11 @@ An element is in the view when more than 2 points of it are inside. This is the
 rule of iOS: in the right list of iOS 27.2.1, an element with 3 points in the
 view was there, and one with 2 points was not.
 
-When no element of a web page is listed, the page itself can be missing. Then
-attribute 5061 gives the scroll views and bars of the app. One that is not at the
-corner and has no listed element inside is asked for its elements.
+A page can also be missing as a whole, alone or beside a listed page. So attribute
+5061 gives the scroll views and bars of the app. Each one that is not at the corner,
+and is not a page of step 1, is asked for its elements. A page has elements of
+another process with the trait `WebContent`. No attribute of the view itself tells
+that it shows a page, and a native element can float above it.
 
 These numbers are attributes of iOS, not of the translation framework. The
 request is the same that the simulator uses for its flat lists.
@@ -60,17 +62,19 @@ beside the view, such as a hidden part of a horizontal scroll view, does not
 stop it. When no element is level with the view, a binary search finds the
 start.
 
-**Limit.** One read asks for at most 400 frames, plus about 12 for the binary
-search, and corrects at most 4 web views. All web views share the limit.
+**Limit.** This step sends at most 400 requests in one read, of all kinds and for
+all web views together. After it, the elements that it adds are read completely,
+with one request for each.
 
 ### When the page is not complete
 
 `deviceRead.webPage` in `--json` has the numbers of `added` and `removed`
-elements, and `isComplete`. It is absent when nothing was changed.
+elements, and `isComplete`. It is absent when nothing was changed. An element that
+goes away before it is read completely is not in `added`.
 
 `isComplete` is false, and the output has the advisory `web_page_incomplete`,
-when the limit is reached, when an element does not answer, or when the place of
-the page is not known. When the correction fails, the result is the list of the
+when the limit is reached, when an element does not answer, or when a listed
+element belongs to no known page. When the correction fails, the result is the list of the
 device.
 
 ## Cost
@@ -80,14 +84,14 @@ without the correction. The page has 200 buttons and is scrolled.
 
 | Screen | Elements before → after | Requests before + more | Command before → after |
 | --- | --- | --- | --- |
-| View in the middle | 20, of which 8 visible → 20 | 23 + 65 | 1.0 → 1.6 s |
-| View at the right side | 0 → 20 | 3 + 96 | 0.8 → 1.8 s |
-| View at the bottom | 16, of which 0 visible → 16 | 19 + 79 | 0.8 → 1.8 s |
-| View below a navigation bar | 54, of which 50 visible → 54 | 57 + 57 | 0.9 → 1.6 s |
-| Middle, page with 2,000 buttons | 20, of which 8 visible → 20 | 23 + 65 | 0.9 → 4.6 s, one command 12 s |
-| View at the corner | no change | 63 + 3 | 1.2 → 1.3 s |
-| Settings, no web page | no change | 40 + 3 | 1.25 → 1.33 s |
-| Dense native controls | no change | 93 + 2 | 1.2 → 1.4 s |
+| View in the middle | 20, of which 8 visible → 20 | 23 + 69 | 1.0 → 1.6 s |
+| View at the right side | 0 → 20 | 3 + 97 | 0.8 → 1.8 s |
+| View at the bottom | 16, of which 0 visible → 16 | 19 + 83 | 0.7 → 1.8 s |
+| View below a navigation bar | 54, of which 50 visible → 54 | 57 + 61 | 1.2 → 2.2 s |
+| Middle, page with 2,000 buttons | 20, of which 8 visible → 20 | 23 + 69 | 0.9 → 4.6 s, one command 12 s |
+| View at the corner | no change | 63 + 7 | 1.3 → 1.6 s, one command 6 s |
+| Settings, no web page | no change | 40 + 4 | 1.2 → 1.3 s |
+| Dense native controls | no change | 93 + 3 | 1.2 → 1.4 s |
 
 iPhone 15 Pro Max, iOS 27.2.1, page with 161 elements: 1.2 to 1.3 s before and
 1.2 to 1.5 s after. This was measured before the search was reduced from 24 to 12
@@ -106,8 +110,10 @@ element. 6 of them took 5 to 6 s, the others less than 5 s.
 - An element that is far from all visible ones in reading order, and not near an
   end of the page, is not found when the device does not list it. An example is a
   fixed box in the middle of a long document.
-- Safari itself was not tested, only a web view in an app and
-  `SFSafariViewController`.
+- Safari lists the elements behind its bars and the status bar, because its web view
+  fills the screen. This is the list of the device, and it did not change. The
+  device was compared with the report of the page itself, at the top and after a
+  swipe: no visible element was missing on the iPhone and on the iPad.
 
 ## Decisions
 
@@ -116,4 +122,4 @@ element. 6 of them took 5 to 6 s, the others less than 5 s.
 | Ask for the place of the view and select again. | It is the rule of iOS itself, so nothing is guessed. |
 | No grid of hit-tests. | It needs 150 to 400 requests, and WebKit answers an empty place with a near element. |
 | Do not read all frames of the page. | 4,001 elements took 8 s on the iPhone and 15 s on the iPad. |
-| One small request also on a screen without a web page. | Without it, a page that is not listed at all stays missing without a word. |
+| Some small requests also on a screen without a web page. | Without it, a page that is not listed at all stays missing without a word. |

@@ -18,6 +18,11 @@ private final class FakeDevice: @unchecked Sendable {
     var elements: [UInt64: (label: Any, children: [UInt64])] = [:]
     /// The frames that a test gives. The others come from the number of the element.
     var frames: [UInt64: CGRect] = [:]
+    /// Elements that give their frame, but are gone when all values are read.
+    var gone: Set<UInt64> = []
+    private let smallRequests = OSAllocatedUnfairLock(initialState: 0)
+    /// The requests for one value of an element.
+    var smallRequestCount: Int { smallRequests.withLock { $0 } }
     /// The app gives no frame and no children to so many first reads of it.
     var emptyReads = 0
     /// The web page has the elements from 100. 9000 is its container in the app.
@@ -85,13 +90,17 @@ private final class FakeDevice: @unchecked Sendable {
             let id = request.translation.objectID
             let isEmpty = id == 1 && emptyReads > 0
             if isEmpty { emptyReads -= 1 }
-            response.resultData = malformed.contains(id) ? "?" as NSString : elements[id].map { element in
+            let isSmall = (request.parameters["attributes"] as? [NSNumber])?.count == 1
+            if isSmall { smallRequests.withLock { $0 += 1 } }
+            let element = !isSmall && gone.contains(id) ? nil : elements[id]
+            response.resultData = malformed.contains(id) ? "?" as NSString : element.map { element in
                 [
                     21: NSValue(rect: isEmpty ? .zero : frames[id] ?? CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
                     33: element.label, 8: isEmpty ? [] : element.children.map(Self.element), 27: true, 77: Self.pid(id) == 8 ? 1 << 17 : 1,
                 ] as [NSNumber: Any] as NSDictionary
             }
         } else if request.requestType == TranslatorArchive.RequestType.attribute.rawValue {
+            smallRequests.withLock { $0 += 1 }
             let number = (request.parameters["parameter"] as? NSNumber)?.intValue ?? 0
             let found = guestAttributes[number]?[request.translation.objectID]?.map(Self.element)
             response.resultData = number == WebPageCorrection.Attribute.container ? found?.first : found as NSArray?
@@ -318,6 +327,54 @@ struct DeviceScreenReaderTests {
         #expect(report == .init(added: 2 + 8, removed: 2))
     }
 
+    @Test("a page that is not listed is found on a screen without a native element", .timeLimit(.minutes(1)))
+    func unlistedWebPageAlone() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.elements[1]?.children = []
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...2)).subtracting(["Title"]))
+        #expect(report == .init(added: 6))
+    }
+
+    @Test("each page that is not listed is found, also below a native element and beside a listed page", .timeLimit(.minutes(1)), arguments: [true, false])
+    func webPagesSideBySide(isFirstListed: Bool) async throws {
+        // The view at the left has the rows from 0 to 6, that at the right those from 7 to 14.
+        let device = webApp(CGRect(x: 0, y: 110, width: 200, height: 800), rows: 0..<15)
+        (device.elements[9001], device.frames[9001]) = (("", []), CGRect(x: 200, y: 110, width: 230, height: 800))
+        for id in UInt64(100)..<130 {
+            let column = id < 114 ? 10.0 : 210, index = Double(id < 114 ? id - 100 : id - 114)
+            device.frames[id] = CGRect(x: column, y: 110 + index * 50, width: 60, height: 20)
+            if id >= 114 { device.guestAttributes[2011]?[id] = [9001] }
+        }
+        device.guestAttributes[2095] = [9000: Array(100..<114), 9001: Array(114..<130)]
+        device.guestAttributes[5061] = [1: [9000, 9001]]
+        device.elements[1]?.children = isFirstListed ? [2, 3, 100, 101] : [2, 3]
+        // A button floats above the page at the right.
+        (device.elements[3], device.frames[3]) = (("Button", []), CGRect(x: 300, y: 700, width: 60, height: 60))
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...14) + ["Button"]))
+        #expect(report == .init(added: isFirstListed ? 28 : 30))
+    }
+
+    @Test("an element that goes away before it is read is not counted, and the page is not complete", .timeLimit(.minutes(1)))
+    func addedElementGone() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.gone = [100, 103]
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...2)).subtracting(["Text 0", "Link 1"]))
+        #expect(report == .init(added: 4, isComplete: false))
+    }
+
+    @Test("a page with an element that does not answer the search is not complete", .timeLimit(.minutes(1)))
+    func searchWithoutAnswer() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: -600..<600)
+        // The first element that the search asks for. It is far from the view.
+        device.elements[100 + 2399 / 2] = nil
+        device.elements[1]?.children = [2]
+        let report = try await read(device).webPage
+        #expect(report?.isComplete == false)
+    }
+
     @Test("web pages with too many visible elements are reported as not complete", .timeLimit(.minutes(1)), arguments: [1, 2])
     func fullWebPage(views: Int) async throws {
         let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 790), rows: 0..<300)
@@ -332,7 +389,8 @@ struct DeviceScreenReaderTests {
         let report = try #require(try await read(device).webPage)
         #expect(!report.isComplete)
         // Those that were found before the limit are in the result.
-        #expect(report.added > 300 && report.added <= WebPageCorrection.limit)
+        #expect(report.added > 300)
+        #expect(device.smallRequestCount == WebPageCorrection.limit)
     }
 
     @Test("a page without a known place stays as the device lists it, and is reported as not complete", .timeLimit(.minutes(1)))
@@ -342,10 +400,17 @@ struct DeviceScreenReaderTests {
         let stopped = try await read(device, .closesAfter(20))
         #expect(stopped.webPage == .init(isComplete: false))
         #expect(labels(stopped.tree) == rows(0...6))
+        // The app also gives the view of the page.
         device.guestAttributes[2011] = nil
+        #expect(try await read(device).webPage == .init(added: 2))
+        device.guestAttributes[5061] = nil
         let unplaced = try await read(device)
         #expect(unplaced.webPage == .init(isComplete: false))
         #expect(labels(unplaced.tree) == rows(0...6))
+        // The place is known, but not the elements.
+        let empty = webApp(CGRect(x: 0, y: 110, width: 430, height: 790), rows: 0..<15)
+        empty.guestAttributes[2095] = nil
+        #expect(try await read(empty).webPage == .init(isComplete: false))
     }
 
     // MARK: Failures
