@@ -114,9 +114,15 @@ struct IOSDeviceInputTests {
                 await count.add()
             }
         }
-        let deadline = ContinuousClock.now + .seconds(20)
-        while await count.value < all, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        let seen = await count.value
+        // The limit is a number of turns without a new end, not a time. On a busy
+        // machine these turns wait in the same queue as the inputs, so they get slower too.
+        var seen = 0, idleTurns = 0
+        while seen < all, idleTurns < 300 {
+            try await Task.sleep(for: .milliseconds(20))
+            let value = await count.value
+            idleTurns = value == seen ? idleTurns + 1 : 0
+            seen = value
+        }
         #expect(seen == all)
     }
 
