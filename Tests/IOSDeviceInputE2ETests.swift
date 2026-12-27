@@ -199,9 +199,8 @@ struct IOSDeviceInputE2ETests {
         try await E2E.devicectl("device process signal --signal SIGKILL --pid \(service)")
         try await E2E.waitUntil("the input service is gone") { try await E2E.inputServicePID() != service }
         try await E2E.run("tap -x 200 -y 500")
-        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
-        try #require(arrived.count == 2, "\(arrived)")
-        #expect(arrived[1].error(to: CGPoint(x: 200, y: 500)) <= 1)
+        // The first input of a new service: its release must arrive too.
+        try await E2E.requireTaps(at: [CGPoint(x: 200, y: 300), CGPoint(x: 200, y: 500)])
         #expect(try await E2E.helperPIDs().count == 1)
         #expect(try await E2E.helperPIDs() != helper)
     }
@@ -213,7 +212,7 @@ struct IOSDeviceInputE2ETests {
         let helper = try #require(try await E2E.helperPIDs().first)
         #expect(kill(helper, SIGKILL) == 0)
         try await E2E.run("tap -x 200 -y 500")
-        #expect(try await E2E.touches().filter { $0.phase == "down" }.count == 2)
+        try await E2E.requireTaps(at: [CGPoint(x: 200, y: 300), CGPoint(x: 200, y: 500)])
         #expect(try await E2E.helperPIDs().count == 1)
         #expect(try await E2E.helperPIDs() != [helper])
     }
@@ -261,9 +260,7 @@ struct IOSDeviceManualE2ETests {
         try await Task.sleep(for: .seconds(3))
         // The helper from before the lock must still reach the device.
         try await E2E.run("tap -x 200 -y 500")
-        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
-        try #require(arrived.count == 2, "\(arrived)")
-        #expect(arrived[1].error(to: CGPoint(x: 200, y: 500)) <= 1)
+        try await E2E.requireTaps(at: [CGPoint(x: 200, y: 300), CGPoint(x: 200, y: 500)])
     }
 
     @Test("a device that is turned by hand gets the tap at its point", arguments: ["landscape-left", "landscape-right"])
@@ -297,9 +294,7 @@ struct IOSDeviceManualE2ETests {
         #expect(try await E2E.touches().filter { $0.phase == "down" }.count == 1)
         // The helper from before must reach the device, or be replaced.
         try await E2E.run("tap -x 200 -y 400")
-        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
-        try #require(arrived.count == 2, "\(arrived)")
-        #expect(arrived[1].error(to: CGPoint(x: 200, y: 400)) <= 1)
+        try await E2E.requireTaps(at: [CGPoint(x: 200, y: 300), CGPoint(x: 200, y: 400)])
     }
 
     /// Restarts the device, so it has an option of its own, and never touches
@@ -330,9 +325,7 @@ struct IOSDeviceManualE2ETests {
             return true
         }
         try await E2E.run("tap -x 200 -y 500")
-        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
-        try #require(arrived.count == 1, "\(arrived)")
-        #expect(arrived[0].error(to: CGPoint(x: 200, y: 500)) <= 1)
+        try await E2E.requireTaps(at: [CGPoint(x: 200, y: 500)])
         #expect(try await E2E.helperPIDs().count == 1)
         #expect(try await E2E.helperPIDs() != helper)
     }

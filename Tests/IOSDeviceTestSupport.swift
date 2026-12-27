@@ -151,6 +151,18 @@ enum IOSDeviceE2E {
 
     static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
 
+    /// Each tap must arrive as a press and a release at its point. A failure
+    /// shows every phase, so a cancelled touch differs from a lost release.
+    static func requireTaps(at points: [CGPoint]) async throws {
+        let touches = try await touches()
+        let phases = touches.map { "\($0.phase) (\($0.x), \($0.y))" }.joined(separator: ", ")
+        let ends = touches.filter { ["down", "up", "cancel"].contains($0.phase) }
+        try #require(ends.map(\.phase) == points.flatMap { _ in ["down", "up"] }, "\(phases)")
+        for (index, touch) in ends.enumerated() {
+            #expect(touch.point.error(to: points[index / 2]) <= 1, "\(phases)")
+        }
+    }
+
     static func interface() async throws -> Interface {
         try JSONDecoder().decode(Interface.self, from: try await file("interface.json"))
     }
