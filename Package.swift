@@ -250,7 +250,7 @@ let package = Package(
         // of main.swift. Do not add it as a dependency of another target.
         .executableTarget(
             name: "DeviceInput",
-            dependencies: ["DeviceInputProtocol"],
+            dependencies: ["DeviceInputProtocol", "SimUseCore"],
             path: "Sources/DeviceInput",
             swiftSettings: [.unsafeFlags(privateModuleMapFlags)],
             linkerSettings: [

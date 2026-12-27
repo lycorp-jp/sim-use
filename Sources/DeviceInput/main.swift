@@ -10,8 +10,12 @@
 //    version          Confirm that both programs come from the same build.
 //    check            Report if this Mac can send input to a physical device.
 //    send <request>   Send the input of one DeviceInputRequest, as JSON.
+//    serve <udid> <identity>
+//                     Stay, and send the inputs that sim-use gives over the
+//                     socket of a DaemonServer. See InputServer.swift.
 //
 //  Each run writes one DeviceInputReply to stdout, as one line of JSON.
+//  Only `serve` does not: its replies go over the socket.
 
 import Darwin
 import DeviceInputProtocol
@@ -32,12 +36,12 @@ func finish(_ reply: DeviceInputReply) -> Never {
     exit(exitCode)
 }
 
-func fail(_ code: DeviceInputFailure.Code, _ message: String, coreDevice: String? = nil) -> Never {
-    finish(DeviceInputReply(failure: DeviceInputFailure(code, message), coreDevice: coreDevice))
+func fail(_ code: DeviceInputFailure.Code, _ message: String) -> Never {
+    finish(DeviceInputReply(failure: DeviceInputFailure(code, message)))
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-let usage = "Usage: sim-use-device-input <sim-use version> <version|check|send <request>>"
+let usage = "Usage: sim-use-device-input <sim-use version> <version|check|send <request>|serve <udid> <identity>>"
 guard arguments.count >= 2 else { fail(.usage, usage) }
 // Before anything else: a different version can have a different request format.
 guard arguments[0] == DeviceInputProtocol.version else {
@@ -45,31 +49,44 @@ guard arguments[0] == DeviceInputProtocol.version else {
 }
 
 // CoreDevice is installed once for the Mac, by the newest Xcode that ran its first launch.
-func checkHost() -> String? {
-    let info = NSDictionary(contentsOfFile: "/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/Info.plist")
-    let coreDevice = info?["CFBundleVersion"] as? String
+func checkHost() throws(DeviceInputFailure) {
     do {
         try DeviceHIDRuntime.check()
     } catch {
-        fail(.unsupportedHost, error.localizedDescription, coreDevice: coreDevice)
+        throw DeviceInputFailure(.unsupportedHost, error.localizedDescription)
     }
-    return coreDevice
+}
+
+func coreDeviceVersion() -> String? {
+    let info = NSDictionary(contentsOfFile: "/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/Info.plist")
+    return info?["CFBundleVersion"] as? String
 }
 
 switch (arguments[1], arguments.count) {
 case ("version", 2):
     finish(DeviceInputReply())
 case ("check", 2):
-    finish(DeviceInputReply(coreDevice: checkHost()))
+    do {
+        try checkHost()
+        finish(DeviceInputReply(coreDevice: coreDeviceVersion()))
+    } catch {
+        finish(DeviceInputReply(failure: error, coreDevice: coreDeviceVersion()))
+    }
 case ("send", 3):
     guard let request = try? JSONDecoder().decode(DeviceInputRequest.self, from: Data(arguments[2].utf8)) else {
         fail(.usage, "The request is not a DeviceInputRequest.")
     }
-    _ = checkHost()
     do {
-        finish(try await InputSender(request: request).send())
+        try checkHost()
+        finish(try await InputSender(request: request).send().reply)
     } catch {
-        finish(DeviceInputReply(failure: error))
+        finish(DeviceInputReply(failure: error, coreDevice: error.code == .unsupportedHost ? coreDeviceVersion() : nil))
+    }
+case ("serve", 4):
+    do {
+        try await InputServer.run(udid: arguments[2], identity: arguments[3])
+    } catch {
+        fail(.usage, "\(error)")
     }
 default:
     fail(.usage, usage)

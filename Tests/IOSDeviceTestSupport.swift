@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import CoreGraphics
+import DeviceInputProtocol
 import Foundation
 import ImageIO
 import Testing
@@ -7,6 +8,12 @@ import Testing
 /// E2E on a physical iPhone or iPad is opt-in: scripts/test-runner-device.sh
 /// sets these variables. `make test` never touches a device.
 let isDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE"] == "1"
+/// The script sets it to the UDID of the iPad after a person confirmed the restart.
+let isDeviceRestartAllowed: Bool = {
+    let environment = ProcessInfo.processInfo.environment
+    guard let confirmed = environment["SIM_USE_E2E_DEVICE_RESTART"], !confirmed.isEmpty else { return false }
+    return confirmed == environment["DEVICE_UDID"]
+}()
 let isManualDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_MANUAL"] == "1"
 
 extension Trait where Self == ConditionTrait {
@@ -99,9 +106,9 @@ enum IOSDeviceE2E {
     }
 
     @discardableResult
-    static func run(_ command: String) async throws -> String {
+    static func run(_ command: String, environment: String = "") async throws -> String {
         try await CommandRunner.run(
-            "'\(try TestHelpers.getSimUsePath())' \(command) --device '\(try variable("DEVICE_UDID"))'", timeout: 60).output
+            "\(environment) '\(try TestHelpers.getSimUsePath())' \(command) --device '\(try variable("DEVICE_UDID"))'", timeout: 60).output
     }
 
     /// Runs a command that must be refused, and returns its `--json` error.
@@ -111,6 +118,17 @@ enum IOSDeviceE2E {
             allowFailure: true, timeout: 90)
         try #require(result.exitCode != 0, "not refused: \(result.output)")
         return try JSONDecoder().decode(Failure.self, from: Data(result.output.utf8))
+    }
+
+    /// Every helper process that stays for the device, also one that lost its socket.
+    static func helperPIDs() async throws -> [pid_t] {
+        try await CommandRunner.run(
+            "pgrep -f '[s]im-use-device-input .* serve \(try variable("DEVICE_UDID"))'", allowFailure: true)
+            .output.split(separator: "\n").compactMap { pid_t($0) }
+    }
+
+    static func inputServicePID() async throws -> Int? {
+        try DeviceState.inputServicePID(processes: Data(try await devicectl("device info processes --json-output -").utf8))
     }
 
     // MARK: Playground
@@ -162,6 +180,18 @@ enum IOSDeviceE2E {
     }
 
     static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
+
+    /// Each tap must arrive as a press and a release at its point. A failure
+    /// shows every phase, so a cancelled touch differs from a lost release.
+    static func requireTaps(at points: [CGPoint]) async throws {
+        let touches = try await touches()
+        let phases = touches.map { "\($0.phase) (\($0.x), \($0.y))" }.joined(separator: ", ")
+        let ends = touches.filter { ["down", "up", "cancel"].contains($0.phase) }
+        try #require(ends.map(\.phase) == points.flatMap { _ in ["down", "up"] }, "\(phases)")
+        for (index, touch) in ends.enumerated() {
+            #expect(touch.point.error(to: points[index / 2]) <= 1, "\(phases)")
+        }
+    }
 
     static func interface() async throws -> Interface {
         try JSONDecoder().decode(Interface.self, from: try await file("interface.json"))

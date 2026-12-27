@@ -56,7 +56,7 @@ struct IOSDeviceInputTests {
         func reply(_ pid: Int, version: String = "26.7.4") -> String {
             #"echo '{"ok":true,"version":"\#(DeviceInputProtocol.version)","osVersion":"\#(version)","inputServicePID":\#(pid)}'"#
         }
-        for _ in 1..<(InputServiceUse.advisoryCount - 1) { _ = try InputServiceUse.record(pid: 7, udid: "u", home: home) }
+        for _ in 1..<(InputServiceUse.advisoryCount - 1) { _ = try InputServiceUse.record(pid: 7, isNewHelper: true, udid: "u", home: home) }
         #expect(try await send(reply(7), home: home) == nil)
 
         let advisory = try #require(try await send(reply(7), home: home))
@@ -65,10 +65,10 @@ struct IOSDeviceInputTests {
         // Both reasons are told, and another device has its own count.
         let both = try #require(try await send(reply(7, version: "28.0"), home: home))
         #expect(both.message.contains("--pid 7") && both.message.contains("28.0"))
-        #expect(try InputServiceUse.record(pid: 7, udid: "v", home: home).count == 1)
+        #expect(try InputServiceUse.record(pid: 7, isNewHelper: true, udid: "v", home: home).count == 1)
 
         #expect(try await send(reply(8), home: home) == nil)
-        #expect(try InputServiceUse.record(pid: 8, udid: "u", home: home).count == 2)
+        #expect(try InputServiceUse.record(pid: 8, isNewHelper: true, udid: "u", home: home).count == 2)
     }
 
     @Test("a count that cannot be stored does not fail the command")

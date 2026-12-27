@@ -3,9 +3,10 @@ import DeviceInputProtocol
 import Foundation
 import SimUseCore
 
-/// Coordinate and button input for physical devices. sim-use starts
-/// `sim-use-device-input` once for each input.
-/// Work record: docs/ai/067-device-input-helper/002-coordinate-input.md
+/// Coordinate and button input for physical devices, by the program
+/// `sim-use-device-input`. One process of it stays for each device, because
+/// each new one makes the input service of the device slower.
+/// Work record: docs/ai/067-device-input-helper/003-resident-helper.md
 public enum IOSDeviceInput {
     /// The input module takes only a shorter input.
     public static let maximumDuration = 5.0
@@ -21,32 +22,55 @@ public enum IOSDeviceInput {
         }
         let helper = Bundle.main.executableURL?.resolvingSymlinksInPath()
             .deletingLastPathComponent().appendingPathComponent("sim-use-device-input")
-        return try await send(DeviceInputRequest(udid: udid, input: input), helper: helper)
+        let isResident = ProcessInfo.processInfo.environment["SIM_USE_NO_DAEMON"] != "1"
+        return try await send(
+            DeviceInputRequest(udid: udid, input: input), helper: helper,
+            residentDirectory: isResident ? DaemonPaths.defaultBaseDirectory : nil)
     }
 
+    /// - Parameter residentDirectory: The place of the socket of the helper that
+    ///   stays. Nil starts a helper for this input only.
+    /// - Parameter startTimeout: The time that this helper has to start. After
+    ///   it, a helper for one input sends the input.
     static func send(
-        _ request: DeviceInputRequest, helper: URL?, timeout: Duration = .seconds(60), home: URL = OutlineCache.homeDirectory
+        _ request: DeviceInputRequest, helper: URL?, timeout: Duration = .seconds(60),
+        residentDirectory: URL? = nil, startTimeout: Duration = .seconds(5), home: URL = OutlineCache.homeDirectory
     ) async throws -> CommandAdvisory? {
         guard let helper, FileManager.default.isExecutableFile(atPath: helper.path) else {
             throw IOSDeviceInputError(DeviceInputFailure(
                 .helperMissing, "sim-use-device-input is not beside sim-use.", hint: reinstallHint))
         }
         let json = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+        if let residentDirectory {
+            let resident = ResidentHelper(udid: request.udid, helper: helper, directory: residentDirectory, startTimeout: startTimeout)
+            if let reply = try await resident.send(json, timeout: timeout) {
+                return try advisory(for: reply, udid: request.udid, home: home)
+            }
+            // It could not start, and nothing was sent.
+        }
         let result = try await run(helper, arguments: [DeviceInputProtocol.version, "send", json], timeout: timeout)
         let reply = try? JSONDecoder().decode(DeviceInputReply.self, from: result.output)
         if let failure = reply?.failure { throw IOSDeviceInputError(failure) }
         // Only a complete confirmation is a success. The helper of another
         // build can give a different answer, and dyld stops the helper when the
         // frameworks of two Xcodes are mixed.
-        guard let reply, reply.ok, result.isSuccess, reply.version == DeviceInputProtocol.version,
-              let osVersion = reply.osVersion
-        else {
+        guard let reply, result.isSuccess, reply.isConfirmation else {
             throw IOSDeviceInputError(.outcomeUnknown(
                 "sim-use-device-input did not confirm the input (\(result.ending)). Run `\(helper.path) \(DeviceInputProtocol.version) check` to test this Mac."))
         }
+        return try advisory(for: reply, udid: request.udid, home: home)
+    }
+
+    private static func advisory(for reply: DeviceInputReply, udid: String, home: URL) throws -> CommandAdvisory? {
+        if let failure = reply.failure { throw IOSDeviceInputError(failure) }
+        guard reply.isConfirmation, let osVersion = reply.osVersion else {
+            throw IOSDeviceInputError(.outcomeUnknown("sim-use-device-input did not confirm the input."))
+        }
         // The input was sent, so a count that cannot be stored must not fail the command.
-        let use = reply.inputServicePID.flatMap { try? InputServiceUse.record(pid: $0, udid: request.udid, home: home) }
-        return CommandAdvisory.merged([use?.advisory(udid: request.udid), unverifiedVersion(osVersion)].compactMap { $0 })
+        let use = reply.inputServicePID.flatMap {
+            try? InputServiceUse.record(pid: $0, isNewHelper: reply.resident?.isFirstInput ?? true, udid: udid, home: home)
+        }
+        return CommandAdvisory.merged([use?.advisory(udid: udid), unverifiedVersion(osVersion)].compactMap { $0 })
     }
 
     private static func unverifiedVersion(_ version: String) -> CommandAdvisory? {
@@ -91,6 +115,10 @@ public enum IOSDeviceInput {
             }
         }
     }
+}
+
+private extension DeviceInputReply {
+    var isConfirmation: Bool { ok && version == DeviceInputProtocol.version && osVersion != nil }
 }
 
 public struct IOSDeviceInputError: LocalizedError, HintProviding, CodeProviding {
