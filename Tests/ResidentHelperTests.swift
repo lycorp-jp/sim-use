@@ -14,11 +14,15 @@ struct ResidentHelperTests {
         let directory: URL
         let helper: URL
         let request = DeviceInputRequest(udid: "u", input: .home)
+        /// Long when the program serves: a busy CI machine needed more than the
+        /// 5 seconds of a real command to start it.
+        let startTimeout: Duration
 
         /// - Parameter answers: What each process does with its inputs, by the
         ///   number of the process. The last item repeats.
         ///   ok, outdated, unknown, locked, hang, die, error (after it ran) or refused (before it ran).
         init(_ answers: [[String]], serves: Bool = true) throws {
+            startTimeout = serves ? .seconds(60) : .seconds(1)
             // A socket path has a limit of 104 bytes.
             directory = URL(fileURLWithPath: "/tmp/sim-use-rh-\(UUID().uuidString.prefix(6))")
             try FileManager.default.createDirectory(
@@ -31,7 +35,8 @@ struct ResidentHelperTests {
 
         func send(timeout: Duration = .seconds(20)) async throws -> CommandAdvisory? {
             try await IOSDeviceInput.send(
-                request, helper: helper, timeout: timeout, residentDirectory: directory, home: directory)
+                request, helper: helper, timeout: timeout, residentDirectory: directory,
+                startTimeout: startTimeout, home: directory)
         }
 
         func failure(timeout: Duration = .seconds(20)) async -> String? {

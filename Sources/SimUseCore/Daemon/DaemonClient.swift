@@ -25,6 +25,7 @@ public enum DaemonClient {
     /// `transientRetryDelay` is the pause before the single
     /// `transient_booting` re-send (see `sendClassifiedRequest`).
     /// `server` starts another program in place of `sim-use daemon start`.
+    /// A server that is not ready after `startTimeout` got no request.
     /// After `readTimeout` without an answer the outcome is ambiguous.
     public static func invoke(
         command: String,
@@ -33,6 +34,7 @@ public enum DaemonClient {
         baseDirectory: URL? = nil,
         transientRetryDelay: TimeInterval = 1.0,
         server: DaemonExecutable? = nil,
+        startTimeout: TimeInterval = 5.0,
         readTimeout: TimeInterval? = nil
     ) async throws -> Data {
         // Ignore SIGPIPE for the remainder of the process. Without it,
@@ -130,7 +132,7 @@ public enum DaemonClient {
         // No live daemon: spawn a detached one and wait for it.
         trace("spawning fresh daemon")
         try spawnDaemon(udid: udid, paths: paths, server: server)
-        try await waitForSocket(paths: paths, timeout: 5.0)
+        try await waitForSocket(paths: paths, timeout: startTimeout)
         trace("socket ready after spawn")
 
         do {

@@ -9,9 +9,11 @@ struct ResidentHelper {
     private let udid: String
     private let paths: DaemonPaths
     private let server: DaemonExecutable
+    private let startTimeout: Duration
 
-    init(udid: String, helper: URL, directory: URL) {
+    init(udid: String, helper: URL, directory: URL, startTimeout: Duration) {
         self.udid = udid
+        self.startTimeout = startTimeout
         paths = DaemonPaths(udid: udid, baseDirectory: directory)
         // A new build can have the version of the build before it.
         let file = try? FileManager.default.attributesOfItem(atPath: helper.path)
@@ -34,7 +36,7 @@ struct ResidentHelper {
         do {
             let data = try await DaemonClient.invoke(
                 command: "send", args: [request], udid: udid, baseDirectory: paths.baseDirectory, server: server,
-                readTimeout: timeout / .seconds(1))
+                startTimeout: startTimeout / .seconds(1), readTimeout: timeout / .seconds(1))
             reply = try JSONDecoder().decode(DaemonClientSuccessPayload<DeviceInputReply>.self, from: data).data
         } catch is CancellationError {
             throw CancellationError()

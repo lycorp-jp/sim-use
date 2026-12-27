@@ -30,9 +30,11 @@ public enum IOSDeviceInput {
 
     /// - Parameter residentDirectory: The place of the socket of the helper that
     ///   stays. Nil starts a helper for this input only.
+    /// - Parameter startTimeout: The time that this helper has to start. After
+    ///   it, a helper for one input sends the input.
     static func send(
         _ request: DeviceInputRequest, helper: URL?, timeout: Duration = .seconds(60),
-        residentDirectory: URL? = nil, home: URL = OutlineCache.homeDirectory
+        residentDirectory: URL? = nil, startTimeout: Duration = .seconds(5), home: URL = OutlineCache.homeDirectory
     ) async throws -> CommandAdvisory? {
         guard let helper, FileManager.default.isExecutableFile(atPath: helper.path) else {
             throw IOSDeviceInputError(DeviceInputFailure(
@@ -40,7 +42,7 @@ public enum IOSDeviceInput {
         }
         let json = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
         if let residentDirectory {
-            let resident = ResidentHelper(udid: request.udid, helper: helper, directory: residentDirectory)
+            let resident = ResidentHelper(udid: request.udid, helper: helper, directory: residentDirectory, startTimeout: startTimeout)
             if let reply = try await resident.send(json, timeout: timeout) {
                 return try advisory(for: reply, udid: request.udid, home: home)
             }
