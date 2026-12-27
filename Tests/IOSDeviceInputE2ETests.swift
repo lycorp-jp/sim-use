@@ -178,8 +178,11 @@ struct IOSDeviceInputE2ETests {
 struct IOSDeviceManualE2ETests {
     typealias E2E = IOSDeviceE2E
 
-    private func ask(_ text: String) {
-        FileHandle.standardError.write(Data("\n>>> \(text)\n\n".utf8))
+    private func ask(_ text: String) throws {
+        let prompts = try FileHandle(forWritingTo: URL(fileURLWithPath: try E2E.variable("SIM_USE_E2E_DEVICE_PROMPTS")))
+        defer { try? prompts.close() }
+        try prompts.seekToEnd()
+        try prompts.write(contentsOf: Data("\n>>> \(text)\n\n".utf8))
     }
 
     private func isLocked() async throws -> Bool {
@@ -194,18 +197,18 @@ struct IOSDeviceManualE2ETests {
     @Test("a locked device is refused")
     func locked() async throws {
         try await E2E.launch()
-        ask("Lock the device.")
+        try ask("Lock the device.")
         try await E2E.waitUntil("the device is locked", timeout: 60) { try await isLocked() }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_locked")
         #expect(try await E2E.refusal("button home").code == "device_locked")
-        ask("Unlock the device.")
+        try ask("Unlock the device.")
         try await E2E.waitUntil("the device is unlocked", timeout: 60) { try await !isLocked() }
     }
 
     @Test("a device that is turned by hand gets the tap at its point", arguments: ["landscape-left", "landscape-right"])
     func turned(orientation: String) async throws {
         try await E2E.launch()
-        ask("Turn the device by hand until the Playground is in \(orientation).")
+        try ask("Turn the device by hand until the Playground is in \(orientation).")
         try await E2E.waitUntil("the Playground is in \(orientation)", timeout: 60) {
             try await E2E.interface().orientation == orientation
         }
@@ -224,10 +227,10 @@ struct IOSDeviceManualE2ETests {
     @Test("a device without a cable is refused")
     func unplugged() async throws {
         try await E2E.launch()
-        ask("Unplug the cable, and do not lock the device. It must be on the same Wi-Fi network as this Mac.")
+        try ask("Unplug the cable, and do not lock the device. It must be on the same Wi-Fi network as this Mac.")
         try await E2E.waitUntil("the device is connected by Wi-Fi", timeout: 60) { try await transport() == "localNetwork" }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_not_wired")
-        ask("Connect the cable again.")
+        try ask("Connect the cable again.")
         try await E2E.waitUntil("the device is connected by cable", timeout: 60) { try await transport() == "wired" }
         #expect(try await E2E.touches().isEmpty)
         try await E2E.run("tap -x 200 -y 400")
