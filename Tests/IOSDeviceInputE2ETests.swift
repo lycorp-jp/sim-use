@@ -38,7 +38,7 @@ struct IOSDeviceInputE2ETests {
         let touches = try await E2E.touches()
         for phase in ["down", "up"] {
             let arrived = touches.filter { $0.phase == phase }.map(\.point)
-            try #require(arrived.count == targets.count, "\(phase): \(arrived)")
+            try #require(arrived.count == targets.count, "\(phase): \(touches.map { "\($0.phase) \($0.x),\($0.y)" })")
             for (target, point) in zip(targets, arrived) {
                 #expect(point.error(to: target) <= 1, "\(phase): sent \(target), arrived \(point)")
             }
