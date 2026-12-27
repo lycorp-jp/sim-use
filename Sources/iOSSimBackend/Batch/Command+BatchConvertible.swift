@@ -83,12 +83,15 @@ extension IOSSimTapCommand: BatchConvertible {
                     pollInterval: context.pollInterval,
                     elementType: targeting.elementType,
                     frameFilter: frameFilter,
-                    rootsProvider: { forceRefresh in
+                    screenProvider: { forceRefresh in
                         let roots = try await context.accessibilityRoots(logger: logger, forceRefresh: refresh || forceRefresh)
                         // Batch-wide lazy calibration; its advisory is
                         // recorded once inside the context.
                         let calibration = await context.orientationCalibration(roots: roots, logger: logger)
-                        return (roots, calibration)
+                        var screen = AccessibilityPoller.ScreenRead(
+                            roots: roots, calibration: calibration, interfaceSize: AccessibilityPoller.turnedSize(of: roots, calibration))
+                        screen.webCheck = context.webCheck
+                        return screen
                     },
                     touch: .activation,
                     logger: logger

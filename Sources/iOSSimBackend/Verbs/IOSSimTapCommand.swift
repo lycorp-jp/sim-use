@@ -293,7 +293,15 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                             for: payload.udid, point: point, logger: logger, includeRaw: false, deepRead: deepReadMode)
                     }
                     let point = touch == .activation ? (x: match.touchX, y: match.touchY) : (x: match.x, y: match.y)
-                    resolvedPoint = (Double(point.x), Double(point.y))
+                    if let check = observation.webCheck {
+                        let roots = try await AccessibilityFetcher.roots(of: observation)
+                        let elements = roots.flatMap { $0.flattened() }.filter { $0.type == match.role && CoveredTarget.isSame($0, match) }
+                        guard elements.count == 1, let element = elements.first else { throw WebTargetCheck.Failure() }
+                        let verified = try await check.point(for: element)
+                        resolvedPoint = (Double(verified?.x ?? CGFloat(point.x)), Double(verified?.y ?? CGFloat(point.y)))
+                    } else {
+                        resolvedPoint = (Double(point.x), Double(point.y))
+                    }
                     resolvedDescription = "\(alias) (\(match.role) \"\(match.label)\") at (\(point.x), \(point.y))"
                     calibration = observation.calibration
                     resolvedAdvisory = CommandAdvisory.merged([
@@ -571,7 +579,16 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             }
             // Keep the coverage check. A hit on the page alone cannot tell
             // whether the address bar is already open.
-            if verification.matchesPoint(snapshot), size.map(isOnScreen) ?? true,
+            let web = tree.flatMap { $0.flattened() }.filter { $0.traits?.contains("WebContent") == true }
+            let needsCheck = web.contains { node in
+                if let pid = node.pid {
+                    if result.webCheck?.pids.contains(pid) == true { return true }
+                    if result.zoomedWeb.contains(pid) { return false }
+                }
+                guard let frame = node.frame else { return false }
+                return WebLinkPlacement.needsCheck(isLink: node.type == "Link", width: frame.width, height: frame.height)
+            }
+            if !needsCheck, verification.matchesPoint(snapshot), size.map(isOnScreen) ?? true,
                inspectWebTarget == nil || tree.first?.traits?.contains("WebContent") != true || !SideToolbar.possible(in: cached) {
                 return (entry, result, nil)
             }
