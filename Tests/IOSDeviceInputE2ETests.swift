@@ -302,13 +302,25 @@ struct IOSDeviceManualE2ETests {
         #expect(arrived[1].error(to: CGPoint(x: 200, y: 400)) <= 1)
     }
 
-    @Test("after a restart of the device a new helper sends the tap")
+    /// Restarts the device, so it has an option of its own, and never touches
+    /// an iPhone: that is often the phone that somebody uses.
+    @Test("after a restart of an iPad a new helper sends the tap", .enabled(if: isDeviceRestartAllowed))
     func restartedDevice() async throws {
+        // Asks the device, because the environment can be set by hand.
+        struct Details: Decodable {
+            struct Result: Decodable { let properties: Properties }
+            struct Properties: Decodable { let hardware: Hardware }
+            struct Hardware: Decodable { let deviceType: String }
+            let result: Result
+        }
+        let details = try await E2E.devicectl("device info details --json-output -")
+        let type = try JSONDecoder().decode(Details.self, from: Data(details.utf8)).result.properties.hardware.deviceType
+        try #require(type == "iPad", "This test restarts the device, so it runs only on an iPad.")
         try await E2E.launch()
         try await E2E.run("tap -x 200 -y 300")
         let helper = try await E2E.helperPIDs()
         try #require(helper.count == 1)
-        ask("The device restarts now. Keep the cable connected. Unlock it when it shows the Lock Screen.")
+        ask("The iPad restarts now. Keep the cable connected. Unlock it when it shows the Lock Screen.")
         try await E2E.devicectl("device reboot")
         // The device can still answer for some seconds.
         try await Task.sleep(for: .seconds(15))

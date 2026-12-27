@@ -977,6 +977,8 @@ No Node or npm needed — the SPA is bundled into the binary. Opens your browser
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for development setup, coding conventions, and the DCO sign-off every contribution needs.
 
+`make e2e-device` runs the input tests on a connected iPhone or iPad. `ARGS=--manual` adds the tests that need a person (lock, turn, unplug). Neither restarts the device. Only `ARGS=--restart` does: it runs on an iPad only, and a person must type `restart` in the terminal right before the test.
+
 
 ## Licence
 

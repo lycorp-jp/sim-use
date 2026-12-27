@@ -90,5 +90,7 @@ not measured alone. To be much faster, idb must keep its channel between inputs
 - `IOSDeviceInputE2ETests`: many inputs of one process, a restart of `dtuhidd`,
   and a crash of the helper. `scripts/test-runner-device.sh --taps 500` is the
   long run. It also prints the time of a tap with and without the resident helper.
-- `--manual`: a tap arrives after a lock, after the cable was removed, and after
-  a restart of the device.
+- `--manual`: a tap arrives after a lock, and after the cable was removed.
+- `--restart`: a tap arrives after a restart of an iPad. It is an option of its
+  own, because it restarts the device. An iPhone is refused, and a person must
+  type `restart` in a terminal right before the test.

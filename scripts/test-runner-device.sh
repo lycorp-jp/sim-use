@@ -9,7 +9,10 @@
 # Usage:
 #   scripts/test-runner-device.sh             # all automatic tests
 #   scripts/test-runner-device.sh --manual    # also the tests that need a person
-#                                             # (lock, turn by hand, unplug, restart)
+#                                             # (lock, turn by hand, unplug)
+#   scripts/test-runner-device.sh --restart   # only the test that RESTARTS the
+#                                             # iPad. It asks before the restart,
+#                                             # and refuses an iPhone
 #   scripts/test-runner-device.sh --filter NAME   # only the tests that match
 #   scripts/test-runner-device.sh --taps 500  # only the long run of one helper
 #                                             # (about 15 minutes)
@@ -37,12 +40,14 @@ print_error()   { echo -e "${RED}❌ $1${NC}" >&2; }
 BUNDLE_ID="com.cameroncooke.SimUsePlayground.device-e2e"
 SUITES="IOSDeviceInputE2ETests"
 MANUAL=0
+RESTART=0
 FILTER=""
 
 while [[ $# -gt 0 ]]; do
     case $1 in
-        -h|--help) sed -n '4,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '4,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --manual) MANUAL=1; SUITES="IOSDeviceInputE2ETests|IOSDeviceManualE2ETests"; shift ;;
+        --restart) RESTART=1; MANUAL=1; FILTER="IOSDeviceManualE2ETests/restartedDevice"; shift ;;
         --taps)
             [[ "${2:-}" =~ ^[0-9]+$ && "$2" -ge 2 ]] || { print_error "--taps needs a number of at least 2."; exit 2; }
             export SIM_USE_E2E_DEVICE_TAPS="$2"; FILTER="IOSDeviceInputE2ETests/manyInputs"; shift 2 ;;
@@ -50,6 +55,12 @@ while [[ $# -gt 0 ]]; do
         *) print_error "Unknown option: $1"; exit 2 ;;
     esac
 done
+
+# Says no early. confirm_restart asks right before the test.
+if [[ "$RESTART" == 1 ]] && ! { : < /dev/tty; } 2>/dev/null; then
+    print_error "--restart needs a terminal, because a person must confirm the restart."
+    exit 2
+fi
 
 if [[ ! -f Package.swift ]]; then
     print_error "Run this script from the sim-use project root."
@@ -116,6 +127,10 @@ PY
     fi
     read -r DEVICE_UDID DEVICE_TYPE <<< "$connected"
     export DEVICE_UDID
+    if [[ "$RESTART" == 1 && "$DEVICE_TYPE" != iPad ]]; then
+        print_error "--restart is only for an iPad, not for this $DEVICE_TYPE."
+        exit 1
+    fi
 
     xcrun devicectl device info lockState --device "$DEVICE_UDID" --timeout 20 --quiet --json-output "$WORK/lock.json" >/dev/null
     if [[ "$(query "$WORK/lock.json" 'r["passcodeRequired"]')" == True ]]; then
@@ -181,6 +196,19 @@ restart_input_service() {
     done
 }
 
+# Not in the test: SwiftPM runs it in the background, where it cannot read the
+# terminal. No answer, end of input and another word are all a no.
+confirm_restart() {
+    local answer=""
+    print_warning "The next test RESTARTS the iPad $DEVICE_UDID."
+    read -r -p "Type restart to continue: " answer < /dev/tty || true
+    if [[ "$answer" != restart ]]; then
+        print_error "Not confirmed. The iPad was not restarted."
+        exit 1
+    fi
+    export SIM_USE_E2E_DEVICE_RESTART="$DEVICE_UDID"
+}
+
 for tool in swift xcodebuild xcodegen python3; do
     command -v "$tool" >/dev/null || { print_error "$tool not found."; exit 1; }
 done
@@ -194,6 +222,8 @@ print_info "Installing the Playground..."
 INSTALLED=1
 xcrun devicectl device install app "$APP" --device "$DEVICE_UDID" --timeout 120 --quiet >/dev/null
 
+unset SIM_USE_E2E_DEVICE_RESTART
+if [[ "$RESTART" == 1 ]]; then confirm_restart; fi
 export SIM_USE_E2E_DEVICE=1 SIM_USE_E2E_DEVICE_MANUAL="$MANUAL"
 export SIM_USE_E2E_DEVICE_TYPE="$DEVICE_TYPE" SIM_USE_E2E_DEVICE_BUNDLE="$BUNDLE_ID"
 if swift test --skip-build --no-parallel --filter "${FILTER:-$SUITES}"; then

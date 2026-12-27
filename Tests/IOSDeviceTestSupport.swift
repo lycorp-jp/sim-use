@@ -8,6 +8,12 @@ import Testing
 /// E2E on a physical iPhone or iPad is opt-in: scripts/test-runner-device.sh
 /// sets these variables. `make test` never touches a device.
 let isDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE"] == "1"
+/// The script sets it to the UDID of the iPad after a person confirmed the restart.
+let isDeviceRestartAllowed: Bool = {
+    let environment = ProcessInfo.processInfo.environment
+    guard let confirmed = environment["SIM_USE_E2E_DEVICE_RESTART"], !confirmed.isEmpty else { return false }
+    return confirmed == environment["DEVICE_UDID"]
+}()
 let isManualDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_MANUAL"] == "1"
 
 /// Physical device under test. What arrived comes from the files that the
