@@ -8,6 +8,10 @@ import SimUseCore
 /// `scroll` on a physical device, with the engine of the other platforms.
 /// Work record: docs/ai/070-device-ui-with-frames/003-scroll-and-gesture.md
 enum PhysicalScroll {
+    /// A scroll takes 3 to 5 s here. In the time for a simulator, 15 s, a search
+    /// would end after two or three of its six scrolls.
+    static let defaultTimeout = 45.0
+
     static func perform(udid: String, options: ScrollOptions) async throws -> ScrollResult {
         do {
             // Only the reads before the first swipe can throw these errors: the
@@ -34,9 +38,9 @@ enum PhysicalScroll {
         _ options: ScrollOptions, udid: String, on screen: DeviceScreenReader.Screen, home: URL = OutlineCache.homeDirectory,
         swipe: (CGPoint, CGPoint) async throws -> Void
     ) async throws -> ScrollResult {
-        let end = ContinuousClock.now + .seconds(options.timeout ?? ScrollEngine.defaultTimeout)
+        let end = ContinuousClock.now + .seconds(options.timeout ?? defaultTimeout)
         return try await ScrollEngine.run(
-            options, udid: udid, quiet: IOSSimWaitCommand.defaultQuiet, home: home,
+            options, udid: udid, quiet: IOSSimWaitCommand.defaultQuiet, home: home, defaultTimeout: defaultTimeout,
             fetch: { read in
                 let now: PhysicalScreen
                 do {

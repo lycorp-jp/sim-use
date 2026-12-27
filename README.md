@@ -380,7 +380,8 @@ Android relies on the foreground tree and the selected bounds. On either
 platform, use `--in` to exclude browser bars and fixed overlays, especially
 on long pages. Dismiss the keyboard if its bounds are unavailable.
 
-The search stops after six swipes or 15 seconds by default. Override these with
+The search stops after six swipes or 15 seconds by default (45 seconds on a
+physical iPhone or iPad). Override these with
 `--max-scrolls` and `--timeout`. The time limit covers the first screen and
 all swipes, including the wait for each screen to settle. A read already
 in progress can finish late. A late match gets no number. If reads are
@@ -918,12 +919,12 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 
 `scroll` works as on a simulator, with the same targets: see [Scroll to an element](#scroll-to-an-element). The number that it prints for a target can be used at once.
 
-  * **One scroll takes about 4.5 s**, because the screen is read until it rests. A search has 15 s when you do not say it, which is enough for about three scrolls: give `--timeout 40` for a long list. A read also ends at this time. A web page with hundreds of elements needs still more time for each scroll, so prefer `swipe --no-wait` and a screenshot there.
+  * **One scroll takes about 4.5 s**, because the screen is read until it rests. A search stops after six scrolls or 45 s, and the error says how many scrolls were sent: give `--max-scrolls` and `--timeout` for a longer list. A read also ends at this time. A web page with hundreds of elements needs still more time for each scroll, so prefer `swipe --no-wait` and a screenshot there.
 
 `gesture` has the `scroll-*`, `pinch-*` and edge presets, less than 5 s long, with `--center-x`, `--center-y`, `--radius` and `--scale` for a pinch. The two fingers of a pinch are side by side. Not available: `rotate-*`, `--steps`, `--step-ms` and `--coordinate-space native`.
 
 ```bash
-sim-use scroll down --until "Privacy & Security" --timeout 40 --device $UDID
+sim-use scroll down --until "Privacy & Security" --device $UDID
 sim-use gesture pinch-out --center-x 400 --center-y 500 --device $UDID
 sim-use gesture swipe-from-left-edge --device $UDID     # back
 ```

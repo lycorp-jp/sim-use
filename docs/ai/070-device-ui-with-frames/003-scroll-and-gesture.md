@@ -51,9 +51,11 @@ Release build, iPad Pro 11 (iPadOS 26.7.4, cable), complete time of the command:
 | `gesture pinch-in`, `pinch-out` | 3.7 and 4.3 s | not measured |
 | `gesture` from an edge | 3.4 to 3.6 s | not measured |
 
-So one more scroll costs 3 to 5 s, and the default limit of 15 s is sufficient for two or
-three scrolls. On the web page it ended after two, before a target that was farther
-away. Give `--timeout` for a long page.
+So one more scroll costs 3 to 5 s. In 15 s, the default of the other platforms, a search
+can do two or three: on the web page it ended after two, before a target that was
+farther away. The default on a device is thus 45 s, which is sufficient for 8 to 12
+scrolls, more than the default `--max-scrolls` of 6. At the limit the error says how many
+scrolls were sent.
 
 All four edge presets were sent and changed the screen.
 

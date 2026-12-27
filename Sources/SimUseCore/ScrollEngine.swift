@@ -157,13 +157,11 @@ package struct ScrollScreen {
 }
 
 package enum ScrollEngine {
-    /// Seconds for a command without `--timeout`.
-    package static let defaultTimeout = 15.0
-
+    /// `defaultTimeout` has the seconds for a command without `--timeout`.
     /// `fetch` can throw `ActionSettle.TimeIsOver` when a read does not end before the time limit.
     package static func run(
         _ options: ScrollOptions, udid: String, quiet: TimeInterval,
-        home: URL = OutlineCache.homeDirectory,
+        home: URL = OutlineCache.homeDirectory, defaultTimeout: Double = 15,
         now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         sleep: (TimeInterval) async throws -> Void = { try await HostWait.poll(for: .seconds($0)) },
         fetch: (ScrollRead) async throws -> ScrollScreen,

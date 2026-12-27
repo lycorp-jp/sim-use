@@ -18,7 +18,7 @@ sim-use tap @7 --expect "Order placed" --device <UDID>
 sim-use wait --label "Loading…" --absent --device <UDID>
 
 # Scroll to an element, and use the number that is printed
-sim-use scroll down --until "Privacy & Security" --timeout 40 --device <UDID>
+sim-use scroll down --until "Privacy & Security" --device <UDID>
 
 # For dynamic labels
 sim-use tap --label-contains "Reply" --element-type Button --device <UDID>
@@ -56,6 +56,6 @@ Rules for this experimental surface:
    - *"not known to be settled"* or *"not settled"*: the watch ended after 3 s. Use `sim-use wait` for the element that you expect, then `ui`.
    - *"the screen has a web page"*: the changes are not compared and the numbers are not updated. Run `sim-use ui` before you use a number. On a very long page add `--no-wait` to the action, because the watch costs 3 s and tells nothing.
 4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; physical results carry `"kind":"physical"`.
-5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements. Do not poll with `ui`: use `wait`, `--wait-timeout` or `--expect`. One step of `scroll` takes about 4.5 s, and a search ends after 15 s: give `--timeout 40` for a long list.
+5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements. Do not poll with `ui`: use `wait`, `--wait-timeout` or `--expect`. One step of `scroll` takes about 4.5 s, and a search ends after six scrolls or 45 s: give `--max-scrolls` and `--timeout` for a longer list.
 
 If `ui` succeeds with zero elements or `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.
