@@ -111,3 +111,15 @@ of a second.** Its purpose is that taps are not lost.
 - `--restart`: a tap arrives after a restart of an iPad. It is an option of its
   own, because it restarts the device. An iPhone is refused, and a person must
   type `restart` in a terminal right before the test.
+
+Results on devices, all with `4a28737` (the iPhone suite with `c07b24a`), one
+run each. For each input the test compares the point, the press and the release
+that the Playground recorded:
+
+| Test | iPad Pro 11 (iPadOS 26.7.4) | iPhone 15 Pro Max (iOS 27.2.1) |
+| --- | --- | --- |
+| Automatic suite | 12 pass | 12 pass |
+| `--taps 500` | pass, 1052 s | not run |
+| Lock, then unlock | not run | pass |
+| Remove the cable, then connect it | not run | pass |
+| Restart of the device | pass | refused by design |
