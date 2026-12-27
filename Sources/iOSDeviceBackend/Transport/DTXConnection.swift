@@ -139,16 +139,13 @@ public final class DTXConnection: DTXInvoking, Sendable {
     }
 
     public func close(because error: Error? = nil) {
-        let (waiting, reader) = state.withLock { state -> ([CheckedContinuation<DTXFraming.Reply, Error>], Task<Void, Never>?) in
-            guard !state.isClosed else { return ([], nil) }
+        let waiting = state.withLock { state -> [CheckedContinuation<DTXFraming.Reply, Error>] in
+            guard !state.isClosed else { return [] }
             state.isClosed = true
             wakeReader(socket)
-            let waiting = Array(state.pending.values)
-            state.pending.removeAll()
-            let reader = state.reader
-            return (waiting, reader)
+            defer { state.pending.removeAll() }
+            return Array(state.pending.values)
         }
-        reader?.cancel()
         // A writer that passed the check below must finish within the scope.
         writeGate.withLock { _ in }
         let reason = error ?? DTXError.connectionClosed
@@ -209,29 +206,40 @@ public final class DTXConnection: DTXInvoking, Sendable {
         return Data(buffer)
     }
 
-    /// Detached because the loop occupies its thread for the life of the
-    /// session; leaving it on a structured child would hold whichever task
-    /// spawned it hostage.
+    /// The loop occupies its thread for the life of the session, so it has its
+    /// own. The cooperative pool has one thread for each core: some sessions
+    /// there would stop all tasks of the process.
     private func startReading() {
         let reader = Task.detached(priority: .userInitiated) { [self] in
-            while !Task.isCancelled {
-                do {
-                    let (header, payload) = try readMessage()
-                    guard header.isReply else {
-                        try receive(header, payload)
-                        continue
-                    }
-                    let reply = payload.isEmpty
-                        ? DTXFraming.Reply(returnValue: nil, auxiliaryValues: [])
-                        : try DTXFraming.decodePayload(payload)
-                    resume(identifier: header.identifier, with: .success(reply))
-                } catch {
-                    close(because: error)
-                    return
+            await withCheckedContinuation { ended in
+                let thread = Thread { [self] in
+                    readMessages()
+                    ended.resume()
                 }
+                thread.qualityOfService = .userInitiated
+                thread.start()
             }
         }
         state.withLock { $0.reader = reader }
+    }
+
+    /// Returns when the connection closes.
+    private func readMessages() {
+        while true {
+            do {
+                let (header, payload) = try readMessage()
+                guard header.isReply else {
+                    try receive(header, payload)
+                    continue
+                }
+                let reply = payload.isEmpty
+                    ? DTXFraming.Reply(returnValue: nil, auxiliaryValues: [])
+                    : try DTXFraming.decodePayload(payload)
+                resume(identifier: header.identifier, with: .success(reply))
+            } catch {
+                return close(because: error)
+            }
+        }
     }
 
     private func receive(_ header: DTXFraming.Header, _ payload: Data) throws {
