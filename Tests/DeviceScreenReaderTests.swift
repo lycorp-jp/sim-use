@@ -209,16 +209,17 @@ struct DeviceScreenReaderTests {
         func encode(with coder: NSCoder) {}
     }
 
-    @Test("an element without a real position has an empty frame, and can be written as JSON", arguments: [
+    @Test("a position that is not finite is the same as no position", arguments: [
         CGRect.null, CGRect(x: 1, y: 1, width: CGFloat.nan, height: 1), CGRect(x: 0, y: -CGFloat.infinity, width: 1, height: 1),
     ])
     func infiniteFrame(frame: CGRect) {
-        let element = ElementValues.dictionary(
-            [.frame: NSValue(rect: frame), .activationPoint: NSValue(point: CGPoint(x: CGFloat.infinity, y: 1))],
-            pid: 7, activationPoint: true, includeRaw: true)
-        #expect(element["frame"] as? [String: CGFloat] == ["x": 0, "y": 0, "width": 0, "height": 0])
-        #expect(element["activation_point"] as? [String: CGFloat] == ["x": 0, "y": 0])
-        #expect(JSONSerialization.isValidJSONObject(element))
+        func element(_ values: ElementValues.Values) -> NSDictionary {
+            ElementValues.dictionary(values, pid: 7, activationPoint: true, includeRaw: true) as NSDictionary
+        }
+        let found = element([.frame: NSValue(rect: frame), .activationPoint: NSValue(point: CGPoint(x: CGFloat.infinity, y: 1))])
+        #expect(JSONSerialization.isValidJSONObject(found))
+        // Nothing after this step can see a difference from an element that gives no position.
+        #expect(found == element([:]))
     }
 
     @Test("an archive that cannot be read is an error")
