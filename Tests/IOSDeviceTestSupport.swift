@@ -9,6 +9,13 @@ import Testing
 let isDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE"] == "1"
 let isManualDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_MANUAL"] == "1"
 
+extension Trait where Self == ConditionTrait {
+    /// An iPhone refuses to be turned by a command: `--manual` covers it.
+    static var needsTurnByCommand: Self {
+        .enabled(if: ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_TYPE"] == "iPad", "Only an iPad can be turned by a command.")
+    }
+}
+
 /// Physical device under test. What arrived comes from the files that the
 /// Playground writes, never from sim-use.
 enum IOSDeviceE2E {
@@ -58,6 +65,8 @@ enum IOSDeviceE2E {
             }
         }
 
+        static let turned = allCases.filter { $0 != .portrait }
+
         var opposite: Self {
             let all = Self.allCases
             return all[(all.firstIndex(of: self)! + 2) % 4]
@@ -76,8 +85,6 @@ enum IOSDeviceE2E {
         }
         return value
     }
-
-    static func isPad() throws -> Bool { try variable("SIM_USE_E2E_DEVICE_TYPE") == "iPad" }
 
     // MARK: Commands
 

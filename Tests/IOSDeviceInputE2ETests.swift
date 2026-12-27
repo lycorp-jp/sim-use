@@ -16,13 +16,22 @@ struct IOSDeviceInputE2ETests {
         }
     }
 
-    // Each step in this order is a turn by 90 degrees.
-    @Test("a tap arrives at its point", arguments: IOSDeviceE2E.Orientation.allCases)
-    func tap(orientation: IOSDeviceE2E.Orientation) async throws {
-        // An iPhone refuses to be turned by a command: --manual covers it.
-        guard try E2E.isPad() || orientation == .portrait else { return }
+    @Test("a tap arrives at its point")
+    func tap() async throws {
         try await E2E.launch()
-        if try E2E.isPad() { try await E2E.turn(to: orientation) }
+        try await tapAndCheck()
+    }
+
+    // Each step in this order is a turn by 90 degrees.
+    @Test("a tap arrives at its point after a turn", .needsTurnByCommand, arguments: IOSDeviceE2E.Orientation.turned)
+    func tapAfterTurn(orientation: IOSDeviceE2E.Orientation) async throws {
+        try await E2E.launch()
+        try await E2E.turn(to: orientation)
+        try await tapAndCheck()
+        try await E2E.turn(to: .portrait)
+    }
+
+    private func tapAndCheck() async throws {
         let targets = points(in: try await E2E.interface().size)
         for target in targets { try await E2E.run("tap -x \(target.x) -y \(target.y)") }
 
@@ -34,7 +43,6 @@ struct IOSDeviceInputE2ETests {
                 #expect(point.error(to: target) <= 1, "\(phase): sent \(target), arrived \(point)")
             }
         }
-        if try E2E.isPad() { try await E2E.turn(to: .portrait) }
     }
 
     @Test("--point is the same as -x and -y")
@@ -81,12 +89,21 @@ struct IOSDeviceInputE2ETests {
         }
     }
 
-    @Test("a point from a screenshot, divided by the scale, is the point to tap",
-          arguments: [IOSDeviceE2E.Orientation.portrait, .landscapeLeft])
-    func screenshotPoint(orientation: IOSDeviceE2E.Orientation) async throws {
-        guard try E2E.isPad() || orientation == .portrait else { return }
+    @Test("a point from a screenshot, divided by the scale, is the point to tap")
+    func screenshotPoint() async throws {
         try await E2E.launch()
-        if try E2E.isPad() { try await E2E.turn(to: orientation) }
+        try await tapMarkOfScreenshot()
+    }
+
+    @Test("a point from a screenshot in landscape is the point to tap", .needsTurnByCommand)
+    func screenshotPointAfterTurn() async throws {
+        try await E2E.launch()
+        try await E2E.turn(to: .landscapeLeft)
+        try await tapMarkOfScreenshot()
+        try await E2E.turn(to: .portrait)
+    }
+
+    private func tapMarkOfScreenshot() async throws {
         let scene = try await E2E.scene()
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString).png").path
         defer { try? FileManager.default.removeItem(atPath: path) }
@@ -101,14 +118,12 @@ struct IOSDeviceInputE2ETests {
         let shown = try #require(scene.elements.first { $0.id == "mark" }).center
         let down = try #require(try await E2E.touches().first { $0.phase == "down" })
         #expect(down.point.error(to: shown) <= 1, "the mark is at \(shown), the tap arrived at \(down.point)")
-        if try E2E.isPad() { try await E2E.turn(to: .portrait) }
     }
 
     /// After a turn by 180 degrees an iPad often keeps the old orientation of
     /// its display. A tap must then be refused, and never go to the opposite point.
-    @Test("after half a turn a tap is refused or arrives at its point")
+    @Test("after half a turn a tap is refused or arrives at its point", .needsTurnByCommand)
     func halfTurn() async throws {
-        guard try E2E.isPad() else { return }
         try await E2E.launch()
         var orientation = E2E.Orientation.portrait
         try await E2E.turn(to: orientation)
