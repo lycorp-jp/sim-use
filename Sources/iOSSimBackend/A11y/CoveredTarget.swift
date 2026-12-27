@@ -61,7 +61,7 @@ enum CoveredTarget {
         }
     }
 
-    private static func isSame(_ a: AccessibilityElement, _ b: AccessibilityElement) -> Bool {
+    static func isSame(_ a: AccessibilityElement, _ b: AccessibilityElement) -> Bool {
         a.type == b.type && a.displayName == b.displayName && a.normalizedUniqueId == b.normalizedUniqueId
             && frame(of: a) == frame(of: b)
     }

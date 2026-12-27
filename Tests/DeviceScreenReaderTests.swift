@@ -152,6 +152,31 @@ struct DeviceScreenReaderTests {
         #expect(try await labels(read(device, at: CGPoint(x: 1, y: 2)).tree) == ["2"])
     }
 
+    @Test("the element at the chosen point comes from the same session as the tree", .timeLimit(.minutes(1)))
+    func chosenPoint() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", [3]), 3: ("3", [])]
+        func hit(_ choose: (DeviceScreenReader.Snapshot) throws -> CoordinatePair) async throws -> Data? {
+            try await DeviceScreenReader.read(state: state(), connect: { try device.connect() }, choose: choose).hit
+        }
+        let found = try await hit { snapshot in
+            #expect(String(decoding: snapshot.elements, as: UTF8.self).contains("\"AXLabel\":\"3\""))
+            return CoordinatePair(x: 1, y: 2)
+        }
+        let element = try JSONDecoder().decode(AccessibilityElement.self, from: try #require(found))
+        #expect(element.AXLabel == "2")
+        #expect(element.children?.isEmpty != false)
+        #expect(device.sessions == ["start", "end"])
+
+        // The error of the choice stays as it is, and also ends the session.
+        await #expect(throws: CancellationError.self) { try await hit { _ in throw CancellationError() } }
+        await #expect { try await hit { _ in CoordinatePair(x: 9999, y: 1) } } throws: { ($0 as? DeviceReadError)?.code == "point_off_screen" }
+        #expect(device.sessions == ["start", "end", "start", "end", "start", "end"])
+        // Nothing is there.
+        device.elements[2] = nil
+        #expect(try await hit { _ in CoordinatePair(x: 1, y: 2) } == nil)
+    }
+
     // MARK: Failures
 
     @Test("a connection that closes before the first answer is opened again, one time", .timeLimit(.minutes(1)))
@@ -159,7 +184,7 @@ struct DeviceScreenReaderTests {
         let device = FakeDevice()
         device.elements = [1: ("App", [])]
         #expect(try await read(device, .closesAtFirstRequest).reconnected)
-        await #expect(throws: DTXError.self) { try await read(device, .closesAtFirstRequest, .closesAtFirstRequest) }
+        await #expect(throws: DeviceScreenReader.Unavailable.self) { try await read(device, .closesAtFirstRequest, .closesAtFirstRequest) }
     }
 
     @Test("a read that stops in the middle fails, and is not tried again", .timeLimit(.minutes(1)))

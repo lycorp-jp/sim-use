@@ -122,9 +122,6 @@ struct PhysicalDeviceRoutingTests {
             (["#3"], "#N"),
             (["#2@2"], "#N"),
             (["--label", "Send", "--duration", "0.5"], "--duration"),
-            (["--value", "on"], "--value"),
-            (["--label-regex", "^Send$"], "--label-regex"),
-            (["--label", "Send", "--frame", "minY=0.7r"], "--frame"),
             (["--label", "Send", "--wait-timeout", "5"], "--wait-timeout"),
             (["--label", "Send", "--fingers", "2"], "--fingers"),
             (["--label", "Send", "--expect", "Sent"], "--expect"),
@@ -138,13 +135,16 @@ struct PhysicalDeviceRoutingTests {
         }
     }
 
-    @Test("tap takes a point, and the forms that the audit channel can carry")
+    @Test("tap takes a point, and an element by its identifier, name, value or place")
     func tapFormsRoute() throws {
         let routed: [[String]] = [
             ["#BackButton"],
             ["--id", "BackButton"],
             ["--label", "Send"],
             ["--label-contains", "Send", "--element-type", "Button"],
+            ["--value", "on"],
+            ["--label-regex", "^Send$"],
+            ["--label", "Send", "--frame", "minY=0.7r"],
             ["-x", "10", "-y", "10"],
             ["-x", "10", "-y", "10", "--coordinate-space", "ui"],
             ["--point", "10,10", "--duration", "4.9"],
@@ -153,6 +153,18 @@ struct PhysicalDeviceRoutingTests {
         ]
         for argv in routed {
             #expect(try rejection(argv) == nil, "\(argv) should route on physical iOS")
+        }
+    }
+
+    @Test("the accessibility action finds an element only by its identifier or label")
+    func activationSelector() throws {
+        #expect(try Tap.activationSelector(.id("send"), hasFrame: false, reason: "").identifier == "send")
+        #expect(try Tap.activationSelector(.label("Send"), hasFrame: false, reason: "").label == "Send")
+        #expect(try Tap.activationSelector(.labelContains("Se"), hasFrame: false, reason: "").labelContains == "Se")
+        for (query, hasFrame) in [(AccessibilityQuery.value("on"), false), (.labelRegex(pattern: "^S"), false), (.id("send"), true)] {
+            #expect { _ = try Tap.activationSelector(query, hasFrame: hasFrame, reason: "No tunnel.") } throws: {
+                ($0 as? TargetCapabilityError)?.reason.contains("No tunnel.") == true
+            }
         }
     }
 

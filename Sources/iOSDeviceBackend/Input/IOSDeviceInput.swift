@@ -98,6 +98,11 @@ public struct IOSDeviceInputError: LocalizedError, HintProviding, CodeProviding 
 
     init(_ failure: DeviceInputFailure) { self.failure = failure }
 
+    /// This Mac or this installation cannot send any input. Nothing was sent.
+    public var isHostUnable: Bool {
+        [.unsupportedHost, .helperMissing, .versionMismatch].contains(failure.code)
+    }
+
     public var errorDescription: String? { failure.message }
 
     public var hint: String? {
