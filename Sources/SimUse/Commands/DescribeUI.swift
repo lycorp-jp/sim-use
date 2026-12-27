@@ -17,7 +17,14 @@ struct DescribeUI: SimUseExecutableCommand {
     typealias ExecutionResult = IOSSimDescribeUICommand.ExecutionResult
 
     static let configuration = CommandConfiguration(
-        abstract: "Describes the UI hierarchy of a booted simulator using accessibility information.",
+        abstract: "Describes the UI hierarchy of a simulator or device using accessibility information.",
+        discussion: """
+        On a physical iPhone or iPad this reads any app, and the positions are
+        points that `tap --point` accepts. When the device cannot give the
+        positions, the output says why and has none.
+        The elements of a web page are listed where the device reports them:
+        on iOS 27.2.1 that is 0.7 to 1.5 points too low after a scroll.
+        """,
         aliases: ["ui"]
     )
 
