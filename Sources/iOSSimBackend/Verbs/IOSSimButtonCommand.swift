@@ -77,10 +77,20 @@ public enum ButtonType: String, CaseIterable, ExpressibleByArgument {
 /// `sim-use ios button`. The top-level command resolves the target
 /// platform via `PlatformRouter` and forwards iOS UDIDs through here.
 public struct IOSSimButtonCommand: SimUseExecutableCommand {
-    public struct ExecutionResult: Codable {
+    public struct ExecutionResult: Codable, CommandAdvisoryProviding {
+        /// Excluded from the encoded `data` payload via `CodingKeys`
+        /// — the envelope hoists it to the top-level `advisory` key.
+        public var commandAdvisory: CommandAdvisory? = nil
         /// What the screen did after the action. Nil with `--no-wait`.
         public var settle: ActionObservation? = nil
-        public init() {}
+
+        public init(commandAdvisory: CommandAdvisory? = nil) {
+            self.commandAdvisory = commandAdvisory
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case settle
+        }
     }
 
     public static let configuration = CommandConfiguration(

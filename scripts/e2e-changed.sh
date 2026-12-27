@@ -135,9 +135,12 @@ plan_for_file() {
         *.md|docs/*|skills/*|.agents/*|.claude/*|.github/*|.githooks/*|Tools/*|Plugins/*|e2e/*|LICENSE|NOTICE|THIRD_PARTY_LICENSES|.gitignore|Makefile|scripts/e2e-changed.sh)
             note "$file" "no E2E" ;;
 
-        # Physical iOS devices, the Linux build and the viewer have no E2E
-        # suites here.
-        Sources/iOSDeviceBackend/*|Sources/SimUseLinux/*|Sources/SimUse/Viewer/*)
+        # These need a physical device, which this script does not look for.
+        Sources/iOSDeviceBackend/*|Sources/DeviceInput/*|Sources/DeviceInputProtocol/*|patches/idb/device-hid.patch|scripts/test-runner-device.sh|Tests/IOSDeviceTestSupport.swift|Tests/IOSDeviceInputE2ETests.swift)
+            note "$file" "run \`make e2e-device\` with an iPhone or iPad" ;;
+
+        # The Linux build and the viewer have no E2E suites here.
+        Sources/SimUseLinux/*|Sources/SimUse/Viewer/*)
             note "$file" "no E2E suite covers it" ;;
 
         Sources/iOSSimBackend/Verbs/IOSSim*Command.swift)

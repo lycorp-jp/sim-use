@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: Apache-2.0
+import CoreGraphics
+import Foundation
+import ImageIO
+import Testing
+
+/// E2E on a physical iPhone or iPad is opt-in: scripts/test-runner-device.sh
+/// sets these variables. `make test` never touches a device.
+let isDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE"] == "1"
+let isManualDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_MANUAL"] == "1"
+
+/// Physical device under test. What arrived comes from the files that the
+/// Playground writes, never from sim-use.
+enum IOSDeviceE2E {
+    struct Touch: Decodable {
+        let phase: String
+        let x: Double
+        let y: Double
+        let time: Double
+
+        var point: CGPoint { CGPoint(x: x, y: y) }
+    }
+
+    struct Interface: Decodable {
+        let orientation: String
+        let size: [Double]
+    }
+
+    struct Scene: Decodable {
+        struct Element: Decodable {
+            let id: String
+            let frame: [Double]
+
+            var center: CGPoint { CGPoint(x: frame[0] + frame[2] / 2, y: frame[1] + frame[3] / 2) }
+        }
+        let screen: [Double]
+        let elements: [Element]
+    }
+
+    struct Failure: Decodable {
+        let ok: Bool
+        let error: String
+        let code: String?
+    }
+
+    /// Orientations of the device, as devicectl names them.
+    enum Orientation: String, CaseIterable, CustomTestStringConvertible {
+        case portrait, landscapeLeft, portraitUpsideDown, landscapeRight
+
+        /// What the Playground reports. UIKit names the landscape orientations
+        /// of an interface the other way round than those of a device.
+        var interfaceName: String {
+            switch self {
+            case .portrait: "portrait"
+            case .landscapeLeft: "landscape-right"
+            case .portraitUpsideDown: "portrait-upside-down"
+            case .landscapeRight: "landscape-left"
+            }
+        }
+
+        var opposite: Self {
+            let all = Self.allCases
+            return all[(all.firstIndex(of: self)! + 2) % 4]
+        }
+
+        var testDescription: String { rawValue }
+    }
+
+    static let folder = "Documents/baseline"
+
+    // MARK: Environment
+
+    static func variable(_ name: String) throws -> String {
+        guard let value = ProcessInfo.processInfo.environment[name], !value.isEmpty else {
+            throw TestError.commandError("\(name) is not set. Run scripts/test-runner-device.sh.")
+        }
+        return value
+    }
+
+    static func isPad() throws -> Bool { try variable("SIM_USE_E2E_DEVICE_TYPE") == "iPad" }
+
+    // MARK: Commands
+
+    @discardableResult
+    static func devicectl(_ arguments: String) async throws -> String {
+        try await CommandRunner.run(
+            "xcrun devicectl \(arguments) --device '\(try variable("DEVICE_UDID"))' --timeout 30 --quiet", timeout: 60).output
+    }
+
+    @discardableResult
+    static func run(_ command: String) async throws -> String {
+        try await CommandRunner.run(
+            "'\(try TestHelpers.getSimUsePath())' \(command) --device '\(try variable("DEVICE_UDID"))'", timeout: 60).output
+    }
+
+    /// Runs a command that must be refused, and returns its `--json` error.
+    static func refusal(_ command: String) async throws -> Failure {
+        let result = try await CommandRunner.run(
+            "'\(try TestHelpers.getSimUsePath())' \(command) --json --device '\(try variable("DEVICE_UDID"))' 2>/dev/null",
+            allowFailure: true, timeout: 90)
+        try #require(result.exitCode != 0, "not refused: \(result.output)")
+        return try JSONDecoder().decode(Failure.self, from: Data(result.output.utf8))
+    }
+
+    // MARK: Playground
+
+    /// Opens the scene that records touches. The record starts empty.
+    static func launch() async throws {
+        let bundle = try variable("SIM_USE_E2E_DEVICE_BUNDLE")
+        _ = try await CommandRunner.run("""
+        xcrun devicectl device process launch --terminate-existing --quiet --timeout 30 \
+        --device '\(try variable("DEVICE_UDID"))' -- \(bundle) --launch-arg screen=baseline-touch-record
+        """, timeout: 60)
+        try await Task.sleep(for: .seconds(1.5))
+        try await waitUntil("the touch scene is open") { try await touches().isEmpty }
+        _ = try await scene()
+    }
+
+    private static func file(_ path: String) async throws -> Data {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try await devicectl("""
+        device copy from --domain-type appDataContainer \
+        --domain-identifier \(try variable("SIM_USE_E2E_DEVICE_BUNDLE")) \
+        --source \(folder)/\(path) --destination '\(copy.path)'
+        """)
+        return try Data(contentsOf: copy)
+    }
+
+    static func lines<T: Decodable>(_ type: T.Type, _ path: String) async throws -> [T] {
+        try await file(path).split(separator: 0x0A).map { try JSONDecoder().decode(type, from: $0) }
+    }
+
+    static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
+
+    static func interface() async throws -> Interface {
+        try JSONDecoder().decode(Interface.self, from: try await file("interface.json"))
+    }
+
+    /// The places of the elements, after the scene has the size of the screen.
+    static func scene() async throws -> Scene {
+        try await waitUntil("the scene has its layout") {
+            let scene = try JSONDecoder().decode(Scene.self, from: try await file("touch-record/truth.json"))
+            return try await interface().size == scene.screen
+        }
+        return try JSONDecoder().decode(Scene.self, from: try await file("touch-record/truth.json"))
+    }
+
+    // MARK: Orientation
+
+    static func turn(to orientation: Orientation) async throws {
+        try await devicectl("device orientation set \(orientation.rawValue)")
+        try await waitUntil("the Playground is in \(orientation.rawValue)") {
+            try await interface().orientation == orientation.interfaceName
+        }
+        // The end of the rotation animation.
+        try await Task.sleep(for: .seconds(1))
+    }
+
+    // MARK: Waiting
+
+    static func waitUntil(
+        _ what: String, timeout: Double = 15, _ condition: () async throws -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        var lastError: (any Error)?
+        repeat {
+            do {
+                if try await condition() { return }
+            } catch {
+                lastError = error
+            }
+            try await Task.sleep(for: .milliseconds(300))
+        } while Date() < deadline
+        throw TestError.unexpectedState("Timed out: \(what). \(lastError.map { "\($0)" } ?? "")")
+    }
+}
+
+extension CGPoint {
+    /// The larger of the two axis distances.
+    func error(to other: CGPoint) -> Double { max(abs(x - other.x), abs(y - other.y)) }
+}
+
+/// The middle of the pixels of one color, as somebody who looks at a
+/// screenshot finds it.
+struct ScreenshotMark {
+    let center: CGPoint
+    let imageSize: CGSize
+
+    init(magentaIn path: String) throws {
+        let source = try #require(CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let (width, height) = (image.width, image.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try #require(CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var (minX, minY, maxX, maxY) = (Int.max, Int.max, Int.min, Int.min)
+        for y in 0..<height {
+            for x in 0..<width {
+                let index = (y * width + x) * 4
+                guard pixels[index] > 230, pixels[index + 1] < 60, pixels[index + 2] > 230 else { continue }
+                (minX, maxX) = (min(minX, x), max(maxX, x))
+                (minY, maxY) = (min(minY, y), max(maxY, y))
+            }
+        }
+        try #require(minX <= maxX, "the mark is not in the screenshot")
+        center = CGPoint(x: Double(minX + maxX + 1) / 2, y: Double(minY + maxY + 1) / 2)
+        imageSize = CGSize(width: width, height: height)
+    }
+}

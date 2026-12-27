@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import ArgumentParser
+import DeviceInputProtocol
 import Foundation
 import SimUseCore
 import AndroidBackend
@@ -204,9 +205,9 @@ struct Tap: SimUseExecutableCommand {
         return execution
     }
 
-    /// Physical-iOS dispatch: routes the audit-channel-compatible subset
-    /// through `IOSDeviceCommand.Tap.performTap` (shared with
-    /// `sim-use ios-device tap`). Everything the channel cannot honour
+    /// Physical-iOS dispatch: a point goes to `IOSDeviceInput`, an element
+    /// to `IOSDeviceCommand.Tap.performTap` (shared with
+    /// `sim-use ios-device tap`). Everything the two channels cannot honour
     /// rejects up front via the decision table below — before any
     /// device I/O, so a wrong form fails in milliseconds, not after a
     /// multi-second tree read. `--pre-delay` / `--post-delay` are plain
@@ -221,6 +222,9 @@ struct Tap: SimUseExecutableCommand {
             expectation: expect.expectation
         ) {
             throw rejection
+        }
+        if let point = try TapCoordinateResolver.resolve(x: targeting.pointX, y: targeting.pointY, point: targeting.point) {
+            return try await Self.tapOnIOSDevice(point, hold: duration, timing: timing, udid: device.resolved)
         }
         let identifier: String?
         if let alias {
@@ -254,12 +258,34 @@ struct Tap: SimUseExecutableCommand {
         )
     }
 
-    /// The decision table for tap forms on physical iOS: `#<id>`
-    /// (positional or --id), --label / --label-contains, and
-    /// --element-type route; every other form promises coordinate,
-    /// cache, or resolver semantics the audit channel cannot provide.
+    static func tapOnIOSDevice(
+        _ point: CoordinatePair, hold: Double?, timing: TapTimingOptions, udid: String
+    ) async throws -> ExecutionResult {
+        if let preDelay = timing.preDelay, preDelay > 0 {
+            try await HostWait.pause(for: .seconds(preDelay))
+        }
+        let advisory = try await IOSDeviceInput.send(.tap(DevicePoint(x: point.x, y: point.y), hold: hold), udid: udid)
+        if let postDelay = timing.postDelay, postDelay > 0 {
+            try await HostWait.pause(for: .seconds(postDelay))
+        }
+        return ExecutionResult(x: point.x, y: point.y, kind: "physical", commandAdvisory: advisory)
+    }
+
+    static func nativeSpaceRejection(verb: String) -> TargetCapabilityError {
+        .physicalIOS(
+            verb: "\(verb) --coordinate-space native",
+            reason: "points there are always in the present orientation of the screen.",
+            alternative: "Drop --coordinate-space."
+        )
+    }
+
+    /// The decision table for tap forms on physical iOS: a point with an
+    /// optional --duration, `#<id>` (positional or --id), --label /
+    /// --label-contains, and --element-type route; every other form promises
+    /// cache or resolver semantics the audit channel cannot provide.
     /// Static and pure so tests pin the whole table without a device.
     static func physicalFormRejection(
+        verb: String = "tap",
         alias: String?,
         targeting: TapTargetingOptions,
         duration: Double?,
@@ -267,59 +293,55 @@ struct Tap: SimUseExecutableCommand {
         multiTouch: MultiTouchOptions,
         expectation: ActionExpectation? = nil
     ) -> TargetCapabilityError? {
-        let interact = "Interact through accessibility actions instead: `sim-use ui` reads the outline, then `sim-use tap '#<id>'` or `--label` activates an element."
-        if targeting.hasExplicitCoordinates {
-            return .physicalIOS(
-                verb: "tap -x/-y/--point",
-                reason: "the accessibility audit channel exposes no element geometry or coordinate input.",
-                alternative: interact
-            )
-        }
+        if targeting.coordinateSpace == .native { return Self.nativeSpaceRejection(verb: verb) }
         if multiTouch.fingers > 1 || multiTouch.x2 != nil || multiTouch.y2 != nil {
             return .physicalIOS(
-                verb: "tap --fingers/--x2/--y2",
-                reason: "multi-touch is coordinate HID, which the accessibility audit channel does not carry.",
-                alternative: interact
+                verb: "\(verb) --fingers/--x2/--y2",
+                reason: "an input there has one finger.",
+                alternative: "Give one point with `-x`/`-y`."
             )
         }
-        if duration != nil {
-            return .physicalIOS(
-                verb: "tap --duration",
-                reason: "the audit channel's only exposed action is Activate — there is no press-duration control.",
-                alternative: "Drop --duration; if the control needs a long press, that gesture is not available on physical iOS devices yet."
-            )
+        if let duration {
+            if !targeting.hasExplicitCoordinates {
+                return .physicalIOS(
+                    verb: "\(verb) --duration with an element",
+                    reason: "the audit channel's only exposed action is Activate — there is no press-duration control.",
+                    alternative: "Give the point: `sim-use long-press -x <x> -y <y>`. Find it in a screenshot: point = pixel / scale."
+                )
+            }
+            if let rejection = Self.durationRejection(verb: verb, duration) { return rejection }
         }
         if targeting.elementValue != nil {
             return .physicalIOS(
-                verb: "tap --value",
+                verb: "\(verb) --value",
                 reason: "the physical-device resolver matches accessibility identifiers and labels only; element values are not surfaced on this channel.",
                 alternative: "Use `#<id>`, --label, or --label-contains (add --element-type to disambiguate)."
             )
         }
         if targeting.labelRegex != nil {
             return .physicalIOS(
-                verb: "tap --label-regex",
+                verb: "\(verb) --label-regex",
                 reason: "regex label matching is not implemented on the physical-device resolver.",
                 alternative: "Use --label for an exact match or --label-contains for a substring."
             )
         }
         if !targeting.frameSpecs.isEmpty {
             return .physicalIOS(
-                verb: "tap --frame",
+                verb: "\(verb) --frame",
                 reason: "frame filters need element geometry, which the accessibility audit channel does not expose.",
                 alternative: "Disambiguate with --element-type or a more specific label instead."
             )
         }
         if timing.waitTimeout > 0 {
             return .physicalIOS(
-                verb: "tap --wait-timeout",
+                verb: "\(verb) --wait-timeout",
                 reason: "element polling would re-read the multi-second device tree on every tick.",
                 alternative: "Re-run the tap after the UI settles (a full tree read costs seconds on this channel)."
             )
         }
         if expectation != nil {
             return .physicalIOS(
-                verb: "tap --expect",
+                verb: "\(verb) --expect",
                 reason: "one read of the device tree takes seconds on this channel, too long to watch for the result of a tap.",
                 alternative: "Run the tap without --expect options, then read the screen with `sim-use ui`."
             )
@@ -327,18 +349,27 @@ struct Tap: SimUseExecutableCommand {
         switch alias.flatMap(OutlineAliasResolver.parse) {
         case .at:
             return .physicalIOS(
-                verb: "tap @N",
+                verb: "\(verb) @N",
                 reason: "element handles expire between processes on this channel, so cached outline aliases cannot be replayed.",
                 alternative: "Use the stable `#<id>` shown in `sim-use ui`, or --label."
             )
         case .list:
             return .physicalIOS(
-                verb: "tap #N / #N@M",
+                verb: "\(verb) #N / #N@M",
                 reason: "list-cell aliases come from the frame-based list detector, and the accessibility audit channel exposes no frames.",
                 alternative: "Use the literal `#<id>` shown in `sim-use ui`, or --label / --label-contains."
             )
         case .id, .none:
             return nil
         }
+    }
+
+    static func durationRejection(verb: String, _ duration: Double?) -> TargetCapabilityError? {
+        guard let duration, duration >= IOSDeviceInput.maximumDuration else { return nil }
+        return .physicalIOS(
+            verb: "\(verb) --duration \(duration)",
+            reason: "one input there must be shorter than \(Int(IOSDeviceInput.maximumDuration)) seconds.",
+            alternative: "Use a shorter --duration."
+        )
     }
 }

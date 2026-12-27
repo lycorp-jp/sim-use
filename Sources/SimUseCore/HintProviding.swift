@@ -7,3 +7,9 @@ import Foundation
 public protocol HintProviding {
     var hint: String? { get }
 }
+
+/// Opt-in protocol for errors that a script must tell apart. The code is a
+/// stable name in the `--json` error envelope.
+public protocol CodeProviding {
+    var code: String { get }
+}

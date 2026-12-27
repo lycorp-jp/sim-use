@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+import DeviceInputProtocol
+import FBDeviceHID
+import Foundation
+
+/// Sends one input, and refuses it when the device cannot take it now.
+struct InputSender {
+    let request: DeviceInputRequest
+
+    /// CoreDevice drops an input that is still on its way when the process ends.
+    private static let deliveryTime = Duration.milliseconds(500)
+
+    func send() async throws(DeviceInputFailure) -> DeviceInputReply {
+        let udid = request.udid
+        let lockState = Task { try await Self.deviceInfo("lockState", udid: udid) }
+        let state = StateBox()
+        let hid = DeviceHIDCommands(udid: udid) { [request] details, displays in
+            let current = try DeviceState(details: details, displays: displays, lockState: try await lockState.value)
+            if let refusal = current.refusal(of: request) { throw refusal }
+            await state.set(current)
+        }
+        do {
+            try await perform(with: hid)
+        } catch let failure as DeviceInputFailure {
+            throw failure
+        } catch DeviceHIDError.inputMayHaveApplied(let cause) {
+            throw .outcomeUnknown(cause.localizedDescription)
+        } catch let error as DeviceHIDError {
+            if case .liveUncertain = error { throw .outcomeUnknown(error.localizedDescription) }
+            throw DeviceInputFailure(.inputFailed, "\(error.localizedDescription). No input was sent.")
+        } catch {
+            throw DeviceInputFailure(.inputFailed, "\(error.localizedDescription) No input was sent.")
+        }
+        guard let before = await state.value else { throw .outcomeUnknown("The state of the device was not checked.") }
+
+        // An unplugged device can lose the input, and CoreDevice does not report it.
+        async let delivery: Void? = try? Task.sleep(for: Self.deliveryTime)
+        async let processes = try? Self.deviceInfo("processes", udid: udid)
+        let after = try? DeviceState.connection(details: await Self.deviceInfo("details", udid: udid))
+        await delivery
+        guard after == before.connection else {
+            throw .outcomeUnknown("The connection to the device changed while the input was sent.")
+        }
+        // Only for an advisory: without it, the input is still good.
+        let servicePID = await processes.flatMap { try? DeviceState.inputServicePID(processes: $0) }
+        return DeviceInputReply(osVersion: before.osVersion, inputServicePID: servicePID)
+    }
+
+    private func perform(with hid: DeviceHIDCommands) async throws {
+        switch request.input {
+        case .tap(let point, let hold):
+            try await hid.touch(DeviceHIDTouchSequence([
+                .down(x: point.x, y: point.y), .delay(hold ?? 0.05), .up(x: point.x, y: point.y),
+            ]))
+        case .swipe(let start, let end, let duration, let delta):
+            // idb accepts 256 events: at most 125 steps of two events each.
+            let distance = hypot(end.x - start.x, end.y - start.y)
+            try await hid.touch(.swipe(
+                start.x, yStart: start.y, xEnd: end.x, yEnd: end.y, delta: max(delta, distance / 125), duration: duration))
+        case .home:
+            try await hid.button(.home)
+        }
+    }
+
+    private actor StateBox {
+        private(set) var value: DeviceState?
+        func set(_ state: DeviceState) { value = state }
+    }
+
+    private static func deviceInfo(_ name: String, udid: String) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(with: Result { try runDevicectl(name, udid: udid) })
+            }
+        }
+    }
+
+    private static func runDevicectl(_ name: String, udid: String) throws -> Data {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.arguments = ["devicectl", "device", "info", name, "--device", udid, "--timeout", "10", "--quiet", "--json-output", "-"]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw DeviceInputFailure(.deviceUnreadable, "`devicectl device info \(name)` failed with exit code \(process.terminationStatus).")
+        }
+        return data
+    }
+}

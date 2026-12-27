@@ -1,4 +1,4 @@
-.PHONY: help build test e2e e2e-changed e2e-ios e2e-ios-duo e2e-android e2e-matrix eval clean viewer sync-skills
+.PHONY: help build test e2e e2e-changed e2e-ios e2e-ios-duo e2e-android e2e-device e2e-matrix eval clean viewer sync-skills
 
 # pipefail below needs bash; macOS /bin/sh is bash-in-posix-mode but
 # being explicit costs nothing.
@@ -95,6 +95,12 @@ e2e-ios-duo:
 # ANDROID_SERIAL (default emulator-5554), and runs the Android suites.
 e2e-android:
 	./scripts/test-runner-android.sh
+
+# Physical iPhone or iPad E2E: signs and installs the Playground, runs the
+# input tests, then removes it. Does nothing without a connected device. Pass
+# `ARGS=--manual` for the tests that need a person (lock, turn, unplug).
+e2e-device:
+	./scripts/test-runner-device.sh $(ARGS)
 
 # iOS E2E matrix: Xcode 26/27 x Device-Hub-open/closed legs. One leg runs
 # the full suite (default x27-hub), the rest run the smoke tier; legs whose

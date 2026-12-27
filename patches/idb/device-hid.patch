@@ -1,3 +1,84 @@
+diff --git a/FBDeviceHID/DeviceHIDCommands.swift b/FBDeviceHID/DeviceHIDCommands.swift
+index 0c84bd90f..2978d22c5 100644
+--- a/FBDeviceHID/DeviceHIDCommands.swift
++++ b/FBDeviceHID/DeviceHIDCommands.swift
+@@ -14,6 +14,7 @@ internal import IDBConcurrency
+ public final class DeviceHIDCommands: Sendable {
+   private struct State {
+     weak var device: Device?
++    var udid: String?
+     var operationID: UUID?
+     var operation: DeviceHIDOperation?
+     var cancelled = false
+@@ -46,8 +47,17 @@ public final class DeviceHIDCommands: Sendable {
+   private let orientationTool: DeviceOrientationTool
+   private let prepareLive: @Sendable (String) async throws -> DeviceHIDLivePreparation
+ 
++  /// Input for a device by its UDID, without the discovery of a `Device`.
++  /// `review` sees the fresh metadata before each input. An error that it throws stops the input.
++  public convenience init(udid: String, review: @escaping DeviceHIDReview) {
++    self.init(
++      device: nil, udid: udid,
++      prepareTouch: { try await DeviceHIDPreparation.prepare(udid: $0, sequence: $1, review: review) },
++      prepareButton: { try await DeviceHIDPreparation.prepare(udid: $0, button: $1, duration: $2, review: review) })
++  }
++
+   init(
+-    device: Device,
++    device: Device?, udid: String? = nil,
+     checkRuntime: @escaping @Sendable () async throws -> Void = { try await DeviceHIDRuntime.checkAsync() },
+     checkKeyboardRuntime: @escaping @Sendable () async throws -> Void = { try await DeviceHIDRuntime.checkAsync(work: { try DeviceHIDRuntime.check(keyboard: true) }) },
+     makeTransport: @escaping @Sendable (UUID) -> DeviceHIDTransport = { DeviceHIDTransport(deviceIdentifier: $0) },
+@@ -62,8 +72,8 @@ public final class DeviceHIDCommands: Sendable {
+     orientationTool: DeviceOrientationTool = DeviceOrientationTool(),
+     prepareLive: @escaping @Sendable (String) async throws -> DeviceHIDLivePreparation = { try await DeviceHIDPreparation.prepareLive(udid: $0) }
+   ) {
+-    state = Atomic(wrappedValue: State(device: device))
+-    admissionKey = device.udid.lowercased()
++    state = Atomic(wrappedValue: State(device: device, udid: udid))
++    admissionKey = (udid ?? device?.udid ?? "").lowercased()
+     self.checkRuntime = checkRuntime
+     self.checkKeyboardRuntime = checkKeyboardRuntime
+     self.makeTransport = makeTransport
+@@ -228,23 +238,23 @@ public final class DeviceHIDCommands: Sendable {
+ 
+   private func admit() throws -> (UUID, String) {
+     let id = UUID()
+-    let device = try Self.admissions.sync { admissions -> Device in
++    let udid = try Self.admissions.sync { admissions -> String in
+       if let entry = admissions[admissionKey] {
+         throw entry.state.sync { $0.uncertain ? DeviceHIDError.uncertainState : DeviceHIDError.busy }
+       }
+-      let device = try state.sync { state -> Device in
++      let udid = try state.sync { state -> String in
+         guard !state.uncertain else { throw DeviceHIDError.uncertainState }
+         guard state.operationID == nil else { throw DeviceHIDError.busy }
+-        guard let device = state.device else { throw DeviceHIDError.deviceUnavailable }
++        guard let udid = state.udid ?? state.device?.udid else { throw DeviceHIDError.deviceUnavailable }
+         state.operationID = id
+         state.cancelled = false
+         state.orientationSetAdmitted = false
+-        return device
++        return udid
+       }
+       admissions[admissionKey] = Admission(id: id, state: state)
+-      return device
++      return udid
+     }
+-    return (id, device.udid)
++    return (id, udid)
+   }
+ 
+   private func retire(_ id: UUID) {
+@@ -299,6 +309,8 @@ public final class DeviceHIDCommands: Sendable {
+       let operation = DeviceHIDOperation(
+         transport: transport,
+         input: prepared,
++        // An input of almost 5 s, the 5 s that are reserved, and the connection.
++        operationSeconds: 12,
+         retired: { [state, admissionKey] in Self.retire(id, key: admissionKey, state: state, nativeRetired: true) },
+         quarantine: { [state, admissionKey] in Self.quarantine(key: admissionKey, state: state) })
+       try withExtendedLifetime(operation) {
 diff --git a/FBDeviceHID/DeviceHIDDisplaySnapshot.swift b/FBDeviceHID/DeviceHIDDisplaySnapshot.swift
 index da4309f0d..11423abbe 100644
 --- a/FBDeviceHID/DeviceHIDDisplaySnapshot.swift
@@ -22,11 +103,70 @@ index da4309f0d..11423abbe 100644
        scale > 0, (width / scale).isFinite, (height / scale).isFinite,
        width / scale >= 1, height / scale >= 1, display.nativeSize == display.bounds.size
      else { throw DeviceHIDError.preparationFailed("Expected matching pixel bounds/native size and a positive point scale") }
+diff --git a/FBDeviceHID/DeviceHIDOperation.swift b/FBDeviceHID/DeviceHIDOperation.swift
+index af33bdce7..53a93753d 100644
+--- a/FBDeviceHID/DeviceHIDOperation.swift
++++ b/FBDeviceHID/DeviceHIDOperation.swift
+@@ -962,7 +962,9 @@ final class DeviceHIDOperation: Sendable {
+           state.holdUntil = self.clock().advanced(by: .seconds(hold))
+         case .position:
+           if !state.live { state.positionIndex += 1 }
+-          state.holdUntil = self.clock().advanced(by: .seconds(hold))
++          // From the planned time, not from now: each timer fires late, and
++          // many short steps would make a swipe too slow.
++          state.holdUntil = (state.holdUntil ?? self.clock()).advanced(by: .seconds(hold))
+         case .end:
+           state.endReturned = true
+           state.endSucceeded = summary == nil
+@@ -987,7 +989,12 @@ final class DeviceHIDOperation: Sendable {
+     if changes.0 { operationTimer.cancel() }
+     if let (continuation, result) = reply { continuation.resume(with: result) }
+     if hold > 0 {
+-      cleanupQueue.asyncAfter(deadline: .now() + hold) { [weak self] in self?.advance() }
++      let wait = state.sync { $0.holdUntil.map { self.clock().duration(to: $0) / .seconds(1) } } ?? hold
++      // The timers of a dispatch queue have a tolerance: 4.9 s became 5.2 s.
++      Task.detached { [weak self, cleanupQueue] in
++        try? await Task.sleep(for: .seconds(max(0, wait)), tolerance: .zero)
++        cleanupQueue.async { self?.advance() }
++      }
+     }
+     advance()
+   }
 diff --git a/FBDeviceHID/DeviceHIDPreparation.swift b/FBDeviceHID/DeviceHIDPreparation.swift
-index a4b5b17ad..114036044 100644
+index a4b5b17ad..8c3183c8b 100644
 --- a/FBDeviceHID/DeviceHIDPreparation.swift
 +++ b/FBDeviceHID/DeviceHIDPreparation.swift
-@@ -205,6 +205,7 @@ enum DeviceHIDPreparation {
+@@ -17,21 +17,27 @@ struct DeviceHIDPreparedTap: Sendable {
+   let displaySnapshot: DeviceHIDDisplaySnapshot
+ }
+ 
++/// Receives the output of `devicectl device info details` and, for touches, `displays`.
++public typealias DeviceHIDReview = @Sendable (_ details: Data, _ displays: Data?) async throws -> Void
++
+ enum DeviceHIDPreparation {
+   static func prepare(
+     udid: String, sequence: DeviceHIDTouchSequence,
+     on launcher: any SubprocessLauncher = HostSubprocessLauncher(),
+     queryTimeout: TimeInterval = 10,
+-    temporaryRoot: URL = FileManager.default.temporaryDirectory
++    temporaryRoot: URL = FileManager.default.temporaryDirectory,
++    review: DeviceHIDReview? = nil
+   ) async throws -> DeviceHIDPreparedTouch {
+     let snapshot = try await snapshot(udid: udid, on: launcher, queryTimeout: queryTimeout, temporaryRoot: temporaryRoot)
++    try await review?(snapshot.details, snapshot.displays)
+     let prepared = try decodeTouch(details: snapshot.details, displays: snapshot.requiredDisplays(), udid: udid, sequence: sequence)
+     try Task.checkCancellation()
+     return prepared
+   }
+ 
+-  static func prepare(udid: String, button: DeviceHIDButton, duration: TimeInterval?, on launcher: any SubprocessLauncher = HostSubprocessLauncher(), queryTimeout: TimeInterval = 10, temporaryRoot: URL = FileManager.default.temporaryDirectory) async throws -> DeviceHIDPreparedButton {
++  static func prepare(udid: String, button: DeviceHIDButton, duration: TimeInterval?, on launcher: any SubprocessLauncher = HostSubprocessLauncher(), queryTimeout: TimeInterval = 10, temporaryRoot: URL = FileManager.default.temporaryDirectory, review: DeviceHIDReview? = nil) async throws -> DeviceHIDPreparedButton {
+     let snapshot = try await snapshot(udid: udid, on: launcher, queryTimeout: queryTimeout, temporaryRoot: temporaryRoot, includeDisplays: false)
++    try await review?(snapshot.details, snapshot.displays)
+     let prepared = try decodeButton(details: snapshot.details, udid: udid, button: button, duration: duration)
+     try Task.checkCancellation()
+     return prepared
+@@ -205,6 +211,7 @@ enum DeviceHIDPreparation {
      let height: Double
      let scale: Double
      let rotation: DeviceHIDDisplaySnapshot.Rotation
@@ -34,7 +174,7 @@ index a4b5b17ad..114036044 100644
  
      func normalize(_ point: CGPoint) throws -> CGPoint {
        let x = Double(point.x)
-@@ -214,6 +215,17 @@ enum DeviceHIDPreparation {
+@@ -214,6 +221,17 @@ enum DeviceHIDPreparation {
        guard x.isFinite, y.isFinite, x >= 0, y >= 0, x <= pointWidth, y <= pointHeight else {
          throw DeviceHIDError.preparationFailed("Touch coordinates must be inside the oriented display's point bounds")
        }
@@ -52,7 +192,7 @@ index a4b5b17ad..114036044 100644
        switch rotation {
        case .upright: return CGPoint(x: x * scale / width, y: y * scale / height)
        case .upsideDown: return CGPoint(x: 1 - x * scale / width, y: 1 - y * scale / height)
-@@ -247,7 +259,11 @@ enum DeviceHIDPreparation {
+@@ -247,7 +265,11 @@ enum DeviceHIDPreparation {
        orientation: displayOrientation(displays.result.orientation.currentDeviceOrientation),
        nonFlatOrientation: displayOrientation(displays.result.orientation.currentDeviceNonFlatOrientation))
      let primary = try snapshot.primaryDisplay()
@@ -65,7 +205,7 @@ index a4b5b17ad..114036044 100644
    }
  
    private static func displayOrientation(_ value: String) -> DeviceHIDDisplaySnapshot.Orientation {
-@@ -269,8 +285,8 @@ enum DeviceHIDPreparation {
+@@ -269,8 +291,8 @@ enum DeviceHIDPreparation {
      let identifier = details.result.identifier
      try details.info.validate(command: "details", udid: udid, identifier: identifier)
      let hardware = details.result.properties.hardware
@@ -107,3 +247,18 @@ index 6694335d6..8b55827ec 100644
      #if arch(arm64)
      let arm64 = true
      #else
+diff --git a/FBDeviceHID/DeviceHIDTransport.swift b/FBDeviceHID/DeviceHIDTransport.swift
+index 40d51e13b..655c5c6d8 100644
+--- a/FBDeviceHID/DeviceHIDTransport.swift
++++ b/FBDeviceHID/DeviceHIDTransport.swift
+@@ -149,6 +149,10 @@ final class DeviceHIDTransport: Sendable {
+                 }
+               }
+             }
++            // The device needs about 0.2 s to open the channel, and does not
++            // tell when it is ready. Until then it collects the events: a
++            // press becomes shorter, and a short tap gets lost.
++            try await Task.sleep(nanoseconds: 400_000_000)
+             completion(.success(()))
+           } catch { completion(.failure(error)) }
+         }

@@ -209,6 +209,7 @@ let package = Package(
             name: "iOSDeviceBackend",
             dependencies: [
                 "SimUseCore",
+                "DeviceInputProtocol",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/iOSDeviceBackend",
@@ -260,6 +261,7 @@ let package = Package(
                 "AndroidBackend",
                 "iOSSimBackend",
                 "iOSDeviceBackend",
+                "DeviceInputProtocol",
             ],
             path: "Sources/SimUse",
             resources: [

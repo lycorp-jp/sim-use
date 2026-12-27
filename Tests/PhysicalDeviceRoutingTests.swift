@@ -23,18 +23,24 @@ struct PhysicalDeviceRoutingTests {
         "every non-routed verb rejects a physical UDID with the capability boundary",
         arguments: [
             "app-state",
-            "button home",
+            "button lock",
+            "button home --duration 1",
             "gesture scroll-up",
             "install App.app",
             "scroll down --until Privacy",
             "keyboard-state",
             "launch com.example.app",
-            "long-press -x 10 -y 10",
+            "long-press '#send'",
+            "long-press -x 10 -y 10 --duration 5",
+            "long-press -x 10 -y 10 --coordinate-space native",
+            "long-press -x 10 -y 10 --fingers 2",
             "multi-touch --x1 1 --y1 1 --x2 2 --y2 2 --x1-end 3 --y1-end 3 --x2-end 4 --y2-end 4",
             "paste hello",
             "record-video",
             "stream-video",
-            "swipe 1,2 3,4",
+            "swipe 1,2 3,4 --duration 5",
+            "swipe 1,2 3,4 --coordinate-space native",
+            "tap -x 10 -y 10 --coordinate-space native",
             "terminate com.example.app",
             "touch -x 1 -y 1 --down",
             "type hello",
@@ -46,6 +52,8 @@ struct PhysicalDeviceRoutingTests {
         )
         #expect(result.exitCode != 0, "\(invocation) must not succeed against a physical UDID")
         #expect(result.output.contains("not supported on physical iOS devices"), "\(invocation): \(result.output)")
+        let command = invocation.prefix { $0 != " " }
+        #expect(result.output.contains("`\(command)"), "\(invocation) must name its own command: \(result.output)")
         // Every rejection carries a recovery pointer on the hint channel.
         #expect(result.output.contains("Hint:"), "\(invocation): \(result.output)")
     }
@@ -66,7 +74,7 @@ struct PhysicalDeviceRoutingTests {
     @Test("a rejecting verb honours --json with the standard error envelope")
     func rejectionSpeaksJSON() async throws {
         let result = try await TestHelpers.runSimUseCommandAllowFailure(
-            "swipe 1,2 3,4 --json --device \(Self.physical)"
+            "type hello --json --device \(Self.physical)"
         )
         #expect(result.exitCode != 0)
         #expect(result.output.contains("\"ok\":false"))
@@ -102,12 +110,14 @@ struct PhysicalDeviceRoutingTests {
         )
     }
 
-    @Test("tap rejects the forms the audit channel cannot honour")
+    @Test("tap rejects the forms that a physical device cannot honour")
     func tapFormsReject() throws {
         // (argv, fragment expected in the verb field)
         let rejected: [([String], String)] = [
-            (["-x", "10", "-y", "10"], "-x/-y"),
-            (["--point", "10,10"], "-x/-y/--point"),
+            (["--point", "10,10", "--fingers", "2"], "--fingers"),
+            (["--point", "10,10", "--duration", "5"], "--duration"),
+            (["--point", "10,10", "--expect", "Sent"], "--expect"),
+            (["--point", "10,10", "--coordinate-space", "native"], "--coordinate-space native"),
             (["@3"], "@N"),
             (["#3"], "#N"),
             (["#2@2"], "#N"),
@@ -128,13 +138,16 @@ struct PhysicalDeviceRoutingTests {
         }
     }
 
-    @Test("tap keeps the audit-channel-compatible forms")
+    @Test("tap takes a point, and the forms that the audit channel can carry")
     func tapFormsRoute() throws {
         let routed: [[String]] = [
             ["#BackButton"],
             ["--id", "BackButton"],
             ["--label", "Send"],
             ["--label-contains", "Send", "--element-type", "Button"],
+            ["-x", "10", "-y", "10"],
+            ["-x", "10", "-y", "10", "--coordinate-space", "ui"],
+            ["--point", "10,10", "--duration", "4.9"],
             // Plain waits are honoured, not rejected.
             ["--label", "Send", "--pre-delay", "0.2", "--post-delay", "0.2"],
         ]

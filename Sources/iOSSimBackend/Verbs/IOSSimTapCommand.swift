@@ -105,14 +105,14 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 sent: true, settle: settle)
         }
 
-        public init(x: Double, y: Double, commandAdvisory: CommandAdvisory? = nil) {
+        public init(x: Double, y: Double, kind: String? = nil, commandAdvisory: CommandAdvisory? = nil) {
             self.x = x
             self.y = y
             self.action = nil
             self.role = nil
             self.label = nil
             self.identifier = nil
-            self.kind = nil
+            self.kind = kind
             self.commandAdvisory = commandAdvisory
         }
 

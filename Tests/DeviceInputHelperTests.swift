@@ -7,18 +7,11 @@ import Testing
 /// load CoreDevice into the tests.
 @Suite("Device input helper")
 struct DeviceInputHelperTests {
-    private struct Reply: Decodable {
-        let ok: Bool
-        let version: String
-        let code: String?
-        let message: String?
-    }
-
-    private func run(_ arguments: String) async throws -> (reply: Reply, exitCode: Int32) {
+    private func run(_ arguments: String) async throws -> (reply: DeviceInputReply, exitCode: Int32) {
         let helper = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
             .deletingLastPathComponent().appendingPathComponent("sim-use-device-input").path
         let result = try await CommandRunner.run("'\(helper)' \(arguments)", allowFailure: true)
-        return (try JSONDecoder().decode(Reply.self, from: Data(result.output.utf8)), result.exitCode)
+        return (try JSONDecoder().decode(DeviceInputReply.self, from: Data(result.output.utf8)), result.exitCode)
     }
 
     @Test("the version of the shared module is accepted")
@@ -30,12 +23,12 @@ struct DeviceInputHelperTests {
         #expect(result.reply.version == version)
     }
 
-    @Test("a different sim-use is refused before the command runs", arguments: ["version", "check", "unknown"])
+    @Test("a different sim-use is refused before the command runs", arguments: ["version", "check", "send {}", "unknown"])
     func otherBuild(command: String) async throws {
         let result = try await run("0.0.0-other \(command)")
         #expect(result.exitCode == 78)
-        #expect(result.reply.code == "version_mismatch")
-        let message = try #require(result.reply.message)
+        #expect(result.reply.failure?.code == .versionMismatch)
+        let message = try #require(result.reply.failure?.message)
         #expect(message.contains("0.0.0-other"))
         #expect(message.contains(result.reply.version))
     }
@@ -46,15 +39,31 @@ struct DeviceInputHelperTests {
         // Both results are valid: the answer depends on the Mac that runs the tests.
         #expect(result.exitCode == (result.reply.ok ? 0 : 1))
         if !result.reply.ok {
-            #expect(result.reply.code == "unsupported_host")
-            #expect(result.reply.message?.isEmpty == false)
+            #expect(result.reply.failure?.code == .unsupportedHost)
+            #expect(result.reply.failure?.message.isEmpty == false)
         }
     }
 
-    @Test("wrong arguments are a usage error", arguments: ["", "1", "1 version extra"])
+    @Test("wrong arguments are a usage error", arguments: ["", "1", "'\(DeviceInputProtocol.version)' version extra", "'\(DeviceInputProtocol.version)' send nonsense"])
     func usage(arguments: String) async throws {
         let result = try await run(arguments)
         #expect(result.exitCode == 64)
-        #expect(result.reply.code == "usage")
+        #expect(result.reply.failure?.code == .usage)
+    }
+
+    /// No such device exists, so the helper always refuses, but only after it
+    /// accepted the version and the request of sim-use.
+    @Test("sim-use and the helper beside it understand each other", arguments: [
+        "tap -x 10 -y 20", "long-press --point 10,20", "swipe --from 10,20 --to 30,40", "button home",
+    ])
+    func handshake(command: String) async throws {
+        let simUse = try TestHelpers.getSimUsePath()
+        let result = try await CommandRunner.run(
+            "'\(simUse)' \(command) --json --device 00008140-0000000000000000 2>/dev/null", allowFailure: true, timeout: 60)
+        struct Failure: Decodable { let code: String? }
+        let code = try JSONDecoder().decode(Failure.self, from: Data(result.output.utf8)).code
+        #expect(result.exitCode == 1)
+        // The first one is the answer of a Mac that has no suitable CoreDevice.
+        #expect(["unsupported_host", "input_failed", "device_unreadable"].contains(code), "\(result.output)")
     }
 }

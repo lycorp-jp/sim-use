@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import ArgumentParser
+import DeviceInputProtocol
 import Foundation
 import SimUseCore
 import AndroidBackend
+import iOSDeviceBackend
 import iOSSimBackend
 
 /// Top-level cross-platform `swipe` verb. Owns the verb-specific flag
@@ -80,11 +82,7 @@ struct Swipe: SimUseExecutableCommand {
         case .android:
             return try await executeAndroid()
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "swipe",
-                reason: "swipes are coordinate HID sequences, and the accessibility audit channel exposes no coordinate input or element geometry.",
-                alternative: "Interact through accessibility actions instead: `sim-use ui` reads the outline, then `sim-use tap '#<id>' / --label` activates an element. Scrolling on physical devices is not available yet."
-            )
+            return try await executeIOSDevice()
         case .iOSSim, .none:
             return try await executeIOSSim()
         }
@@ -93,6 +91,28 @@ struct Swipe: SimUseExecutableCommand {
     private func executeIOSSim() async throws -> ExecutionResult {
         let sub = makeIOSSubcommand()
         return try await sub.execute()
+    }
+
+    private func executeIOSDevice() async throws -> ExecutionResult {
+        if let rejection = physicalFormRejection() { throw rejection }
+        let points = try coordinates.resolve()
+        if let preDelay, preDelay > 0 {
+            try await HostWait.pause(for: .seconds(preDelay))
+        }
+        let advisory = try await IOSDeviceInput.send(
+            .swipe(
+                from: DevicePoint(x: points.startX, y: points.startY), to: DevicePoint(x: points.endX, y: points.endY),
+                duration: duration ?? 0.3, delta: delta ?? 10),
+            udid: device.resolved)
+        if let postDelay, postDelay > 0 {
+            try await HostWait.pause(for: .seconds(postDelay))
+        }
+        return ExecutionResult(coordinates: points, commandAdvisory: advisory)
+    }
+
+    func physicalFormRejection() -> TargetCapabilityError? {
+        if coordinateSpace == .native { return Tap.nativeSpaceRejection(verb: "swipe") }
+        return Tap.durationRejection(verb: "swipe", duration)
     }
 
     /// Construct the backend command and copy every parsed flag across.

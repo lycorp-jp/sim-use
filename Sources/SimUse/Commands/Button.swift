@@ -3,6 +3,7 @@ import ArgumentParser
 import Foundation
 import SimUseCore
 import AndroidBackend
+import iOSDeviceBackend
 import iOSSimBackend
 
 /// Top-level cross-platform `button` verb. Owns the flag surface and
@@ -64,11 +65,14 @@ struct Button: SimUseExecutableCommand {
         case .android:
             return try await executeAndroid()
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "button",
-                reason: "hardware-button events are injected through the simulator HID channel, which physical devices do not expose.",
-                alternative: "Press the button on the device itself, or drive on-screen UI with `sim-use ui` + `sim-use tap '#<id>' / --label`."
-            )
+            guard buttonType == .home, duration == nil else {
+                throw TargetCapabilityError.physicalIOS(
+                    verb: duration == nil ? "button \(buttonType.rawValue)" : "button --duration",
+                    reason: "only a short press of the Home button is available.",
+                    alternative: "Use `sim-use button home`, or press the button on the device."
+                )
+            }
+            return ExecutionResult(commandAdvisory: try await IOSDeviceInput.send(.home, udid: device.resolved))
         case .iOSSim, .none:
             return try await executeIOSSim()
         }

@@ -271,14 +271,14 @@ For Android, run `sim-use android init --device <serial>` once to install the br
 
 When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>:<port>`), sim-use reaches the bridge on that host, since that is where `adb forward` listens; `SIM_USE_BRIDGE_HOST` overrides the host.
 
-**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap '#<id>' / --label` and `sim-use screenshot` work against a plugged-in device's UDID. The channel exposes no element geometry, so it trades coordinate taps, swipes and gestures for accessibility actions, and the remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner and needs no Developer Disk Image; `ui`/`tap` need the foreground app to be development-signed (`get-task-allow=true`), `screenshot` captures any screen.
+**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap '#<id>' / --label` and `sim-use screenshot` work against a plugged-in device's UDID. `sim-use tap --point`, `long-press`, `swipe` and `button home` send touches to points of the screen; they need a Mac with Apple silicon and Xcode 27.1 or later. `ui` has no element geometry on this channel, so take a point from a screenshot. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner; `ui` and `tap` on an element need the foreground app to be development-signed (`get-task-allow=true`), all the others work on any screen.
 
 
 ## Commands
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `button home` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -294,7 +294,7 @@ sim-use devices
 UDID="B34FF305-5EA8-412B-943F-1D0371CA17FF"
 ```
 
-One listing covers every target: iOS Simulators (`simctl`), Android devices and emulators (`adb`), and USB-attached physical iPhones/iPads (`FBDeviceControl`). `KIND` — `simulator` / `emulator` / `physical` — is orthogonal to `PLATFORM` and also appears as `kind` in `--json`; capabilities follow the kind (see [Physical iOS devices](#physical-ios-devices) for what physical iOS supports). `--no-physical-ios` skips the FBDeviceControl side entirely (~1 s saved when no device is attached) — the Viewer passes it, since it drives coordinate taps and video streaming, neither of which physical iOS supports.
+One listing covers every target: iOS Simulators (`simctl`), Android devices and emulators (`adb`), and USB-attached physical iPhones/iPads (`FBDeviceControl`). `KIND` — `simulator` / `emulator` / `physical` — is orthogonal to `PLATFORM` and also appears as `kind` in `--json`; capabilities follow the kind (see [Physical iOS devices](#physical-ios-devices) for what physical iOS supports). `--no-physical-ios` skips the FBDeviceControl side entirely (~1 s saved when no device is attached) — the Viewer passes it, since it needs element geometry and video streaming, neither of which physical iOS supports.
 
 ### Touch & gestures
 
@@ -839,9 +839,9 @@ Daemons self-exit after 600 s of idle and log to `/tmp/sim-use-<uid>/<UDID>.log`
 
 > **Experimental:** this surface intentionally supports development-signed target apps only. Its commands and compatibility may change while the device matrix grows.
 
-A connected iPhone or iPad is driven through its accessibility audit daemon over usbmux lockdown. sim-use installs no XCUITest runner, performs no signing and needs no Developer Disk Image. The foreground target app must already be signed with a Development provisioning profile whose final code-sign entitlements contain `get-task-allow=true`, and the device must be paired, trusted, unlocked and in Developer Mode. A Release-configuration build remains supported when installed with a Development profile.
+A connected iPhone or iPad is driven through two channels. `ui` and `tap` on an element use its accessibility audit daemon over usbmux lockdown. Input at a point uses CoreDevice; see [Input at a point](#input-at-a-point). sim-use installs no XCUITest runner and performs no signing. For `ui` and `tap` on an element, the foreground target app must already be signed with a Development provisioning profile whose final code-sign entitlements contain `get-task-allow=true`, and the device must be paired, trusted, unlocked and in Developer Mode. A Release-configuration build remains supported when installed with a Development profile.
 
-Distribution/Ad Hoc, TestFlight, App Store and system apps do not expose the hierarchy or actions required by this channel. `ui` and `tap` fail with an entitlement-oriented diagnostic instead of reporting an empty tree or a successful action.
+Distribution/Ad Hoc, TestFlight, App Store and system apps do not expose the hierarchy or actions required by this channel. `ui` and `tap` on an element fail with an entitlement-oriented diagnostic instead of reporting an empty tree or a successful action.
 
 Verify the app before installing it when in doubt:
 
@@ -887,20 +887,57 @@ The `sim-use ios-device` namespace remains as the physical-only peer of `ios`/`a
 
 A device is addressed by UDID or ECID, and `--device` is optional only when exactly one is attached (top-level auto-resolution still picks booted simulators only). A freshly attached device may be listed by ECID until a session has opened (AMDevice publishes the lockdown UDID lazily). Run `ui` again after every action: accessibility actions are fire-and-forget, so the follow-up read is the authoritative verification.
 
+### Input at a point
+
+```bash
+sim-use tap --point 200,400 --device $UDID          # or -x 200 -y 400
+sim-use tap --point 200,400 --duration 2 --device $UDID
+sim-use long-press --point 200,400 --device $UDID
+sim-use swipe --from 100,600 --to 260,300 --duration 0.6 --device $UDID
+sim-use button home --device $UDID
+```
+
+These work in every app and on the Home Screen. They need:
+
+  * a Mac with Apple silicon and macOS 26.6 or later,
+  * Xcode 27.1 or later, started once on this Mac. It does not need to be the selected Xcode,
+  * a cable to the device, which must be unlocked, trusted and in Developer Mode.
+
+Coordinates are **points** of the screen in its present orientation, with the origin at the top left. A screenshot of a physical device has pixels, so **divide its coordinates by the scale of the screen**: 2 on an iPad, 3 on most iPhones. For example, pixel (1200, 900) of an iPhone screenshot is point (400, 300). A point outside the screen is refused, and the hint has the scale.
+
+A tap takes about 2 s, because each command connects to the device again. An input must be shorter than 5 s. The position was measured on iOS 26 and 27; on other versions the command works but gives a warning.
+
+The input service of the device (`dtuhidd`) gets slower with each of these commands, and after some hundreds it loses short taps although the command succeeds. From the 150th input, each command gives the advisory `input_service_worn`, with the command that restarts the service. The service starts again with the next input. sim-use does not restart it itself, because that interrupts other programs that use it, such as Device Hub.
+
+A command that cannot send its input safely sends nothing and fails. With `--json`, `code` has the reason:
+
+| `code` | Meaning |
+|---|---|
+| `device_locked` | The device is locked. |
+| `device_not_wired` | The device is not connected by cable. |
+| `stale_orientation` | An iPad reports two opposite orientations, which can occur after a turn by 180 degrees. The input could go to the opposite point. Turn the device by 90 degrees and back. |
+| `point_off_screen` | A point is outside the screen. |
+| `device_unreadable`, `input_failed` | The device did not answer, or refused the input. |
+| `unsupported_host`, `helper_missing`, `version_mismatch` | This Mac or this installation of sim-use cannot send input. |
+| `outcome_unknown` | The input was possibly sent. Look at the screen before you send it again. |
+
 ### Capability matrix
 
-**Never assume capability parity with the simulator.** Only three verbs route; everything else fails with the reason and the nearest alternative (as a `hint` in `--json`):
+**Never assume capability parity with the simulator.** Only the verbs with ✅ route; everything else fails with the reason and the nearest alternative (as a `hint` in `--json`):
 
 | Verb | Simulator | Android | Physical iOS |
 |---|---|---|---|
 | `ui` / `describe-ui` | ✅ | ✅ | ✅ outline + `#id`s only — no `@N` aliases, frames, or `--point` |
-| `tap` | ✅ | ✅ | ✅ `#<id>` / `--id` / `--label` / `--label-contains` / `--element-type` only |
+| `tap` | ✅ | ✅ | ✅ `#<id>` / `--id` / `--label` / `--label-contains` / `--element-type` |
+| `tap -x/-y/--point`, also with `--duration` | ✅ | ✅ | ✅ less than 5 s |
+| `long-press`, `swipe` | ✅ | ✅ | ✅ points only, less than 5 s |
+| `button` | ✅ | ✅ | ✅ `home` only |
 | `screenshot` | ✅ | ✅ | ✅ any screen (CoreDevice) |
-| `swipe`, `gesture`, `touch`, `multi-touch`, `long-press` | ✅ | ✅ | ❌ no coordinate input or geometry |
-| `tap -x/-y/--point`, `@N` / `#N` aliases, `--value`, `--label-regex`, `--frame`, `--duration`, `--wait-timeout` | ✅ | ✅ | ❌ rejected per form |
+| `gesture`, `touch`, `multi-touch`, `scroll` | ✅ | ✅ | ❌ use `swipe` |
+| `@N` / `#N` aliases, `--value`, `--label-regex`, `--frame`, `--wait-timeout`, `--duration` on an element | ✅ | ✅ | ❌ rejected per form |
 | `type` | ✅ | ✅ | ❌ no text-input channel yet |
 | `paste` | ✅ | ❌ use `type` for Unicode | ❌ no text-input channel yet |
-| `button`, `keyboard-state`, `wait` | ✅ | ✅ | ❌ |
+| `keyboard-state`, `wait` | ✅ | ✅ | ❌ |
 | `record-video`, `stream-video` | ✅ | ✅ | ❌ use `screenshot` |
 | `ios key` / `key-combo` / `key-sequence` / `batch` | ✅ | ❌ | ❌ |
 | `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ❌ use `xcrun devicectl device` |
@@ -910,7 +947,7 @@ Pass a physical UDID to a `sim-use ios <verb>` (simulator-only by contract) and 
 
 This channel deliberately differs from the simulator backend:
 
-  * **No element geometry.** There is no coordinate tap, `swipe`, `gesture` or `multi-touch`. Only the exposed `tap` accessibility action is currently supported; the other verbs reject a physical UDID with the reason and the nearest alternative rather than degrading silently.
+  * **No element geometry.** `ui` gives no frames, so take the point for `tap --point` or `swipe` from a screenshot. The verbs that are not supported reject a physical UDID with the reason and the nearest alternative rather than degrading silently.
   * **No `@N` aliases, but stable `#id`s.** Element handles encode a live pointer and expire with their DTX connection, so — like the missing geometry — the cross-invocation `@N` alias cannot be backed faithfully and the outline advertises none. The stable accessibility identifier *can*: the outline shows each element's `#id`, and `tap` accepts it as a positional `#<id>` or `--id` (mirroring the simulator), alongside `--label` / `--label-contains` / `--element-type`. Prefer the `#id` when a label is dynamic — a navigation-bar back button is labelled with the previous screen's title but keeps `#BackButton`, and is an ordinary, tappable row in the outline.
   * **Screenshots go over CoreDevice, not the audit daemon.** `screenshot` shells out to `xcrun devicectl device capture screenshot`, a separate channel with different rules: it is not limited to development-signed foreground apps and captures whatever is on screen, SpringBoard and system apps included. Screen *recording* exists on the same channel (`devicectl device capture screen-record`) but is capability-gated per device (CoreDevice can report "Screen Recording is not supported by this device") and is not exposed yet.
   * **No recording yet.** Screen recording is not exposed (see the CoreDevice capability gate above). `--json` *is* supported on every `ios-device` verb, with the same `{ok, data}` envelope as the rest of the CLI: `devices` returns unified device rows (the `deviceId` / `kind` / `runtime` schema of top-level `sim-use devices --json`), `ui` returns the outline text plus structured rows (`depth` / `role` / `label` / `#identifier`) with element/node counts and timing, `tap` returns the matched element, and `screenshot` returns the saved path. Errors carry a machine-readable `hint` alongside the message.
@@ -920,7 +957,7 @@ This channel deliberately differs from the simulator backend:
 
 ## Architecture
 
-sim-use drives iOS Simulators through the lower-level XCFrameworks of Facebook's [idb](https://github.com/facebook/idb) (statically linked), Apple's Accessibility APIs, and the simulator HID pipeline. Android devices are driven through an on-device bridge APK that exposes the AccessibilityService tree and input injection over HTTP, tunnelled via `adb forward`. Physical iOS devices go through a third path: idb's `FBDeviceControl` opens a lockdown service connection, over which sim-use speaks Apple's DTX message protocol to the accessibility audit daemon (screen capture instead shells out to Xcode's `devicectl`). Everything ships as a single binary, and every surface — simulator, Android and physical iOS — supports `--json` with the shared `{ok, data}` envelope.
+sim-use drives iOS Simulators through the lower-level XCFrameworks of Facebook's [idb](https://github.com/facebook/idb) (statically linked), Apple's Accessibility APIs, and the simulator HID pipeline. Android devices are driven through an on-device bridge APK that exposes the AccessibilityService tree and input injection over HTTP, tunnelled via `adb forward`. Physical iOS devices go through a third path: idb's `FBDeviceControl` opens a lockdown service connection, over which sim-use speaks Apple's DTX message protocol to the accessibility audit daemon (screen capture instead shells out to Xcode's `devicectl`). Input at a point on a physical device goes through `sim-use-device-input`, a small program that is installed beside `sim-use` and uses idb's `FBDeviceHID`. Every surface — simulator, Android and physical iOS — supports `--json` with the shared `{ok, data}` envelope.
 
 
 ## Viewer

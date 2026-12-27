@@ -48,7 +48,7 @@ stdout (`Sources/DeviceInput/main.swift`).
 It is not a public interface. The caller must give its version, thus the
 request format can change in each release. The version comes from the module
 `DeviceInputProtocol`. The helper uses it now. The first command that starts
-the helper must use it too. `VERSION` of their own targets is not
+the helper must use it too. `VERSION` of another target is not
 sufficient: an incremental build of one target updates only that one, and the
 programs of one build then refuse each other.
 
@@ -119,3 +119,6 @@ be in this state, so the caller must handle a helper that ends without a reply.
   supported CoreDevice of Xcode 27.
 
 ## Amendments
+
+- 2026-12-26: [Input at a point](002-coordinate-input.md), the first commands that
+  use the helper.
