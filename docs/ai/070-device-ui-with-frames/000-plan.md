@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | `ui` implemented. `tap` on an element by a real touch follows in a second change. |
+| **Status** | Implemented: `ui`, and `tap` on an element by a real touch. |
 | **Anchor date** | 2026-12-27 |
 | **Related** | [067](../067-device-input-helper/000-plan.md) |
 
@@ -53,6 +53,24 @@ the reason in the advisory `device_positions_unavailable`. This applies to
 versions of iOS that were not verified (all but 26 and 27) and to a Mac that
 does not have the classes above. `SIM_USE_DEVICE_READ=audit` always uses it;
 `SIM_USE_DEVICE_READ=frames` also uses the new read on other versions.
+
+## Tap on an element
+
+`tap` with `#<id>`, a label, a value, a type or `--frame` uses one session for
+these steps:
+
+1. Read the screen, and select the element with the rules of the simulator.
+2. Ask the device which element is at the touch point.
+3. Accept only the element, or a part of it. If the point has a different
+   element, send nothing (`target_not_at_point`).
+4. End the session, and send the touch with the input helper of
+   [067](../067-device-input-helper/002-coordinate-input.md).
+
+If the read or the helper is not available on this Mac or this version of iOS,
+the element gets the accessibility action of the audit service, and the output
+says so (`activated_without_touch`). An error of the device, for example a
+locked screen, does not cause this: the action could then go to a different
+state of the app. `ios-device tap` always uses the accessibility action.
 
 ## Limits
 

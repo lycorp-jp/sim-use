@@ -153,6 +153,21 @@ enum IOSDeviceE2E {
 
     static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
 
+    /// The controls of a scene that received a touch, and nil for a touch on
+    /// its background. Also those of earlier launches.
+    static func received(_ scene: String) async throws -> [String?] {
+        struct Event: Decodable { let id: String? }
+        // The file comes with the first event.
+        return ((try? await lines(Event.self, "\(scene)/events.jsonl")) ?? []).map(\.id)
+    }
+
+    /// Taps the button of the scene that `launch()` opens, by its identifier.
+    static func expectTapOnButton() async throws {
+        let before = try await received("touch-record").count
+        try await run("tap '#record-me'")
+        try await waitUntil("the button receives the tap") { try await received("touch-record").count > before }
+    }
+
     static func interface() async throws -> Interface {
         try JSONDecoder().decode(Interface.self, from: try await file("interface.json"))
     }
