@@ -7,7 +7,7 @@ import Foundation
 import IOSAccessibility
 import os
 @testable import SimUse
-import SimUseCore
+@testable import SimUseCore
 import Testing
 
 /// The accessibility service of a device, on the other end of a socket pair.
