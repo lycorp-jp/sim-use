@@ -34,11 +34,17 @@ enum PhysicalScroll {
         _ options: ScrollOptions, udid: String, on screen: DeviceScreenReader.Screen, home: URL = OutlineCache.homeDirectory,
         swipe: (CGPoint, CGPoint) async throws -> Void
     ) async throws -> ScrollResult {
-        try await ScrollEngine.run(
+        let end = ContinuousClock.now + .seconds(options.timeout ?? ScrollEngine.defaultTimeout)
+        return try await ScrollEngine.run(
             options, udid: udid, quiet: IOSSimWaitCommand.defaultQuiet, home: home,
             fetch: { read in
-                let now = try await PhysicalScreen.retrying(until: .now + .seconds(2)) {
-                    try await screen.session { try await PhysicalScreen($0.snapshot()) }
+                let now: PhysicalScreen
+                do {
+                    now = try await PhysicalScreen.retrying(until: min(end, .now + .seconds(2))) {
+                        try await screen.session(until: end) { try await PhysicalScreen($0.snapshot()) }
+                    }
+                } catch is DeviceScreenReader.TimeIsOver {
+                    throw ActionSettle.TimeIsOver()
                 }
                 return read.screen(
                     outline: now.outline, udid: udid, region: IOSSimScrollCommand.scrollRegion(in: now.roots),

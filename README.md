@@ -914,6 +914,20 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
   * **On a web page** the command only tells that the screen came to rest. A complete read can take more than 10 s for a long page, so the changes are not compared and the numbers stay those of your last `ui`: run `ui` again. In `--json`, `data.settle.incompleteWebPage` is `true`. With an `--expect` option the reads are complete, and the changes are given.
   * **`sim-use wait`** reads the screen until an element is there, is gone, or the screen is stable. A read that has started before the timeout is finished, so the command can take a few seconds more. When elements of a web page are missing in the read, an element does not count as gone.
 
+### Scroll and gestures
+
+`scroll` works as on a simulator, with the same targets: see [Scroll to an element](#scroll-to-an-element). The number that it prints for a target can be used at once.
+
+  * **One scroll takes about 4.5 s**, because the screen is read until it rests. A search has 15 s when you do not say it, which is enough for about three scrolls: give `--timeout 40` for a long list. A read also ends at this time. A web page with hundreds of elements needs still more time for each scroll, so prefer `swipe --no-wait` and a screenshot there.
+
+`gesture` has the `scroll-*`, `pinch-*` and edge presets, less than 5 s long, with `--center-x`, `--center-y`, `--radius` and `--scale` for a pinch. The two fingers of a pinch are side by side. Not available: `rotate-*`, `--steps`, `--step-ms` and `--coordinate-space native`.
+
+```bash
+sim-use scroll down --until "Privacy & Security" --timeout 40 --device $UDID
+sim-use gesture pinch-out --center-x 400 --center-y 500 --device $UDID
+sim-use gesture swipe-from-left-edge --device $UDID     # back
+```
+
 ### Input at a point
 
 ```bash

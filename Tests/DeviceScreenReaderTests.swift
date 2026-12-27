@@ -823,6 +823,19 @@ struct DeviceScreenReaderTests {
         #expect(stored.entries.first { $0.label == "Row 14" }?.aliases.at == match.aliases.at)
     }
 
+    @Test("a scroll does not wait longer than its time limit for a read, and says whether it sent something", .timeLimit(.minutes(1)))
+    func scrollWithoutAnswer() async throws {
+        let device = FakeDevice()
+        let screen = try DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(.isSilent) }, currentState: { _ in try state() })
+        await #expect {
+            try await PhysicalScroll.run(.parse(["down", "--until", "Row", "--timeout", "0.5"]), udid: "device", on: screen) { _, _ in
+                Issue.record("a swipe was sent")
+            }
+        } throws: {
+            $0.localizedDescription == "scroll_timeout: Reached the 0.5s search limit after 0 scrolls down. No swipe sent."
+        }
+    }
+
     @Test("another process in front makes every number new", .timeLimit(.minutes(1)))
     func settleInOtherApp() async throws {
         let device = FakeDevice()

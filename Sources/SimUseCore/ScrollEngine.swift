@@ -157,6 +157,10 @@ package struct ScrollScreen {
 }
 
 package enum ScrollEngine {
+    /// Seconds for a command without `--timeout`.
+    package static let defaultTimeout = 15.0
+
+    /// `fetch` can throw `ActionSettle.TimeIsOver` when a read does not end before the time limit.
     package static func run(
         _ options: ScrollOptions, udid: String, quiet: TimeInterval,
         home: URL = OutlineCache.homeDirectory,
@@ -166,7 +170,7 @@ package enum ScrollEngine {
         swipe: (CGPoint, CGPoint) async throws -> Void
     ) async throws -> ScrollResult {
         let start = now()
-        let budget = options.timeout ?? 15
+        let budget = options.timeout ?? defaultTimeout
         let deadline = start + budget
         let published = ActionSettle.Baseline.read(udid: udid, home: home)
         let mode = published.deepRead ?? .auto
@@ -215,7 +219,12 @@ package enum ScrollEngine {
             guard now() < deadline else { throw timeout() }
             let readStart = now()
             defer { lastRead = now() - readStart }
-            let next = try await fetch(ScrollRead(mode: complete ? mode : .off, wanted: mode))
+            let next: ScrollScreen
+            do {
+                next = try await fetch(ScrollRead(mode: complete ? mode : .off, wanted: mode))
+            } catch is ActionSettle.TimeIsOver where count == 0 {
+                throw timeout()
+            }
             if let previous = latest {
                 guard previous.payload.appPackage == next.payload.appPackage,
                       previous.payload.processID == next.payload.processID,
