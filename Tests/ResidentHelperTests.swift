@@ -52,6 +52,14 @@ struct ResidentHelperTests {
 
         var alive: [pid_t] { pids.filter { DaemonPaths.isProcessAlive(pid: $0) } }
 
+        /// The processes that stay. One that stops removes its files before it
+        /// ends, so it can still run for a moment after `send` returns.
+        func remaining(atMost count: Int) async throws -> [pid_t] {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while alive.count > count, .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            return alive
+        }
+
         func remove() {
             for pid in alive { kill(pid, SIGKILL) }
             try? FileManager.default.removeItem(at: directory)
@@ -105,9 +113,11 @@ struct ResidentHelperTests {
                     answer = {"ok": False, "error": kind, "kind": "other" if kind == "error" else "permanent"}
                     client.sendall((json.dumps(answer) + "\n").encode()); client.close(); continue
                 data = reply(kind, count == 1, True)
+            if command == "_stop": os.unlink(base + ".sock"); os.unlink(base + ".pid")
             client.sendall((json.dumps({"ok": True, "data": data}) + "\n").encode()); client.close()
             if command == "_stop":
-                os.unlink(base + ".sock"); os.unlink(base + ".pid"); sys.exit(0)
+                time.sleep(0.2)  # a real process also ends a moment after its files are gone
+                sys.exit(0)
         """#
     }
 
@@ -126,7 +136,7 @@ struct ResidentHelperTests {
         defer { fixture.remove() }
         for _ in 0..<3 { _ = try await fixture.send() }
         #expect(fixture.record == ["serve 1", "serve 1", "serve 2", "serve 2"])
-        #expect(fixture.alive == [fixture.pids[1]])
+        #expect(try await fixture.remaining(atMost: 1) == [fixture.pids[1]])
     }
 
     @Test("an unknown result is not sent again, and the next input gets a new process")
@@ -135,7 +145,7 @@ struct ResidentHelperTests {
         defer { fixture.remove() }
         #expect(await fixture.failure() == "outcome_unknown")
         #expect(fixture.record == ["serve 1"])
-        #expect(fixture.alive.isEmpty)
+        #expect(try await fixture.remaining(atMost: 0).isEmpty)
         _ = try await fixture.send()
         #expect(fixture.record == ["serve 1", "serve 2"])
     }
@@ -146,7 +156,7 @@ struct ResidentHelperTests {
         defer { fixture.remove() }
         #expect(await fixture.failure() == "outcome_unknown")
         #expect(fixture.record == ["serve 1"])
-        #expect(fixture.alive.isEmpty)
+        #expect(try await fixture.remaining(atMost: 0).isEmpty)
     }
 
     @Test("a request that the server refused before it ran goes to a helper for one input")
@@ -166,7 +176,7 @@ struct ResidentHelperTests {
         #expect(fixture.record == ["serve 1", "serve 1"])
         _ = try await fixture.send()
         #expect(fixture.record.last == "serve 2")
-        #expect(fixture.alive == [fixture.pids[1]])
+        #expect(try await fixture.remaining(atMost: 1) == [fixture.pids[1]])
     }
 
     @Test("a process that was killed between two inputs is replaced")
@@ -177,7 +187,7 @@ struct ResidentHelperTests {
         kill(try #require(fixture.pids.first), SIGKILL)
         _ = try await fixture.send()
         #expect(fixture.record == ["serve 1", "serve 2"])
-        #expect(fixture.alive == [fixture.pids[1]])
+        #expect(try await fixture.remaining(atMost: 1) == [fixture.pids[1]])
     }
 
     @Test("a process that hangs is stopped, and the result is unknown")
@@ -185,7 +195,7 @@ struct ResidentHelperTests {
         let fixture = try Fixture([["hang"], ["ok"]])
         defer { fixture.remove() }
         #expect(await fixture.failure(timeout: .milliseconds(500)) == "outcome_unknown")
-        #expect(fixture.alive.isEmpty)
+        #expect(try await fixture.remaining(atMost: 0).isEmpty)
         #expect(fixture.record == ["serve 1"])
     }
 
@@ -207,7 +217,7 @@ struct ResidentHelperTests {
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: fixture.helper.path)
         _ = try await fixture.send()
         #expect(fixture.record == ["serve 1", "serve 2"])
-        #expect(fixture.alive == [fixture.pids[1]])
+        #expect(try await fixture.remaining(atMost: 1) == [fixture.pids[1]])
     }
 
     @Test("when no process can stay, a helper for one input sends it")
