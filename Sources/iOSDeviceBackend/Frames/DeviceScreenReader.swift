@@ -108,7 +108,7 @@ public enum DeviceScreenReader {
         defer { close(descriptor) }
         guard directory.udid == udid else { throw RemoteServiceDirectory.Failure("the tunnel goes to a different device") }
         let port = try directory.port(of: TranslatorSession.serviceName)
-        let (tree, reconnected) = try await tree(point: point, includeRaw: includeRaw) {
+        let (tree, webPage, reconnected) = try await tree(point: point, includeRaw: includeRaw) {
             try RemoteServiceDirectory.connect(address: address, port: port)
         }
         guard JSONSerialization.isValidJSONObject([tree]), let elements = try? JSONSerialization.data(withJSONObject: [tree]) else {
@@ -117,22 +117,24 @@ public enum DeviceScreenReader {
         }
         return Snapshot(
             elements: elements, orientation: state.screen?.orientation,
-            report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil))
+            report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil, webPage: webPage))
     }
 
     /// The device sometimes closes a new connection before its first answer.
     /// Nothing was read then, so one more try is safe.
     static func tree(
         point: CGPoint?, includeRaw: Bool, connect: () throws -> Int32
-    ) async throws -> (tree: [String: Any], reconnected: Bool) {
+    ) async throws -> (tree: [String: Any], webPage: DeviceReadReport.WebPage?, reconnected: Bool) {
         do {
-            return (try await tree(point: point, includeRaw: includeRaw, descriptor: connect()), false)
+            let (tree, webPage) = try await tree(point: point, includeRaw: includeRaw, descriptor: connect())
+            return (tree, webPage, false)
         } catch DTXError.connectionClosed {
-            return (try await tree(point: point, includeRaw: includeRaw, descriptor: connect()), true)
+            let (tree, webPage) = try await tree(point: point, includeRaw: includeRaw, descriptor: connect())
+            return (tree, webPage, true)
         }
     }
 
-    private static func tree(point: CGPoint?, includeRaw: Bool, descriptor: Int32) async throws -> [String: Any] {
+    private static func tree(point: CGPoint?, includeRaw: Bool, descriptor: Int32) async throws -> FrameTreeReader.Reading {
         let session = try TranslatorSession(descriptor: descriptor)
         do {
             try session.start()
@@ -148,14 +150,14 @@ public enum DeviceScreenReader {
 
     private static func tree(
         from root: AXPTranslationObject?, isPoint: Bool, session: TranslatorSession, includeRaw: Bool
-    ) async throws -> [String: Any] {
+    ) async throws -> FrameTreeReader.Reading {
         guard let root else {
             throw DeviceReadError(
                 code: "nothing_to_read", errorDescription: isPoint ? "There is no element at this point." : "The device reports no app on the screen.",
                 hint: "Look at the screen with `sim-use screenshot`.")
         }
         do {
-            if let tree = try await FrameTreeReader(session: session, includeRaw: includeRaw).tree(from: root) { return tree }
+            if let tree = try await FrameTreeReader(session: session, includeRaw: includeRaw).tree(from: root, isApp: !isPoint) { return tree }
         } catch {
             throw DeviceReadError(
                 code: "device_read_failed", errorDescription: "The read of the screen stopped before its end: \(error.localizedDescription).",

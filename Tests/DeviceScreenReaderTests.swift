@@ -16,15 +16,23 @@ private final class FakeDevice: @unchecked Sendable {
 
     /// The label, the children and the frame of each element. Element 1 is the app.
     var elements: [UInt64: (label: Any, children: [UInt64])] = [:]
+    /// The frames that a test gives. The others come from the number of the element.
+    var frames: [UInt64: CGRect] = [:]
+    /// The web page has the elements from 100. 9000 is its container in the app.
+    static func pid(_ id: UInt64) -> pid_t { (100..<9000).contains(id) ? 8 : 7 }
+    /// The elements that an attribute with its number on the device gives.
+    var guestAttributes: [Int: [UInt64: [UInt64]]] = [:]
     /// Elements with an answer that is not a list of values.
     var malformed: Set<UInt64> = []
     private let log = OSAllocatedUnfairLock(initialState: [String]())
     /// The start and the end of each session.
     var sessions: [String] { log.withLock { $0 } }
+    private let requests = OSAllocatedUnfairLock(initialState: 0)
+    var requestCount: Int { requests.withLock { $0 } }
 
     static func element(_ id: UInt64) -> AXPTranslationObject {
         let element = AXPTranslationObject()!
-        (element.pid, element.objectID) = (7, id)
+        (element.pid, element.objectID) = (pid(id), id)
         return element
     }
 
@@ -49,6 +57,7 @@ private final class FakeDevice: @unchecked Sendable {
                     _ = Self.send(Self.call("hostShouldKnow:", [], identifier: 90, expectsReply: true), device)
                 case "processDataFromHost:":
                     requests += 1
+                    self.requests.withLock { $0 += 1 }
                     switch behaviour {
                     case .closesAtFirstRequest: return
                     case .closesAfter(let count) where requests > count: return
@@ -74,10 +83,14 @@ private final class FakeDevice: @unchecked Sendable {
             let id = request.translation.objectID
             response.resultData = malformed.contains(id) ? "?" as NSString : elements[id].map { element in
                 [
-                    21: NSValue(rect: CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
-                    33: element.label, 8: element.children.map(Self.element), 27: true,
+                    21: NSValue(rect: frames[id] ?? CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
+                    33: element.label, 8: element.children.map(Self.element), 27: true, 77: Self.pid(id) == 8 ? 1 << 17 : 1,
                 ] as [NSNumber: Any] as NSDictionary
             }
+        } else if request.requestType == TranslatorArchive.RequestType.attribute.rawValue {
+            let number = (request.parameters["parameter"] as? NSNumber)?.intValue ?? 0
+            let found = guestAttributes[number]?[request.translation.objectID]?.map(Self.element)
+            response.resultData = number == WebPageCorrection.Attribute.container ? found?.first : found as NSArray?
         } else {
             response.resultData = Self.element(request.requestType == 4 ? 1 : 2)
         }
@@ -114,7 +127,7 @@ struct DeviceScreenReaderTests {
         [node["AXLabel"] as? String ?? "?"] + (node["children"] as? [[String: Any]] ?? []).flatMap(labels)
     }
 
-    private func read(_ device: FakeDevice, at point: CGPoint? = nil, _ behaviours: FakeDevice.Behaviour...) async throws -> (tree: [String: Any], reconnected: Bool) {
+    private func read(_ device: FakeDevice, at point: CGPoint? = nil, _ behaviours: FakeDevice.Behaviour...) async throws -> (tree: [String: Any], webPage: DeviceReadReport.WebPage?, reconnected: Bool) {
         var left = behaviours
         return try await DeviceScreenReader.tree(point: point, includeRaw: false) {
             try device.connect(left.isEmpty ? .answers : left.removeFirst())
@@ -129,7 +142,7 @@ struct DeviceScreenReaderTests {
         // More children than requests in flight. 3 is its own child, and 4 is also a child of 3.
         device.elements = [1: ("App", Array(2...20)), 2: ("2", [30, 31]), 3: ("3", [3, 4]), 30: ("30", []), 31: ("31", [])]
         for id in UInt64(4)...20 { device.elements[id] = ("\(id)", []) }
-        let (tree, reconnected) = try await read(device)
+        let (tree, _, reconnected) = try await read(device)
         #expect(labels(tree) == ["App", "2", "30", "31", "3"] + (4...20).map(String.init))
         #expect(!reconnected)
         #expect(tree["type"] as? String == "Application")
@@ -150,6 +163,141 @@ struct DeviceScreenReaderTests {
         let device = FakeDevice()
         device.elements = [1: ("App", [2]), 2: ("2", [])]
         #expect(try await labels(read(device, at: CGPoint(x: 1, y: 2)).tree) == ["2"])
+    }
+
+    // MARK: Web pages
+
+    /// An app with a web view at `frame`. Row N of the page has a text and a link,
+    /// N * 100 points from its top, 20 and 240 points from its left side. The device
+    /// lists the elements in a rectangle of the same size at the corner of the screen.
+    private func webApp(_ frame: CGRect, rows: Range<Int> = -5..<15) -> FakeDevice {
+        let device = FakeDevice()
+        let page: [CGPoint] = rows.flatMap { row in [20.0, 240].map { CGPoint(x: frame.minX + $0, y: frame.minY + Double(row) * 100) } }
+        let listed = CGRect(origin: .zero, size: frame.size)
+        var children: [UInt64] = [2]
+        for (index, origin) in page.enumerated() {
+            let (id, place) = (UInt64(100 + index), CGRect(origin: origin, size: CGSize(width: 60, height: 20)))
+            device.elements[id] = ("\(index % 2 == 0 ? "Text" : "Link") \(rows.lowerBound + index / 2)", [])
+            device.frames[id] = place
+            device.guestAttributes[2011, default: [:]][id] = [9000]
+            if listed.intersects(place) { children.append(id) }
+        }
+        device.elements[1] = ("App", children)
+        device.elements[2] = ("Title", [])
+        device.elements[9000] = ("", [])
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        device.frames[2] = CGRect(x: 0, y: 60, width: 100, height: 20)
+        device.frames[9000] = frame
+        device.guestAttributes[2095] = [9000: (0..<page.count).map { UInt64(100 + $0) }]
+        device.guestAttributes[5061] = [1: [9000]]
+        return device
+    }
+
+    private func rows(_ rows: ClosedRange<Int>) -> [String] { ["App", "Title"] + rows.flatMap { ["Text \($0)", "Link \($0)"] } }
+
+    @Test("a web page has the elements that are inside its view", .timeLimit(.minutes(1)), arguments: [
+        // Below a bar, in the lower part, at the right side, and with nothing in the rectangle of the device.
+        (CGRect(x: 0, y: 110, width: 430, height: 790), 0...7, 2, 2),
+        (CGRect(x: 0, y: 250, width: 430, height: 500), 0...4, 4, 4),
+        (CGRect(x: 100, y: 50, width: 330, height: 850), 0...8, 10, 0),
+        (CGRect(x: 0, y: 632, width: 430, height: 300), 0...2, 6, 0),
+    ])
+    func webPage(frame: CGRect, visible: ClosedRange<Int>, added: Int, removed: Int) async throws {
+        let (tree, report, _) = try await read(webApp(frame, rows: removed == 0 ? 0..<15 : -5..<15))
+        #expect(Set(labels(tree)) == Set(rows(visible)))
+        #expect(labels(tree).count == rows(visible).count)
+        #expect(report == .init(added: added, removed: removed))
+    }
+
+    @Test("a web page at the corner of the screen stays as the device lists it", .timeLimit(.minutes(1)))
+    func webPageAtCorner() async throws {
+        let device = webApp(CGRect(x: 0, y: 0, width: 430, height: 900))
+        let (tree, report, _) = try await read(device)
+        #expect(labels(tree) == rows(0...8))
+        #expect(report == nil)
+    }
+
+    @Test("a screen without a web page costs one more request", .timeLimit(.minutes(1)))
+    func noWebPage() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", []), 3: ("3", [])]
+        #expect(try await read(device).webPage == nil)
+        #expect(device.requestCount == 5)
+    }
+
+    @Test("a long page costs few requests", .timeLimit(.minutes(1)), arguments: [
+        (CGRect(x: 0, y: 110, width: 430, height: 790), 0...7), (CGRect(x: 0, y: 632, width: 430, height: 300), 0...2),
+    ])
+    func longWebPage(frame: CGRect, visible: ClosedRange<Int>) async throws {
+        let device = webApp(frame, rows: -600..<600)
+        // A bar at the bottom of the view, which comes last in the page.
+        device.frames[100 + 2399] = CGRect(x: 0, y: frame.maxY - 30, width: 430, height: 30)
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(visible) + ["Link 599"]))
+        #expect(report?.isComplete == true)
+        #expect(device.requestCount < 120)
+    }
+
+    @Test("the elements after a wide horizontal scroll view are found", .timeLimit(.minutes(1)))
+    func webPageWithCarousel() async throws {
+        let frame = CGRect(x: 0, y: 110, width: 430, height: 790)
+        let device = webApp(frame, rows: 0..<300)
+        // The rows from 2 to 41 are beside the screen, and row 42 is below them.
+        for id in UInt64(104)..<184 { device.frames[id] = CGRect(x: 500, y: 330, width: 60, height: 20) }
+        for id in UInt64(184)..<186 { device.frames[id] = CGRect(x: 20, y: 400, width: 60, height: 20) }
+        let (tree, report, _) = try await read(device)
+        #expect(Set(labels(tree)) == Set(rows(0...1) + ["Text 42", "Link 42"]))
+        #expect(report?.isComplete == true)
+    }
+
+    @Test("two web views are both corrected, and the report has the sum", .timeLimit(.minutes(1)))
+    func twoWebPages() async throws {
+        // The rows from 0 to 7 are in the first view, those from 8 to 14 in the second one.
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 400), rows: 0..<15)
+        device.elements[9001] = ("", [])
+        device.frames[9001] = CGRect(x: 0, y: 510, width: 430, height: 400)
+        for id in UInt64(116)..<130 {
+            device.guestAttributes[2011]?[id] = [9001]
+            device.frames[id] = CGRect(x: 20, y: 410 + Double(id - 116) * 50, width: 60, height: 20)
+        }
+        device.guestAttributes[2095] = [9000: Array(100..<116), 9001: Array(116..<130)]
+        // The device also lists two elements above the second view.
+        device.elements[1]?.children += [116, 117]
+        let (tree, report, _) = try await read(device)
+        // The frames of the second view start at 410, 50 points apart.
+        let second = (118..<126).map { "\($0 % 2 == 0 ? "Text" : "Link") \(($0 - 100) / 2)" }
+        #expect(Set(labels(tree)) == Set(rows(0...3) + second))
+        #expect(report == .init(added: 2 + 8, removed: 2))
+    }
+
+    @Test("web pages with too many visible elements are reported as not complete", .timeLimit(.minutes(1)), arguments: [1, 2])
+    func fullWebPage(views: Int) async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 790), rows: 0..<300)
+        for id in UInt64(116)..<700 { device.frames[id] = CGRect(x: 0, y: 850, width: 10, height: 10) }
+        if views == 2 {
+            // Each view has less elements than the limit, but both together have more.
+            (device.elements[9001], device.frames[9001]) = (("", []), device.frames[9000]!)
+            for id in UInt64(400)..<700 { device.guestAttributes[2011]?[id] = [9001] }
+            device.guestAttributes[2095] = [9000: Array(100..<400), 9001: Array(400..<700)]
+            device.elements[1]?.children.append(400)
+        }
+        let report = try #require(try await read(device).webPage)
+        #expect(!report.isComplete)
+        // Those that were found before the limit are in the result.
+        #expect(report.added > 300 && report.added <= WebPageCorrection.limit)
+    }
+
+    @Test("a page without a known place stays as the device lists it, and is reported as not complete", .timeLimit(.minutes(1)))
+    func unplacedWebPage() async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 790), rows: 0..<15)
+        // The connection ends in the middle of the correction.
+        let stopped = try await read(device, .closesAfter(20))
+        #expect(stopped.webPage == .init(isComplete: false))
+        #expect(labels(stopped.tree) == rows(0...6))
+        device.guestAttributes[2011] = nil
+        let unplaced = try await read(device)
+        #expect(unplaced.webPage == .init(isComplete: false))
+        #expect(labels(unplaced.tree) == rows(0...6))
     }
 
     // MARK: Failures
@@ -312,6 +460,18 @@ struct DeviceScreenReaderTests {
         #expect(result.deviceRead?.reconnected == true)
         #expect(result.raw == nil)
         #expect(try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: true, compactStatusBar: false).raw != nil)
+        #expect(result.commandAdvisory == nil)
+    }
+
+    @Test("an incomplete web page is told in each format of the output", arguments: [true, false])
+    func webPageAdvisory(isComplete: Bool) throws {
+        let snapshot = DeviceScreenReader.Snapshot(
+            elements: Data(#"[{"type":"Application","AXLabel":"Shop","children":[]}]"#.utf8), orientation: .portrait,
+            report: DeviceReadReport(method: .frames, webPage: .init(added: 3, removed: 2, isComplete: isComplete)))
+        let result = try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: false, compactStatusBar: false)
+        #expect(result.commandAdvisory?.kind == (isComplete ? nil : .webPageIncomplete))
+        let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(result.deviceRead)) as? [String: Any])
+        #expect(json["webPage"] as? NSDictionary == ["added": 3, "removed": 2, "isComplete": isComplete])
     }
 
     // MARK: The way to the service

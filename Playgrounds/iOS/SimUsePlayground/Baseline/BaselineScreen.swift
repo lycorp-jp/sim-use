@@ -27,7 +27,7 @@ struct BaselineScreen: View {
 
     var body: some View {
         if name == "baseline-web" {
-            BaselineWebView()
+            BaselineWebScene()
                 .navigationBarTitleDisplayMode(.inline)
         } else if let make = Self.scene(name) {
             BaselineSceneView(make: make)

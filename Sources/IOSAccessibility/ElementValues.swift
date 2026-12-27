@@ -54,6 +54,11 @@ package enum ElementValues {
         return result
     }
 
+    /// True for an element of a web page. `AXExtractTraits` calls this trait `WebContent`.
+    package static func isWebContent(_ values: Values) -> Bool {
+        (values[.traits] as? NSNumber).map { $0.uint64Value & (1 << 17) != 0 } ?? false
+    }
+
     /// Zero for an element without a place, such as `CGRect.null`. JSON has no infinite numbers.
     package static func frame(in values: Values) -> CGRect {
         guard let frame = (values[.frame] as? NSValue)?.rectValue,

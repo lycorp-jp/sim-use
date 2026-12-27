@@ -5,6 +5,7 @@ import Foundation
 /// The requests to and the answers from the accessibility service, as archives.
 enum TranslatorArchive {
     enum RequestType: UInt64 {
+        case attribute = 2
         case frontmostApplication = 4
         case multipleAttributes = 5
         case hitTest = 6
@@ -17,11 +18,17 @@ enum TranslatorArchive {
         return ["associatedRequestType", "treeDumpResponse"].allSatisfy { response.instancesRespond(to: NSSelectorFromString($0)) }
     }()
 
-    static func request(_ type: RequestType, to element: AXPTranslationObject?, _ parameters: [String: Any]) throws -> Data {
+    /// An attribute with its number on the device, and not the number of `ElementAttribute`.
+    static let guestAttributeType: UInt64 = 63
+
+    static func request(
+        _ type: RequestType, to element: AXPTranslationObject?, attributeType: UInt64 = 0, _ parameters: [String: Any]
+    ) throws -> Data {
         guard let request = AXPTranslatorRequest.request(withTranslation: element ?? AXPTranslationObject()) as? AXPTranslatorRequest else {
             throw DTXError.undecodableValue
         }
         request.requestType = type.rawValue
+        request.attributeType = attributeType
         request.parameters = parameters
         return try NSKeyedArchiver.archivedData(withRootObject: request, requiringSecureCoding: true)
     }

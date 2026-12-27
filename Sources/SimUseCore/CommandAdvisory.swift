@@ -45,6 +45,8 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         case inputServiceWorn = "input_service_worn"
         /// `ui` read a physical device without the positions of the elements.
         case devicePositionsUnavailable = "device_positions_unavailable"
+        /// `ui` could not check all elements of a web page on a physical device.
+        case webPageIncomplete = "web_page_incomplete"
     }
 
     public let kind: Kind

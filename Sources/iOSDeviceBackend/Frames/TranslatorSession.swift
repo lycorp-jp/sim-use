@@ -95,8 +95,17 @@ final class TranslatorSession {
         })
     }
 
-    private func send(_ type: TranslatorArchive.RequestType, to element: AXPTranslationObject?, _ parameters: [String: Any]) throws {
-        try connection.post("processDataFromHost:", arguments: [.data(TranslatorArchive.request(type, to: element, parameters))])
+    /// Reads an attribute by its number on the device, such as 2095.
+    func guestAttribute(_ number: Int, of element: AXPTranslationObject) async throws -> Any? {
+        try send(.attribute, to: element, attributeType: TranslatorArchive.guestAttributeType, ["parameter": NSNumber(value: number)])
+        return try await answer(.attribute)
+    }
+
+    private func send(
+        _ type: TranslatorArchive.RequestType, to element: AXPTranslationObject?, attributeType: UInt64 = 0, _ parameters: [String: Any]
+    ) throws {
+        let request = try TranslatorArchive.request(type, to: element, attributeType: attributeType, parameters)
+        try connection.post("processDataFromHost:", arguments: [.data(request)])
     }
 
     private func answer(_ type: TranslatorArchive.RequestType) async throws -> Any? {

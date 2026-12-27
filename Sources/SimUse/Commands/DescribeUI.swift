@@ -190,7 +190,10 @@ struct DescribeUI: SimUseExecutableCommand {
             appLabel: outline.appLabel,
             appPackage: "",
             orientation: snapshot.orientation?.rawValue,
-            deviceRead: snapshot.report
+            deviceRead: snapshot.report,
+            commandAdvisory: snapshot.report.webPage?.isComplete == false
+                ? CommandAdvisory(kind: .webPageIncomplete, message: "Not all elements of the web page could be checked. Some that are on the screen can be missing.")
+                : nil
         )
     }
 
