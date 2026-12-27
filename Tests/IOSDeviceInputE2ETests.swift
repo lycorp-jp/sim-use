@@ -174,7 +174,7 @@ struct IOSDeviceInputE2ETests {
 }
 
 /// Needs a person at the device: `make e2e-device ARGS=--manual`.
-@Suite("Physical device input by hand", .serialized, .enabled(if: isManualDeviceE2EEnabled))
+@Suite("Physical device input by hand", .serialized, .enabled(if: isManualDeviceE2EEnabled, "Needs a person at the device: --manual."))
 struct IOSDeviceManualE2ETests {
     typealias E2E = IOSDeviceE2E
 

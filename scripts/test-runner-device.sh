@@ -174,6 +174,29 @@ restart_input_service() {
     done
 }
 
+# Counts test functions, not their arguments. The last line of `swift test`
+# counts a skipped test like one that passed.
+summarize() {
+    python3 -I - "$WORK/events.jsonl" <<'PY'
+import json, sys
+names, results, reasons = {}, {}, {}
+for line in open(sys.argv[1]):
+    record = json.loads(line)
+    payload = record["payload"]
+    if record["kind"] == "test" and payload["kind"] == "function":
+        names[payload["id"]] = payload.get("displayName") or payload["name"]
+    elif record["kind"] == "event" and payload["kind"] in ("testEnded", "testSkipped") and payload["testID"] in names:
+        test, message = payload["testID"], payload["messages"][0]
+        results[test] = {"pass": "passed", "skip": "skipped"}.get(message["symbol"], "failed")
+        reasons[test] = message["text"]
+lists = {result: [test for test in names if results.get(test, "failed") == result] for result in ("passed", "skipped", "failed")}
+print("\nResult: " + ", ".join(f"{len(tests)} {result}" for result, tests in lists.items()) + f" (of {len(names)} tests)")
+for result in ("skipped", "failed"):
+    for test in lists[result]:
+        print(f"  {result}: " + reasons.get(test, f'Test "{names[test]}" did not end.'))
+PY
+}
+
 for tool in swift xcodebuild xcodegen python3; do
     command -v "$tool" >/dev/null || { print_error "$tool not found."; exit 1; }
 done
@@ -195,7 +218,10 @@ export SIM_USE_E2E_DEVICE_PROMPTS="$WORK/prompts"
 : > "$SIM_USE_E2E_DEVICE_PROMPTS"
 tail -f "$SIM_USE_E2E_DEVICE_PROMPTS" >&2 &
 PROMPTER=$!
-if swift test --skip-build --no-parallel --filter "${FILTER:-$SUITES}"; then
+STATUS=0
+swift test --skip-build --no-parallel --filter "${FILTER:-$SUITES}" --event-stream-output-path "$WORK/events.jsonl" --event-stream-version 0 || STATUS=$?
+summarize || print_warning "Could not count the results."
+if [[ "$STATUS" == 0 ]]; then
     print_success "The device tests passed."
 else
     print_error "The device tests failed."
