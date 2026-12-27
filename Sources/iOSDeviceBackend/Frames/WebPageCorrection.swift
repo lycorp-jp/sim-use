@@ -17,13 +17,12 @@ struct WebPageCorrection {
     typealias Node = FrameTreeReader.Node
     typealias ElementID = FrameTreeReader.ElementID
 
-    /// The most elements with a request for their frame in one read.
+    /// The most requests of this step in one read, for all pages together. The
+    /// complete read of the added elements comes after it.
     static let limit = 400
     /// The search in reading order stops when so many elements in sequence are
     /// above or below the view. So a long page costs no more than a short one.
     static let reach = 12
-    /// The most web views in one read.
-    static let maxPages = 4
 
     /// The numbers of the attributes on the device.
     enum Attribute {
@@ -58,29 +57,30 @@ struct WebPageCorrection {
     init(session: TranslatorSession) { self.session = session }
 
     /// Removes the result of each listed element that is not on the screen, and
-    /// appends the elements that the device did not list. The first node is the
-    /// app. Nil when the list was right.
-    mutating func correct(_ nodes: inout [Node], seen: inout Set<ElementID>) async throws -> DeviceReadReport.WebPage? {
+    /// appends the elements that the device did not list. The first node is the app.
+    mutating func correct(_ nodes: inout [Node], seen: inout Set<ElementID>) async throws -> DeviceReadReport.WebPage {
         let parents = Set(nodes.map(\.parent))
-        let leaves = nodes.indices.filter { !parents.contains($0) }
-        var open = leaves.filter { nodes[$0].isWeb }
-        if open.isEmpty, let page = try await unlistedPage(in: nodes[0].element, listed: leaves.map { nodes[$0].frame }) {
-            try await correct(&nodes, listed: [], of: page, seen: &seen)
+        var open = nodes.indices.dropFirst().filter { nodes[$0].isWeb && !parents.contains($0) }
+        var places: [CGRect] = []
+        while let first = open.first, let page = try await page(with: nodes[first].element) {
+            places.append(page.frame)
+            try await correct(&nodes, open: &open, of: page, seen: &seen)
+            guard open.first != first else { break }
         }
-        for _ in 0..<Self.maxPages {
-            guard let first = open.first, let page = try await page(with: nodes[first].element) else { break }
-            let ids = Set(page.elements.map(ElementID.init))
-            let listed = open.filter { ids.contains(ElementID(nodes[$0].element)) }
-            guard !listed.isEmpty else { break }
-            open.removeAll(where: Set(listed).contains)
-            if page.isMoved { try await correct(&nodes, listed: listed, of: page, seen: &seen) }
+        for page in try await otherPages(in: nodes[0].element, except: places) {
+            try await correct(&nodes, open: &open, of: page, seen: &seen)
         }
         // The place of these elements could not be checked.
         if !open.isEmpty { report.isComplete = false }
-        return report == .init() ? nil : report
+        return report
     }
 
-    private mutating func correct(_ nodes: inout [Node], listed: [Int], of page: Page, seen: inout Set<ElementID>) async throws {
+    /// `open` has the listed elements whose page was not found yet.
+    private mutating func correct(_ nodes: inout [Node], open: inout [Int], of page: Page, seen: inout Set<ElementID>) async throws {
+        let ids = Set(page.elements.map(ElementID.init))
+        let listed = open.filter { ids.contains(ElementID(nodes[$0].element)) }
+        open.removeAll(where: Set(listed).contains)
+        guard page.isMoved, !page.elements.isEmpty else { return }
         var known = Dictionary(listed.map { (ElementID(nodes[$0].element), nodes[$0].frame) }, uniquingKeysWith: { first, _ in first })
         for index in listed where !page.shows(nodes[index].frame) {
             nodes[index].result = nil
@@ -89,7 +89,6 @@ struct WebPageCorrection {
         let parent = listed.first.map { nodes[$0].parent } ?? 0
         for index in try await visible(in: page, known: &known) where seen.insert(ElementID(page.elements[index])).inserted {
             nodes.append(Node(element: page.elements[index], parent: parent))
-            report.added += 1
         }
     }
 
@@ -104,16 +103,7 @@ struct WebPageCorrection {
             let near = Set((starts + indexes(where: page.isLevel)).flatMap { max($0 - Self.reach, 0)...min($0 + Self.reach, ids.count - 1) })
             let unknown = near.filter { known[ids[$0]] == nil }.sorted()
             guard !unknown.isEmpty else { break }
-            guard requests < Self.limit else {
-                report.isComplete = false
-                break
-            }
-            let checked = unknown.prefix(Self.limit - requests)
-            for (index, frame) in zip(checked, try await frames(of: checked.map { page.elements[$0] })) {
-                if frame == nil { report.isComplete = false }
-                known[ids[index]] = frame ?? .zero
-            }
-            requests += checked.count
+            for (index, frame) in zip(unknown, try await frames(of: unknown.map { page.elements[$0] })) { known[ids[index]] = frame }
         }
         return indexes(where: page.shows)
     }
@@ -123,51 +113,72 @@ struct WebPageCorrection {
         var (low, high) = (0, page.elements.count - 1)
         while low < high {
             let middle = (low + high) / 2
-            let frame = try await frames(of: [page.elements[middle]])[0] ?? .zero
+            let frame = try await frames(of: [page.elements[middle]])[0]
             known[ElementID(page.elements[middle])] = frame
-            requests += 1
             if frame.maxY > page.frame.minY { high = middle } else { low = middle + 1 }
         }
         return low
     }
 
-    private func page(with element: AXPTranslationObject) async throws -> Page? {
-        guard let container = try await session.guestAttribute(Attribute.container, of: element) as? AXPTranslationObject,
-              let frame = try await frames(of: [container])[0], !frame.isEmpty else { return nil }
-        return Page(frame: frame, elements: try await allElements(of: container))
+    private mutating func page(with element: AXPTranslationObject) async throws -> Page? {
+        guard let container = try await attribute(Attribute.container, of: element) as? AXPTranslationObject else { return nil }
+        let frame = try await frames(of: [container])[0]
+        return frame.isEmpty ? nil : Page(frame: frame, elements: try await allElements(of: container))
     }
 
     /// A page without any element in the wrong rectangle is not in the list at all.
-    private func unlistedPage(in app: AXPTranslationObject, listed: [CGRect]) async throws -> Page? {
-        let containers = try await session.guestAttribute(Attribute.containers, of: app) as? [AXPTranslationObject] ?? []
-        for (container, frame) in zip(containers, try await frames(of: containers)) {
-            guard let frame, !frame.isEmpty else { continue }
-            let page = Page(frame: frame, elements: [])
-            guard page.isMoved, !listed.contains(where: page.shows) else { continue }
+    private mutating func otherPages(in app: AXPTranslationObject, except places: [CGRect]) async throws -> [Page] {
+        let containers = try await attribute(Attribute.containers, of: app) as? [AXPTranslationObject] ?? []
+        var pages: [Page] = []
+        for (container, frame) in zip(containers, try await frames(of: containers)) where !frame.isEmpty && !places.contains(frame) {
+            // The list of a view at the corner is right.
+            guard Page(frame: frame, elements: []).isMoved else { continue }
             let elements = try await allElements(of: container)
             // Another process owns the elements of a web page.
-            guard let first = elements.first(where: { $0.pid != app.pid }) else { continue }
-            try session.requestValues([.traits], of: first)
-            if let values = try await session.nextValues(), ElementValues.isWebContent(values) { return Page(frame: frame, elements: elements) }
+            guard let first = elements.first(where: { $0.pid != app.pid }), try await isWebContent(first) else { continue }
+            pages.append(Page(frame: frame, elements: elements))
         }
-        return nil
+        return pages
     }
 
-    private func allElements(of element: AXPTranslationObject) async throws -> [AXPTranslationObject] {
-        try await session.guestAttribute(Attribute.allElements, of: element) as? [AXPTranslationObject] ?? []
+    // MARK: Requests
+
+    /// Counts the requests. Without this number, the page can have more elements.
+    private mutating func take(_ count: Int) -> Int {
+        let allowed = min(count, Self.limit - requests)
+        if allowed < count { report.isComplete = false }
+        requests += allowed
+        return allowed
     }
 
-    /// Nil for an element without an answer.
-    private func frames(of elements: [AXPTranslationObject]) async throws -> [CGRect?] {
-        var frames: [CGRect?] = []
+    private mutating func attribute(_ number: Int, of element: AXPTranslationObject) async throws -> Any? {
+        take(1) == 1 ? try await session.guestAttribute(number, of: element) : nil
+    }
+
+    private mutating func allElements(of element: AXPTranslationObject) async throws -> [AXPTranslationObject] {
+        try await attribute(Attribute.allElements, of: element) as? [AXPTranslationObject] ?? []
+    }
+
+    private mutating func isWebContent(_ element: AXPTranslationObject) async throws -> Bool {
+        guard take(1) == 1 else { return false }
+        try session.requestValues([.traits], of: element)
+        return try await session.nextValues().map(ElementValues.isWebContent) ?? false
+    }
+
+    /// Zero for an element that does not answer, or is after the limit.
+    private mutating func frames(of elements: [AXPTranslationObject]) async throws -> [CGRect] {
+        let allowed = take(elements.count)
+        var frames: [CGRect] = []
         var sent = 0
-        while frames.count < elements.count {
-            while sent < elements.count, sent - frames.count < FrameTreeReader.window {
+        while frames.count < allowed {
+            while sent < allowed, sent - frames.count < FrameTreeReader.window {
                 try session.requestValues([.frame], of: elements[sent])
                 sent += 1
             }
-            frames.append(try await session.nextValues().map(ElementValues.frame))
+            let values = try await session.nextValues()
+            if values == nil { report.isComplete = false }
+            frames.append(values.map(ElementValues.frame) ?? .zero)
         }
-        return frames
+        return frames + Array(repeating: .zero, count: elements.count - allowed)
     }
 }

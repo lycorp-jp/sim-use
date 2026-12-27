@@ -44,9 +44,11 @@ An element is in the view when more than 2 points of it are inside. This is the
 rule of iOS: in the right list of iOS 27.2.1, an element with 3 points in the
 view was there, and one with 2 points was not.
 
-When no element of a web page is listed, the page itself can be missing. Then
-attribute 5061 gives the scroll views and bars of the app. One that is not at the
-corner and has no listed element inside is asked for its elements.
+A page can also be missing as a whole, alone or beside a listed page. So attribute
+5061 gives the scroll views and bars of the app. Each one that is not at the corner,
+and is not a page of step 1, is asked for its elements. A page has elements of
+another process with the trait `WebContent`. No attribute of the view itself tells
+that it shows a page, and a native element can float above it.
 
 These numbers are attributes of iOS, not of the translation framework. The
 request is the same that the simulator uses for its flat lists.
@@ -60,17 +62,19 @@ beside the view, such as a hidden part of a horizontal scroll view, does not
 stop it. When no element is level with the view, a binary search finds the
 start.
 
-**Limit.** One read asks for at most 400 frames, plus about 12 for the binary
-search, and corrects at most 4 web views. All web views share the limit.
+**Limit.** This step sends at most 400 requests in one read, of all kinds and for
+all web views together. After it, the elements that it adds are read completely,
+with one request for each.
 
 ### When the page is not complete
 
 `deviceRead.webPage` in `--json` has the numbers of `added` and `removed`
-elements, and `isComplete`. It is absent when nothing was changed.
+elements, and `isComplete`. It is absent when nothing was changed. An element that
+goes away before it is read completely is not in `added`.
 
 `isComplete` is false, and the output has the advisory `web_page_incomplete`,
-when the limit is reached, when an element does not answer, or when the place of
-the page is not known. When the correction fails, the result is the list of the
+when the limit is reached, when an element does not answer, or when a listed
+element belongs to no known page. When the correction fails, the result is the list of the
 device.
 
 ## Cost
@@ -116,4 +120,4 @@ element. 6 of them took 5 to 6 s, the others less than 5 s.
 | Ask for the place of the view and select again. | It is the rule of iOS itself, so nothing is guessed. |
 | No grid of hit-tests. | It needs 150 to 400 requests, and WebKit answers an empty place with a near element. |
 | Do not read all frames of the page. | 4,001 elements took 8 s on the iPhone and 15 s on the iPad. |
-| One small request also on a screen without a web page. | Without it, a page that is not listed at all stays missing without a word. |
+| Some small requests also on a screen without a web page. | Without it, a page that is not listed at all stays missing without a word. |
