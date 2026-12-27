@@ -950,6 +950,7 @@ A command that cannot send its input safely sends nothing and fails. With `--jso
 | `web_page_incomplete` | Not all elements of a web page could be checked, so `tap` on an element could choose the wrong one of two with the same name. Tap again, or use `tap --point`. |
 | `target_changed` | The element that `--value` selected got a different value before the touch. |
 | `device_unreadable`, `input_failed` | The device did not answer, or refused the input. |
+| `device_service_stuck` | The accessibility service of the device did not answer. The `hint` says how to recover. |
 | `unsupported_host`, `helper_missing`, `version_mismatch` | This Mac or this installation of sim-use cannot send input. |
 | `outcome_unknown` | The input was possibly sent. Look at the screen before you send it again. |
 

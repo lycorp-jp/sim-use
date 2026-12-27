@@ -157,10 +157,15 @@ the screen is read, thus before an input.
 
 ## The service of the device can stop to answer
 
-This is a fault of iOS, and it is also in the version before this change. It
-occurred in 2 of 3 complete runs of the device tests on the iPad, each time at the
-start of the tests for `tap` on an element. Every command then fails with
-`device_service_stuck`, and nothing is sent.
+This is a fault of iOS (iPadOS 26.7.4). Every command then fails with
+`device_service_stuck`, and nothing is sent. It is not new with this change:
+
+| What ran on the iPad | Before this change (#327) | With this change |
+| --- | --- | --- |
+| The device tests for reads and then for `tap`: `ui` of Settings, and directly after it a different app | 1 of 1 run | 2 of 3 runs |
+| `ui`, `button home`, and `ui` after 12 s: Settings, and a page with 400 buttons | 0 of 20 | 0 of 20 |
+| `ui`, a tap that opens Settings, and `ui` after 12 s | 0 of 10 | 0 of 10 |
+| `ui` of a long article of Wikipedia, Settings in front, and `ui` after 20 s | 0 of 2, but the service crashed each time | not measured |
 
 **Cause.** 0.75 s after a session starts, the service (`axauditd`) starts to read the
 whole tree of the app by itself. The end of the session does not stop this. In the
@@ -177,11 +182,13 @@ can still ask an app for its elements after a different app came to the front:
   starts the service again.
 
 **Recovery.** When the suspended app comes to the front again, the service gets its
-answer and goes on at once. `SIGKILL` for the service also helps.
+answer and goes on at once: this helped each of the 2 times that it was tried.
+`SIGKILL` for the service also helps.
 
 **What does not help.** One more `true` before the `false` stops the work, but it also
 starts the 0.75 s again. sim-use does not stop the service by itself, because other
-programs can use it.
+programs can use it. The device test that reads Settings waits 5 s before it opens a
+different app.
 
 ## Decisions
 
