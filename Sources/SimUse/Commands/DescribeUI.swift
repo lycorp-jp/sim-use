@@ -162,17 +162,30 @@ struct DescribeUI: SimUseExecutableCommand {
             let snapshotId = point == nil ? Self.writePhysicalAliases(screen, udid: device.resolved) : nil
             return try Self.physicalExecutionResult(from: screen, includeRaw: jsonOutput && !noRaw, snapshotId: snapshotId)
         } catch let unavailable as DeviceScreenReader.Unavailable {
-            guard point == nil else {
-                throw TargetCapabilityError.physicalIOS(
-                    verb: "describe-ui --point",
-                    reason: "it needs the positions of the elements. \(unavailable.reason).",
-                    alternative: "Run `sim-use ui --device \(device.resolved)` and read the full outline; elements are addressed by `#<id>` or label."
-                )
+            return try await Self.withoutPositions(unavailable, point: point, udid: device.resolved) {
+                try await IOSDeviceCommand.UI.performUI(udid: device.resolved)
             }
-            return Self.physicalExecutionResult(
-                from: try await IOSDeviceCommand.UI.performUI(udid: device.resolved),
-                reason: unavailable.reason,
-                hint: unavailable.isServiceStuck ? unavailable.hint : nil)
+        }
+    }
+
+    /// The result of the older reader, or the reason that also tells how to recover.
+    static func withoutPositions(
+        _ unavailable: DeviceScreenReader.Unavailable, point: CoordinatePair?, udid: String,
+        audit: () async throws -> IOSDeviceCommand.UI.ExecutionResult
+    ) async throws -> ExecutionResult {
+        guard point == nil else {
+            if unavailable.isFault { throw unavailable.failure }
+            throw TargetCapabilityError.physicalIOS(
+                verb: "describe-ui --point",
+                reason: "it needs the positions of the elements. \(unavailable.reason).",
+                alternative: "Run `sim-use ui --device \(udid)` and read the full outline; elements are addressed by `#<id>` or label."
+            )
+        }
+        do {
+            return physicalExecutionResult(
+                from: try await audit(), reason: unavailable.reason, hint: unavailable.isServiceStuck ? unavailable.hint : nil)
+        } catch where unavailable.isServiceStuck {
+            throw unavailable.failure
         }
     }
 

@@ -157,8 +157,10 @@ the screen is read, thus before an input.
 
 ## The service of the device can stop to answer
 
-This is a fault of iOS (iPadOS 26.7.4). Every command then fails with
-`device_service_stuck`, and nothing is sent. It is not new with this change:
+This is a fault of iOS (iPadOS 26.7.4). A command that must read the screen first then
+fails with `device_service_stuck`, and an action of this type sends nothing. An action
+that needs no read before its input, such as `tap --point` or `button home`, is sent,
+and only its result is not known. The fault is not new with this change:
 
 | What ran on the iPad | Before this change (#327) | With this change |
 | --- | --- | --- |
@@ -183,7 +185,9 @@ can still ask an app for its elements after a different app came to the front:
 
 **Recovery.** When the suspended app comes to the front again, the service gets its
 answer and goes on at once: this helped each of the 2 times that it was tried.
-`SIGKILL` for the service also helps.
+`SIGKILL` for the service also helps. The message says "10 seconds" to leave time for
+the rest of the tree. It also says to go back and look at `ui` before an action is
+repeated: the other app can have an element with the same name.
 
 **What does not help.** One more `true` before the `false` stops the work, but it also
 starts the 0.75 s again. sim-use does not stop the service by itself, because other

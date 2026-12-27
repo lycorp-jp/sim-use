@@ -50,7 +50,7 @@ public enum DeviceScreenReader {
 
         public var hint: String {
             isServiceStuck
-                ? "Open the app that was in front before this one, so that the service can go on, then run the command again. If this does not help, see \"Positions in ui\" in the README."
+                ? "Open the app that was in front before this one for 10 seconds, so that the service can go on. Then open the app that you want again, and look at its `ui` before you repeat an action. If this does not help, see \"Positions in ui\" in the README."
                 : "Run the command again."
         }
     }

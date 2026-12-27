@@ -185,6 +185,34 @@ struct PhysicalDeviceRoutingTests {
 
     // MARK: - Result shapes
 
+    private struct AuditFailure: Error {}
+
+    private func error(_ unavailable: DeviceScreenReader.Unavailable, point: CoordinatePair? = nil) async -> Error? {
+        await #expect(throws: (any Error).self) {
+            try await DescribeUI.withoutPositions(unavailable, point: point, udid: Self.physical) { throw AuditFailure() }
+        }
+    }
+
+    @Test("ui keeps the way to recover when no other read gives a result")
+    func describeUIServiceStuck() async throws {
+        let stuck = DeviceScreenReader.Unavailable(didNotStart: TranslatorSessionError.noAnswer)
+        for point in [nil, CoordinatePair(x: 10, y: 20)] {
+            let failure = await error(stuck, point: point) as? DeviceReadError
+            #expect(failure?.code == "device_service_stuck")
+            #expect(failure?.hint?.contains("look at its `ui` before you repeat an action") == true)
+        }
+        // Another fault of the device is no missing capability.
+        let fault = DeviceScreenReader.Unavailable(reason: "The connection ended", isFault: true)
+        #expect((await error(fault, point: .init(x: 10, y: 20)) as? DeviceReadError)?.code == "device_unreadable")
+        #expect(await error(fault) is AuditFailure)
+        // A version of iOS without the read is one.
+        #expect(await error(.init(reason: "iOS 18"), point: .init(x: 10, y: 20)) is TargetCapabilityError)
+
+        let audit = IOSDeviceCommand.UI.ExecutionResult(outline: "", rows: [], elements: 0, nodes: 0, elapsedMs: 1)
+        let result = try await DescribeUI.withoutPositions(stuck, point: nil, udid: Self.physical) { audit }
+        #expect(result.commandAdvisory?.message.contains(stuck.hint) == true)
+    }
+
     @Test("the physical describe-ui envelope states its restricted shape")
     func describeUIPhysicalShape() throws {
         let device = IOSDeviceCommand.UI.ExecutionResult(
