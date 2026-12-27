@@ -12,12 +12,15 @@ import Testing
 
 /// The accessibility service of a device, on the other end of a socket pair.
 private final class FakeDevice: @unchecked Sendable {
-    enum Behaviour { case answers, closesAtFirstRequest, closesAfter(Int), isSilent }
+    enum Behaviour { case answers, closesAtFirstRequest, closesAfter(Int), isSilent, staysOpen }
 
     /// The label, the children and the frame of each element. Element 1 is the app.
     var elements: [UInt64: (label: Any, children: [UInt64])] = [:]
+    /// Elements with an answer that is not a list of values.
+    var malformed: Set<UInt64> = []
     private let log = OSAllocatedUnfairLock(initialState: [String]())
-    var calls: [String] { log.withLock { $0 } }
+    /// The start and the end of each session.
+    var sessions: [String] { log.withLock { $0 } }
 
     static func element(_ id: UInt64) -> AXPTranslationObject {
         let element = AXPTranslationObject()!
@@ -33,12 +36,15 @@ private final class FakeDevice: @unchecked Sendable {
         Thread.detachNewThread { [self] in
             defer { close(device) }
             var requests = 0
-            while let (header, event) = Self.receive(device) {
-                log.withLock { $0.append(event.selector) }
+            while let event = Self.receive(device) {
                 switch event.selector {
                 case "clientNeedsAccessibility:":
                     let needs = event.arguments.first.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSNumber.self, from: $0) }
-                    if needs?.boolValue == false { return }
+                    log.withLock { $0.append(needs?.boolValue == true ? "start" : "end") }
+                    if needs?.boolValue == false {
+                        if case .staysOpen = behaviour { continue }
+                        return
+                    }
                     // The device also makes calls that it wants a reply to.
                     _ = Self.send(Self.call("hostShouldKnow:", [], identifier: 90, expectsReply: true), device)
                 case "processDataFromHost:":
@@ -52,7 +58,6 @@ private final class FakeDevice: @unchecked Sendable {
                     guard let answer = answer(event), Self.send(answer, device) else { return }
                 default: break
                 }
-                _ = header
             }
         }
         return pair[0]
@@ -67,7 +72,7 @@ private final class FakeDevice: @unchecked Sendable {
         response.setValue(request.requestType, forKey: "associatedRequestType")
         if request.requestType == TranslatorArchive.RequestType.multipleAttributes.rawValue {
             let id = request.translation.objectID
-            response.resultData = elements[id].map { element in
+            response.resultData = malformed.contains(id) ? "?" as NSString : elements[id].map { element in
                 [
                     21: NSValue(rect: CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
                     33: element.label, 8: element.children.map(Self.element), 27: true,
@@ -90,14 +95,14 @@ private final class FakeDevice: @unchecked Sendable {
         return data.withUnsafeBytes { write(descriptor, $0.baseAddress!, data.count) } == data.count
     }
 
-    private static func receive(_ descriptor: Int32) -> (DTXFraming.Header, DTXFraming.Event)? {
+    private static func receive(_ descriptor: Int32) -> DTXFraming.Event? {
         func read(_ count: Int) -> Data? {
             var data = Data(count: count)
             return data.withUnsafeMutableBytes { recv(descriptor, $0.baseAddress!, count, MSG_WAITALL) } == count ? data : nil
         }
         while let header = read(DTXFraming.headerSize).flatMap(DTXFraming.Header.init(decoding:)), let payload = read(Int(header.length)) {
             // A reply to a call of the device is not a call.
-            if !header.isReply { return (try? DTXFraming.decodeEvent(payload)).map { (header, $0) } }
+            if !header.isReply { return try? DTXFraming.decodeEvent(payload) }
         }
         return nil
     }
@@ -130,9 +135,7 @@ struct DeviceScreenReaderTests {
         #expect(tree["type"] as? String == "Application")
         let first = try #require((tree["children"] as? [[String: Any]])?.first)
         #expect(first["frame"] as? [String: CGFloat] == ["x": 0, "y": 100, "width": 100, "height": 40])
-        // The last call ends the session on the device.
-        #expect(device.calls.last == "clientNeedsAccessibility:")
-        #expect(device.calls.filter { $0 == "clientNeedsAccessibility:" }.count == 2)
+        #expect(device.sessions == ["start", "end"])
     }
 
     @Test("an element that goes away during the read is left out", .timeLimit(.minutes(1)))
@@ -166,12 +169,35 @@ struct DeviceScreenReaderTests {
         await #expect { try await read(device, .closesAfter(2)) } throws: { ($0 as? DeviceReadError)?.code == "device_read_failed" }
     }
 
-    @Test("a device that does not answer ends the wait", .timeLimit(.minutes(1)))
+    @Test("a device that does not answer ends the wait, and is told that the session ends", .timeLimit(.minutes(1)))
     func silent() async throws {
-        let session = try TranslatorSession(descriptor: FakeDevice().connect(.isSilent), answerTime: .milliseconds(200))
+        let device = FakeDevice()
+        let session = try TranslatorSession(descriptor: device.connect(.isSilent), answerTime: .milliseconds(200))
         try session.start()
         await #expect(throws: TranslatorSessionError.noAnswer) { try await session.frontmostApplication() }
         await session.finish()
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("the end of a session does not wait long for a device that keeps the connection", .timeLimit(.minutes(1)))
+    func staysOpen() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        let session = try TranslatorSession(descriptor: device.connect(.staysOpen), closeTime: .milliseconds(200))
+        try session.start()
+        #expect(try await session.frontmostApplication() != nil)
+        let time = await ContinuousClock().measure { await session.finish() }
+        #expect(time < .seconds(2), "\(time)")
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("an answer that is not a list of values stops the read, which is not tried again", .timeLimit(.minutes(1)))
+    func malformed() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", [])]
+        device.malformed = [3]
+        await #expect { try await read(device) } throws: { ($0 as? DeviceReadError)?.code == "device_read_failed" }
+        #expect(device.sessions == ["start", "end"])
     }
 
     // MARK: Values
@@ -181,6 +207,27 @@ struct DeviceScreenReaderTests {
         override init() {}
         init?(coder: NSCoder) { Self.isMade = true }
         func encode(with coder: NSCoder) {}
+    }
+
+    @Test("an element without a real position has an empty frame, and can be written as JSON", arguments: [
+        CGRect.null, CGRect(x: 1, y: 1, width: CGFloat.nan, height: 1), CGRect(x: 0, y: -CGFloat.infinity, width: 1, height: 1),
+    ])
+    func infiniteFrame(frame: CGRect) {
+        let element = ElementValues.dictionary(
+            [.frame: NSValue(rect: frame), .activationPoint: NSValue(point: CGPoint(x: CGFloat.infinity, y: 1))],
+            pid: 7, activationPoint: true, includeRaw: true)
+        #expect(element["frame"] as? [String: CGFloat] == ["x": 0, "y": 0, "width": 0, "height": 0])
+        #expect(element["activation_point"] as? [String: CGFloat] == ["x": 0, "y": 0])
+        #expect(JSONSerialization.isValidJSONObject(element))
+    }
+
+    @Test("an archive that cannot be read is an error")
+    func brokenArchive() throws {
+        try #require(TranslatorArchive.isAvailable)
+        #expect(throws: (any Error).self) { try TranslatorArchive.answer(Data("?".utf8)) }
+        // A property list without the parts of an archive.
+        let list = try PropertyListSerialization.data(fromPropertyList: ["a": 1], format: .binary, options: 0)
+        #expect(throws: (any Error).self) { try TranslatorArchive.answer(list) }
     }
 
     @Test("a value of an unknown class is not made, and the other values stay")

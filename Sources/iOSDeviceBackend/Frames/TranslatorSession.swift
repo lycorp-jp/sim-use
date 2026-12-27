@@ -14,27 +14,35 @@ final class TranslatorSession {
     private let connection: DTXConnection
     private let descriptor: Int32
     private var events: AsyncThrowingStream<Data, Error>.Iterator
+    /// Ends when the connection closes.
+    private let closed: AsyncStream<Never>
     private let answerTime: Duration
+    private let closeTime: Duration
     private let deadline: OSAllocatedUnfairLock<ContinuousClock.Instant>
     private let watchdog: Task<Void, Error>
 
     /// Takes over `descriptor`. `finish` must follow.
-    init(descriptor: Int32, answerTime: Duration = .seconds(10)) throws {
+    init(descriptor: Int32, answerTime: Duration = .seconds(10), closeTime: Duration = .seconds(2)) throws {
         let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+        let (closed, closing) = AsyncStream<Never>.makeStream()
         let connection = try DTXConnection(borrowing: descriptor) { event in
             switch event {
             case .success(let event):
                 if event.selector == "processDataFromRemoteDevice:", let archive = event.arguments.first { continuation.yield(archive) }
-            case .failure(let error): continuation.finish(throwing: error)
+            case .failure(let error):
+                continuation.finish(throwing: error)
+                closing.finish()
             }
         }
         let deadline = OSAllocatedUnfairLock(initialState: ContinuousClock.now + answerTime)
-        (self.descriptor, self.connection, self.answerTime, self.deadline) = (descriptor, connection, answerTime, deadline)
+        (self.descriptor, self.connection, self.deadline, self.closed) = (descriptor, connection, deadline, closed)
+        (self.answerTime, self.closeTime) = (answerTime, closeTime)
         events = stream.makeAsyncIterator()
         watchdog = Task {
             while true {
                 let end = deadline.withLock { $0 }
-                guard end > .now else { return connection.close(because: TranslatorSessionError.noAnswer) }
+                // The connection stays open: `finish` still has to send the end.
+                guard end > .now else { return continuation.finish(throwing: TranslatorSessionError.noAnswer) }
                 try await Task.sleep(until: end)
             }
         }
@@ -49,11 +57,16 @@ final class TranslatorSession {
     /// Without this end, the device goes on with its own dump of the tree, and
     /// does not answer the next session for more than 10 seconds.
     func finish() async {
-        deadline.withLock { $0 = .now + .seconds(2) }
-        if (try? connection.post("clientNeedsAccessibility:", arguments: [.bool(false)])) != nil {
-            while (try? await events.next()) != nil {}
-        }
         watchdog.cancel()
+        if (try? connection.post("clientNeedsAccessibility:", arguments: [.bool(false)])) != nil {
+            // The device closes the connection when it is done.
+            let limit = Task { [connection, closeTime] in
+                try await Task.sleep(for: closeTime)
+                connection.close()
+            }
+            for await _ in closed {}
+            limit.cancel()
+        }
         await connection.finish()
         close(descriptor)
     }
@@ -75,7 +88,8 @@ final class TranslatorSession {
 
     /// The answer to the oldest open `requestValues`; nil when the element is gone.
     func nextValues() async throws -> ElementValues.Values? {
-        guard let result = try await answer(.multipleAttributes) as? [NSNumber: Any] else { return nil }
+        guard let answer = try await answer(.multipleAttributes) else { return nil }
+        guard let result = answer as? [NSNumber: Any] else { throw TranslatorSessionError.unknownAnswer }
         return Dictionary(uniqueKeysWithValues: result.compactMap { number, value in
             ElementAttribute(rawValue: number.uint64Value).map { ($0, value) }
         })
@@ -99,11 +113,13 @@ final class TranslatorSession {
 enum TranslatorSessionError: Error, LocalizedError {
     case noAnswer
     case wrongAnswer
+    case unknownAnswer
 
     var errorDescription: String? {
         switch self {
         case .noAnswer: "the accessibility service of the device did not answer"
         case .wrongAnswer: "the accessibility service of the device gave an answer to a different request"
+        case .unknownAnswer: "the accessibility service of the device gave an answer with an unknown format"
         }
     }
 }

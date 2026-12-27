@@ -39,7 +39,8 @@ package enum ElementValues {
             "type": json(type),
         ]
         if activationPoint {
-            let point = (values[.activationPoint] as? NSValue)?.pointValue ?? .zero
+            var point = (values[.activationPoint] as? NSValue)?.pointValue ?? .zero
+            if !point.x.isFinite || !point.y.isFinite { point = .zero }
             result["activation_point"] = ["x": point.x, "y": point.y]
         }
         guard includeRaw else { return result }
@@ -53,8 +54,11 @@ package enum ElementValues {
         return result
     }
 
+    /// Zero for an element without a place, such as `CGRect.null`. JSON has no infinite numbers.
     package static func frame(in values: Values) -> CGRect {
-        (values[.frame] as? NSValue)?.rectValue ?? .zero
+        guard let frame = (values[.frame] as? NSValue)?.rectValue,
+              [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite) else { return .zero }
+        return frame
     }
 
     /// The description that the app gives, or that of AppKit for the role.

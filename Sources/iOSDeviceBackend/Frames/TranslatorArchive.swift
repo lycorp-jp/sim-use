@@ -46,13 +46,15 @@ enum TranslatorArchive {
         decoder.requiresSecureCoding = false
         decoder.decodingFailurePolicy = .setErrorAndReturn
         defer { decoder.finishDecoding() }
-        let plist = try PropertyListSerialization.propertyList(from: archive, format: nil) as? [String: Any]
-        for object in plist?["$objects"] as? [Any] ?? [] {
+        // Without this list the decoder has no limit, so there is no answer.
+        guard let plist = try PropertyListSerialization.propertyList(from: archive, format: nil) as? [String: Any],
+              let objects = plist["$objects"] as? [Any] else { throw DTXError.undecodableValue }
+        for object in objects {
             guard let name = (object as? [String: Any])?["$classname"] as? String, !allowedClasses.contains(name) else { continue }
             decoder.setClass(UnknownObject.self, forClassName: name)
         }
         let value = decoder.decodeObject(forKey: NSKeyedArchiveRootObjectKey)
-        if value == nil, let error = decoder.error { throw error }
+        if let error = decoder.error { throw error }
         return value
     }
 

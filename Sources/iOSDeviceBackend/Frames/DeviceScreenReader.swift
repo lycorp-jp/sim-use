@@ -111,8 +111,12 @@ public enum DeviceScreenReader {
         let (tree, reconnected) = try await tree(point: point, includeRaw: includeRaw) {
             try RemoteServiceDirectory.connect(address: address, port: port)
         }
+        guard JSONSerialization.isValidJSONObject([tree]), let elements = try? JSONSerialization.data(withJSONObject: [tree]) else {
+            throw DeviceReadError(
+                code: "device_read_failed", errorDescription: "The screen has a value that cannot be written as JSON.", hint: nil)
+        }
         return Snapshot(
-            elements: try JSONSerialization.data(withJSONObject: [tree]), orientation: state.screen?.orientation,
+            elements: elements, orientation: state.screen?.orientation,
             report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil))
     }
 
