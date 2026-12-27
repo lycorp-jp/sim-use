@@ -48,7 +48,7 @@ public enum IOSDeviceInput {
             }
             // It could not start, and nothing was sent.
         }
-        let result = try await run(helper, arguments: [DeviceInputProtocol.version, "send", json], timeout: timeout)
+        let result = try await run(helper, request: Data(json.utf8), timeout: timeout)
         let reply = try? JSONDecoder().decode(DeviceInputReply.self, from: result.output)
         if let failure = reply?.failure { throw IOSDeviceInputError(failure) }
         // Only a complete confirmation is a success. The helper of another
@@ -92,11 +92,20 @@ public enum IOSDeviceInput {
     }
 
     private static func run(
-        _ executable: URL, arguments: [String], timeout: Duration
+        _ executable: URL, request: Data, timeout: Duration
     ) async throws -> (output: Data, isSuccess: Bool, ending: String) {
         let process = Process()
         process.executableURL = executable
-        process.arguments = arguments
+        process.arguments = [DeviceInputProtocol.version, "send", "-"]
+        // A sequence of key codes discloses the text just as an argument would.
+        // Fill a small pipe before launch so an early exit cannot raise SIGPIPE.
+        guard request.count <= 4096 else {
+            throw IOSDeviceInputError(DeviceInputFailure(.usage, "The input request is too large. Nothing was sent."))
+        }
+        let input = Pipe()
+        try input.fileHandleForWriting.write(contentsOf: request)
+        try input.fileHandleForWriting.close()
+        process.standardInput = input.fileHandleForReading
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

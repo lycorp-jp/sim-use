@@ -8,6 +8,7 @@ public struct DeviceInputRequest: Codable, Equatable, Sendable {
         case tap(DevicePoint, hold: Double?)
         case swipe(from: DevicePoint, to: DevicePoint, duration: Double, delta: Double)
         case home
+        case keyboard(DeviceKeyboard)
     }
 
     public let udid: String
@@ -22,7 +23,7 @@ public struct DeviceInputRequest: Codable, Equatable, Sendable {
         switch input {
         case .tap(let point, _): [point]
         case .swipe(let start, let end, _, _): [start, end]
-        case .home: []
+        case .home, .keyboard: []
         }
     }
 }
