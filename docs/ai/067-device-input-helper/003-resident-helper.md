@@ -82,6 +82,23 @@ for each input), and the trial above agrees with their sum:
 not measured alone. To be much faster, idb must keep its channel between inputs
 (0.41 s and 0.40 s). This change does not do that.
 
+### Measured on a device
+
+The sum above is an estimate, and a real tap does not show the gain. One tap of
+each build in turn, 15 rounds, iPad Pro 11 (iPadOS 26.7.4), old `cd8a899`, new
+`4a28737`:
+
+| Build | Median | Middle half | Slowest |
+| --- | --- | --- | --- |
+| Before this change | 1.85 s | 1.80 to 1.90 s | 1.94 s |
+| The helper stays | 1.85 s | 1.84 to 1.89 s | 1.91 s |
+| `SIM_USE_NO_DAEMON=1` | 1.86 s | 1.84 to 1.90 s | 1.96 s |
+
+By round, the helper that stays took 0.03 s more than the old build (median),
+and more in 10 of 15 rounds. The Mac was also busy with other work. **The change
+does not make a tap faster, and the cost, if there is one, is a few hundredths
+of a second.** Its purpose is that taps are not lost.
+
 ## Tests
 
 - `ResidentInputTests`: the rules, without a device.
