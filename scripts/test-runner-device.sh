@@ -33,14 +33,14 @@ print_error()   { echo -e "${RED}❌ $1${NC}" >&2; }
 
 # Not the identifier of the usual Playground: this script removes the app.
 BUNDLE_ID="com.cameroncooke.SimUsePlayground.device-e2e"
-SUITES="IOSDeviceInputE2ETests"
+SUITES="IOSDeviceInputE2ETests|IOSDeviceReadE2ETests"
 MANUAL=0
 FILTER=""
 
 while [[ $# -gt 0 ]]; do
     case $1 in
         -h|--help) sed -n '4,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        --manual) MANUAL=1; SUITES="IOSDeviceInputE2ETests|IOSDeviceManualE2ETests"; shift ;;
+        --manual) MANUAL=1; SUITES="$SUITES|IOSDeviceManualE2ETests"; shift ;;
         --filter) FILTER="${2:?--filter needs a name}"; shift 2 ;;
         *) print_error "Unknown option: $1"; exit 2 ;;
     esac

@@ -223,7 +223,7 @@ struct DeviceScreenReaderTests {
         }
         // Also when the older read would be used.
         #expect(try code(state(version: "18.5", locked: true)) == "device_locked")
-        #expect(try code(state(transport: "localNetwork")) == "not_wired")
+        #expect(try code(state(transport: "localNetwork")) == "device_not_wired")
     }
 
     @Test("a point goes to the axes of the screen in portrait", arguments: [

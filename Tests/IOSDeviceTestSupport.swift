@@ -36,7 +36,11 @@ enum IOSDeviceE2E {
     struct Scene: Decodable {
         struct Element: Decodable {
             let id: String
+            let name: String
             let frame: [Double]
+            let visible: [Double]?
+            let expect: String
+            let tags: [String]
 
             var center: CGPoint { CGPoint(x: frame[0] + frame[2] / 2, y: frame[1] + frame[3] / 2) }
         }
@@ -113,14 +117,23 @@ enum IOSDeviceE2E {
 
     /// Opens the scene that records touches. The record starts empty.
     static func launch() async throws {
-        let bundle = try variable("SIM_USE_E2E_DEVICE_BUNDLE")
+        try await launch("touch-record")
+        try await waitUntil("the touch scene is open") { try await touches().isEmpty }
+    }
+
+    /// Opens a scene of e2e/baseline, and waits until it has its layout.
+    static func launch(_ name: String) async throws {
+        try await open("\(try variable("SIM_USE_E2E_DEVICE_BUNDLE")) --launch-arg screen=baseline-\(name)")
+        try await Task.sleep(for: .seconds(1.5))
+        _ = try await scene(name)
+    }
+
+    /// `app` is a bundle identifier and the arguments for the app.
+    static func open(_ app: String) async throws {
         _ = try await CommandRunner.run("""
         xcrun devicectl device process launch --terminate-existing --quiet --timeout 30 \
-        --device '\(try variable("DEVICE_UDID"))' -- \(bundle) --launch-arg screen=baseline-touch-record
+        --device '\(try variable("DEVICE_UDID"))' -- \(app)
         """, timeout: 60)
-        try await Task.sleep(for: .seconds(1.5))
-        try await waitUntil("the touch scene is open") { try await touches().isEmpty }
-        _ = try await scene()
     }
 
     private static func file(_ path: String) async throws -> Data {
@@ -145,12 +158,12 @@ enum IOSDeviceE2E {
     }
 
     /// The places of the elements, after the scene has the size of the screen.
-    static func scene() async throws -> Scene {
+    static func scene(_ name: String = "touch-record") async throws -> Scene {
         try await waitUntil("the scene has its layout") {
-            let scene = try JSONDecoder().decode(Scene.self, from: try await file("touch-record/truth.json"))
+            let scene = try JSONDecoder().decode(Scene.self, from: try await file("\(name)/truth.json"))
             return try await interface().size == scene.screen
         }
-        return try JSONDecoder().decode(Scene.self, from: try await file("touch-record/truth.json"))
+        return try JSONDecoder().decode(Scene.self, from: try await file("\(name)/truth.json"))
     }
 
     // MARK: Orientation
