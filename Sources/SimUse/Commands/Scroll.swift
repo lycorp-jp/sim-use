@@ -24,9 +24,7 @@ struct Scroll: SimUseExecutableCommand {
         case .android:
             return try await AndroidScrollUntilCommand.perform(udid: device.resolved, options: options)
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "scroll", reason: "scrolling needs coordinate input.",
-                alternative: "Scroll on the device, then run sim-use ui.")
+            return try await PhysicalScroll.perform(udid: device.resolved, options: options)
         case .iOSSim, .none:
             return try await IOSSimScrollCommand.perform(udid: device.resolved, options: options)
         }

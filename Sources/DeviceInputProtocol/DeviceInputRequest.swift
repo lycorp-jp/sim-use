@@ -7,6 +7,9 @@ public struct DeviceInputRequest: Codable, Equatable, Sendable {
     public enum Input: Codable, Equatable, Sendable {
         case tap(DevicePoint, hold: Double?)
         case swipe(from: DevicePoint, to: DevicePoint, duration: Double, delta: Double)
+        /// Two fingers on a horizontal line. Each starts at `radius` from `center`
+        /// and ends at `radius * scale`.
+        case pinch(center: DevicePoint, radius: Double, scale: Double, duration: Double)
         case home
     }
 
@@ -22,6 +25,8 @@ public struct DeviceInputRequest: Codable, Equatable, Sendable {
         switch input {
         case .tap(let point, _): [point]
         case .swipe(let start, let end, _, _): [start, end]
+        case .pinch(let center, let radius, let scale, _):
+            [center.x - radius * max(1, scale), center.x + radius * max(1, scale)].map { DevicePoint(x: $0, y: center.y) }
         case .home: []
         }
     }

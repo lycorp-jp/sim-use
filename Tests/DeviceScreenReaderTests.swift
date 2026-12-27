@@ -795,6 +795,34 @@ struct DeviceScreenReaderTests {
         #expect(device.sessions.filter { $0 == "start" }.count == device.sessions.filter { $0 == "end" }.count)
     }
 
+    @Test("a scroll goes on until its target is on the screen, and the target has a number", .timeLimit(.minutes(1)))
+    func scroll() async throws {
+        let device = FakeDevice()
+        func show(rows: ClosedRange<Int>) {
+            device.elements = [1: ("App", rows.map { UInt64($0) + 10 })]
+            device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+            for (place, row) in rows.enumerated() {
+                device.elements[UInt64(row) + 10] = ("Row \(row)", [])
+                device.frames[UInt64(row) + 10] = CGRect(x: 0, y: 120 + Double(place) * 70, width: 430, height: 60)
+            }
+        }
+        show(rows: 0...9)
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        var swipes: [(CGPoint, CGPoint)] = []
+        let result = try await PhysicalScroll.run(
+            .parse(["down", "--until", "Row 14", "--in", "0,120,430,700"]), udid: "device", on: screen(device), home: home
+        ) {
+            swipes.append(($0, $1))
+            show(rows: swipes.count * 5...swipes.count * 5 + 9)
+        }
+        #expect(result.scrolls == 1)
+        #expect(swipes.count == 1 && swipes[0].0.y > swipes[0].1.y)
+        let match = try #require(result.matches.first)
+        let stored = try OutlineCache.read(udid: "device", home: home)
+        #expect(stored.entries.first { $0.label == "Row 14" }?.aliases.at == match.aliases.at)
+    }
+
     @Test("another process in front makes every number new", .timeLimit(.minutes(1)))
     func settleInOtherApp() async throws {
         let device = FakeDevice()

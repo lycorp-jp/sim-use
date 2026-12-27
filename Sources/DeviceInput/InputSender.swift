@@ -63,6 +63,8 @@ struct InputSender {
             let distance = hypot(end.x - start.x, end.y - start.y)
             try await hid.touch(.swipe(
                 start.x, yStart: start.y, xEnd: end.x, yEnd: end.y, delta: max(delta, distance / 125), duration: duration))
+        case .pinch(let center, let radius, let scale, let duration):
+            try await hid.touch(.pinch(x: center.x, y: center.y, scale: scale, duration: duration, radius: radius))
         case .home:
             try await hid.button(.home)
         }

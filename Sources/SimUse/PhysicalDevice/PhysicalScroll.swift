@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+import DeviceInputProtocol
+import Foundation
+import iOSDeviceBackend
+import iOSSimBackend
+import SimUseCore
+
+/// `scroll` on a physical device, with the engine of the other platforms.
+/// Work record: docs/ai/070-device-ui-with-frames/003-scroll-and-gesture.md
+enum PhysicalScroll {
+    static func perform(udid: String, options: ScrollOptions) async throws -> ScrollResult {
+        do {
+            // Only the reads before the first swipe can throw these errors: the
+            // engine keeps those of a later read for its own message.
+            return try await DeviceScreenReader.beforeTouch {
+                try await DeviceScreenReader.withScreen(of: udid) { screen in
+                    try await run(options, udid: udid, on: screen) { start, end in
+                        _ = try await IOSDeviceInput.send(
+                            .swipe(
+                                from: DevicePoint(x: start.x, y: start.y), to: DevicePoint(x: end.x, y: end.y),
+                                duration: 0.5, delta: 10),
+                            udid: udid)
+                    }
+                }
+            }
+        } catch let unavailable as DeviceScreenReader.Unavailable {
+            throw TargetCapabilityError.physicalIOS(
+                verb: "scroll", reason: "it needs a read with positions, which is not available. \(unavailable.reason).",
+                alternative: "Use `sim-use swipe` between two points, and look at the result with `sim-use screenshot`.")
+        }
+    }
+
+    static func run(
+        _ options: ScrollOptions, udid: String, on screen: DeviceScreenReader.Screen, home: URL = OutlineCache.homeDirectory,
+        swipe: (CGPoint, CGPoint) async throws -> Void
+    ) async throws -> ScrollResult {
+        try await ScrollEngine.run(
+            options, udid: udid, quiet: IOSSimWaitCommand.defaultQuiet, home: home,
+            fetch: { read in
+                let now = try await PhysicalScreen.retrying(until: .now + .seconds(2)) {
+                    try await screen.session { try await PhysicalScreen($0.snapshot()) }
+                }
+                return read.screen(
+                    outline: now.outline, udid: udid, region: IOSSimScrollCommand.scrollRegion(in: now.roots),
+                    orientation: now.snapshot.orientation?.rawValue, appPackage: nil, processID: now.roots.first?.pid,
+                    report: nil, isComplete: now.snapshot.isComplete)
+            },
+            swipe: swipe)
+    }
+}

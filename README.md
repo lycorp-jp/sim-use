@@ -271,14 +271,14 @@ For Android, run `sim-use android init --device <serial>` once to install the br
 
 When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>:<port>`), sim-use reaches the bridge on that host, since that is where `adb forward` listens; `SIM_USE_BRIDGE_HOST` overrides the host.
 
-**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `button home`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
+**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
 
 
 ## Commands
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `button home`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` only on iOS Simulators. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -908,7 +908,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 
 ### After an action
 
-`tap`, `long-press`, `swipe` and `button home` wait until the screen stops changing and print what differs from your last `ui`, as on a simulator. New elements get numbers that you can use at once. `--no-wait` returns as soon as the input was sent.
+`tap`, `long-press`, `swipe`, `gesture` and `button home` wait until the screen stops changing and print what differs from your last `ui`, as on a simulator. New elements get numbers that you can use at once. `--no-wait` returns as soon as the input was sent.
 
   * **The wait has a limit of 3 s**, also for a read that has started. After it the command succeeds and says that the screen is not known to be settled. This is usual for a very long web page, whose reads take some seconds each: use `--no-wait` there.
   * **On a web page** the command only tells that the screen came to rest. A complete read can take more than 10 s for a long page, so the changes are not compared and the numbers stay those of your last `ui`: run `ui` again. In `--json`, `data.settle.incompleteWebPage` is `true`. With an `--expect` option the reads are complete, and the changes are given.
@@ -967,7 +967,9 @@ A command that cannot send its input safely sends nothing and fails. With `--jso
 | `long-press`, `swipe` | ✅ | ✅ | ✅ less than 5 s |
 | `button` | ✅ | ✅ | ✅ `home` only |
 | `screenshot` | ✅ | ✅ | ✅ any screen (CoreDevice) |
-| `gesture`, `touch`, `multi-touch`, `scroll` | ✅ | ✅ | ❌ use `swipe` |
+| `scroll` | ✅ | ✅ | ✅ any app |
+| `gesture` | ✅ | ✅ | ✅ `pinch-*`, `scroll-*` and the edge swipes, less than 5 s. ❌ `rotate-*` |
+| `touch`, `multi-touch` | ✅ | ✅ | ❌ use `swipe` or `gesture` |
 | `type` | ✅ | ✅ | ❌ no text-input channel yet |
 | `paste` | ✅ | ❌ use `type` for Unicode | ❌ no text-input channel yet |
 | `wait` | ✅ | ✅ | ✅ any app |

@@ -94,6 +94,14 @@ public enum DeviceScreenReader {
         }
     }
 
+    /// The size of the screen in points, in its present orientation.
+    public static func screenSize(of udid: String) async throws -> (width: Double, height: Double) {
+        let state = try await state(of: udid)
+        try check(state, acceptsAnyVersion: true)
+        guard let screen = state.screen else { throw Unavailable(reason: "The device did not report its screen", isFault: true) }
+        return (screen.width, screen.height)
+    }
+
     /// The screen of one device, for a command that reads it more than one time.
     public final class Screen {
         private var state: DeviceState

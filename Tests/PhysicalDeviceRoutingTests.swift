@@ -3,6 +3,7 @@
 @testable import iOSSimBackend
 @testable import iOSDeviceBackend
 import ArgumentParser
+import DeviceInputProtocol
 import Foundation
 import SimUseCore
 import Testing
@@ -26,9 +27,11 @@ struct PhysicalDeviceRoutingTests {
             "app-state",
             "button lock",
             "button home --duration 1",
-            "gesture scroll-up",
+            "gesture pinch-in --step-ms 5",
+            "gesture rotate-cw",
+            "gesture scroll-up --duration 5",
+            "gesture pinch-out --coordinate-space native",
             "install App.app",
-            "scroll down --until Privacy",
             "keyboard-state",
             "launch com.example.app",
             "long-press '#send' --duration 5",
@@ -316,6 +319,32 @@ struct PhysicalDeviceRoutingTests {
         // Coordinate results keep the historic line.
         #expect(IOSSimTapCommand.ExecutionResult(x: 10.0, y: 20.0).summaryLine
             == "✓ Tap at (10.0, 20.0) completed successfully")
+    }
+
+    // MARK: - Gesture presets
+
+    @Test("a preset becomes one input in the present orientation of the screen", arguments: [
+        ("scroll-up", DeviceInputRequest.Input.swipe(
+            from: DevicePoint(x: 600, y: 500), to: DevicePoint(x: 600, y: 300), duration: 0.5, delta: 25)),
+        ("swipe-from-left-edge --duration 0.2 --delta 10", .swipe(
+            from: DevicePoint(x: 20, y: 400), to: DevicePoint(x: 1180, y: 400), duration: 0.2, delta: 10)),
+        ("pinch-out", .pinch(center: DevicePoint(x: 600, y: 400), radius: 120, scale: 2, duration: 0.5)),
+        ("pinch-in --center-x 300 --center-y 200 --radius 100 --scale 0.25 --duration 1", .pinch(
+            center: DevicePoint(x: 300, y: 200), radius: 100, scale: 0.25, duration: 1)),
+    ])
+    func gestureInput(arguments: String, expected: DeviceInputRequest.Input) throws {
+        let gesture = try Gesture.parse(arguments.split(separator: " ").map(String.init))
+        #expect(gesture.physicalInput(width: 1200, height: 800) == expected)
+    }
+
+    @Test("both ends of both fingers must be on the screen")
+    func pinchPoints() {
+        func points(scale: Double) -> [DevicePoint] {
+            DeviceInputRequest(
+                udid: "u", input: .pinch(center: DevicePoint(x: 300, y: 200), radius: 100, scale: scale, duration: 1)).points
+        }
+        #expect(points(scale: 2) == [DevicePoint(x: 100, y: 200), DevicePoint(x: 500, y: 200)])
+        #expect(points(scale: 0.5) == [DevicePoint(x: 200, y: 200), DevicePoint(x: 400, y: 200)])
     }
 
     // MARK: - Daemon exclusion (#120 not landed)

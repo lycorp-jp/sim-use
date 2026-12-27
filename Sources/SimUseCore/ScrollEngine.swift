@@ -46,13 +46,13 @@ package struct ScrollRead {
 
     package func screen(
         outline: Outline, udid: String, region: ScrollRegion, orientation: String?,
-        appPackage: String?, processID: Int?, report: DeepReadReport?
+        appPackage: String?, processID: Int?, report: DeepReadReport?, isComplete: Bool = true
     ) -> ScrollScreen {
         let payload = OutlineCache.makePayload(
             outline: outline, udid: udid, orientation: orientation, appPackage: appPackage,
             processID: processID, deepRead: wanted)
         return ScrollScreen(outline: outline, payload: payload, region: region,
-                            partial: report?.isPartial(for: wanted) == true)
+                            partial: !isComplete || report?.isPartial(for: wanted) == true)
     }
 }
 
