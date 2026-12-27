@@ -100,6 +100,9 @@ public enum IOSDeviceInput {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        // `waitUntilExit()` can wait forever when another thread started the process.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
         let deadline = Task {
             try await Task.sleep(for: timeout)
@@ -109,7 +112,7 @@ public enum IOSDeviceInput {
         return await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
                 let data = output.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
+                exited.wait()
                 let (isSignal, status) = (process.terminationReason == .uncaughtSignal, process.terminationStatus)
                 continuation.resume(returning: (data, !isSignal && status == 0, "\(isSignal ? "signal" : "exit code") \(status)"))
             }
@@ -125,6 +128,11 @@ public struct IOSDeviceInputError: LocalizedError, HintProviding, CodeProviding 
     let failure: DeviceInputFailure
 
     init(_ failure: DeviceInputFailure) { self.failure = failure }
+
+    /// This Mac or this installation cannot send any input. Nothing was sent.
+    public var isHostUnable: Bool {
+        [.unsupportedHost, .helperMissing, .versionMismatch].contains(failure.code)
+    }
 
     public var errorDescription: String? { failure.message }
 

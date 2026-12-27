@@ -105,4 +105,13 @@ struct FrameTreeReader {
             }
         }
     }
+
+    /// The values of one element, without its children.
+    func element(_ element: AXPTranslationObject) async throws -> [String: Any]? {
+        try session.requestValues(
+            ElementValues.attributes(children: false, activationPoint: true, includeRaw: includeRaw), of: element)
+        return try await session.nextValues().map {
+            ElementValues.dictionary($0, pid: element.pid, activationPoint: true, includeRaw: includeRaw)
+        }
+    }
 }

@@ -185,7 +185,7 @@ public struct AccessibilityPoller {
                 if let place = offScreen(found, in: screen) { throw ElementResolutionError.offScreen(query, place) }
                 if let element = found.webElement, let point = try await screen.webCheck?.point(for: element, query: query) {
                     var verified = AccessibilityTargetResolver.ResolvedTarget(
-                        x: point.x, y: point.y, advisory: found.advisory, frame: found.frame)
+                        x: point.x, y: point.y, advisory: found.advisory, element: found.element, frame: found.frame)
                     verified.sideToolbar = found.sideToolbar
                     return ResolvedHIDTarget(target: verified, calibration: screen.calibration)
                 }

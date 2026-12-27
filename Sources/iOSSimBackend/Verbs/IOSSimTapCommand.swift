@@ -128,6 +128,18 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
             self.kind = "physical"
         }
 
+        /// A real touch on an element of a physical device.
+        public init(x: Double, y: Double, element: AccessibilityElement, commandAdvisory: CommandAdvisory?) {
+            self.x = x
+            self.y = y
+            self.action = nil
+            self.role = element.type
+            self.label = element.displayName
+            self.identifier = element.normalizedUniqueId
+            self.kind = "physical"
+            self.commandAdvisory = commandAdvisory
+        }
+
         /// Success line shared by every tap `format(_:)` site, so the
         /// coordinate and matched-element renderings cannot drift
         /// between the top-level forwarder and the namespaces. The
@@ -364,18 +376,7 @@ public struct IOSSimTapCommand: SimUseExecutableCommand {
                 calibration = nil
             }
         } else {
-            let query: AccessibilityQuery
-            if let elementID = targeting.elementID {
-                query = .id(elementID)
-            } else if let elementLabel = targeting.elementLabel {
-                query = .label(elementLabel)
-            } else if let elementValue = targeting.elementValue {
-                query = .value(elementValue)
-            } else if let labelContains = targeting.labelContains {
-                query = .labelContains(labelContains)
-            } else if let labelRegex = targeting.labelRegex {
-                query = .labelRegex(pattern: labelRegex)
-            } else {
+            guard let query = AccessibilityQuery(targeting) else {
                 throw CLIError(errorDescription: "Unexpected state: no coordinates and no element query.")
             }
 

@@ -142,9 +142,10 @@ struct DeviceScreenReaderTests {
 
     private func read(_ device: FakeDevice, at point: CGPoint? = nil, _ behaviours: FakeDevice.Behaviour...) async throws -> (tree: [String: Any], webPage: DeviceReadReport.WebPage?, reconnected: Bool) {
         var left = behaviours
-        return try await DeviceScreenReader.tree(point: point, includeRaw: false) {
+        let (reading, reconnected) = try await DeviceScreenReader.tree(point: point, includeRaw: false) {
             try device.connect(left.isEmpty ? .answers : left.removeFirst())
         }
+        return (reading.tree, reading.webPage, reconnected)
     }
 
     // MARK: The tree
@@ -194,6 +195,47 @@ struct DeviceScreenReaderTests {
         let device = FakeDevice()
         device.elements = [1: ("App", [2]), 2: ("2", [])]
         #expect(try await labels(read(device, at: CGPoint(x: 1, y: 2)).tree) == ["2"])
+    }
+
+    @Test("the orientation is left out when the device reports two opposite ones", .timeLimit(.minutes(1)), arguments: [
+        ("portrait", "portrait"), ("portraitUpsideDown", nil),
+    ])
+    func orientation(device orientation: String, reported: String?) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        // The display of the iPad is in portrait.
+        let state = try state(display: "rot90", device: orientation, isPad: true)
+        var found: DeviceState.Orientation?
+        _ = try? await DeviceScreenReader.read(state: state, connect: { try device.connect() }) { snapshot in
+            found = snapshot.orientation
+            return CoordinatePair(x: 1, y: 2)
+        }
+        #expect(found?.rawValue == reported)
+    }
+
+    @Test("the element at the chosen point comes from the same session as the tree", .timeLimit(.minutes(1)))
+    func chosenPoint() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", [3]), 3: ("3", [])]
+        func hit(_ choose: (DeviceScreenReader.Snapshot) throws -> CoordinatePair) async throws -> Data? {
+            try await DeviceScreenReader.read(state: state(), connect: { try device.connect() }, choose: choose).hit
+        }
+        let found = try await hit { snapshot in
+            #expect(String(decoding: snapshot.elements, as: UTF8.self).contains("\"AXLabel\":\"3\""))
+            return CoordinatePair(x: 1, y: 2)
+        }
+        let element = try JSONDecoder().decode(AccessibilityElement.self, from: try #require(found))
+        #expect(element.AXLabel == "2")
+        #expect(element.children?.isEmpty != false)
+        #expect(device.sessions == ["start", "end"])
+
+        // The error of the choice stays as it is, and also ends the session.
+        await #expect(throws: CancellationError.self) { try await hit { _ in throw CancellationError() } }
+        await #expect { try await hit { _ in CoordinatePair(x: 9999, y: 1) } } throws: { ($0 as? DeviceReadError)?.code == "point_off_screen" }
+        #expect(device.sessions == ["start", "end", "start", "end", "start", "end"])
+        // Nothing is there.
+        device.elements[2] = nil
+        #expect(try await hit { _ in CoordinatePair(x: 1, y: 2) } == nil)
     }
 
     // MARK: Web pages
@@ -339,6 +381,28 @@ struct DeviceScreenReaderTests {
         #expect(report == .init(added: 4, isComplete: false))
     }
 
+    /// The one that is missing can have the same name, so the choice is not safe.
+    @Test("no element is chosen from a page that is not complete", .timeLimit(.minutes(1)))
+    func chosenFromIncompletePage() async throws {
+        let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
+        device.elements[101] = ("Delete", [])
+        device.elements[103] = ("Delete", [])
+        var offered: [Int] = []
+        func choose() async throws {
+            _ = try await DeviceScreenReader.read(state: state(), connect: { try device.connect() }) { snapshot in
+                offered.append(String(decoding: snapshot.elements, as: UTF8.self).components(separatedBy: "\"Delete\"").count - 1)
+                return CoordinatePair(x: 270, y: 642)
+            }
+        }
+        try await choose()
+        #expect(offered == [2])
+
+        device.gone = [103]
+        await #expect { try await choose() } throws: { ($0 as? DeviceReadError)?.code == "web_page_incomplete" }
+        #expect(offered == [2])
+        #expect(device.sessions == ["start", "end", "start", "end"])
+    }
+
     @Test("a page that is not listed is found also when its first element went away", .timeLimit(.minutes(1)))
     func unlistedWebPageWithoutFirstElement() async throws {
         let device = webApp(CGRect(x: 0, y: 632, width: 430, height: 300), rows: 0..<15)
@@ -406,7 +470,24 @@ struct DeviceScreenReaderTests {
         let device = FakeDevice()
         device.elements = [1: ("App", [])]
         #expect(try await read(device, .closesAtFirstRequest).reconnected)
-        await #expect(throws: DTXError.self) { try await read(device, .closesAtFirstRequest, .closesAtFirstRequest) }
+        await #expect(throws: DeviceScreenReader.Unavailable.self) { try await read(device, .closesAtFirstRequest, .closesAtFirstRequest) }
+    }
+
+    @Test("a device that fails gives an error to a touch, and does not make the older channel necessary", .timeLimit(.minutes(1)))
+    func faultBeforeTouch() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        var ends: [FakeDevice.Behaviour] = [.closesAtFirstRequest, .closesAtFirstRequest]
+        await #expect {
+            try await DeviceScreenReader.beforeTouch {
+                try await DeviceScreenReader.read(state: state(), connect: { try device.connect(ends.removeFirst()) }) { _ in CoordinatePair(x: 1, y: 1) }
+            }
+        } throws: { ($0 as? DeviceReadError)?.code == "device_unreadable" }
+        #expect(ends.isEmpty)
+        // A version or a Mac without the read is not a failure of the device.
+        await #expect(throws: DeviceScreenReader.Unavailable.self) {
+            try await DeviceScreenReader.beforeTouch { try DeviceScreenReader.check(state(version: "18.5"), acceptsAnyVersion: false) }
+        }
     }
 
     @Test("a read that stops in the middle fails, and is not tried again", .timeLimit(.minutes(1)))

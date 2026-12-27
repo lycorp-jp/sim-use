@@ -336,6 +336,7 @@ public struct AccessibilityTargetResolver {
         public let x: Double
         public let y: Double
         public let advisory: CommandAdvisory?
+        let element: AccessibilityElement
         let frame: AccessibilityElement.Frame
     }
 
@@ -389,7 +390,7 @@ public struct AccessibilityTargetResolver {
         let advisory = query.tapAdvisoryQuery.flatMap {
             FullScreenTapAdvisory.advisory(matched: frame, roots: roots, query: $0)
         }
-        var target = ResolvedTarget(x: centerX, y: centerY, advisory: advisory, frame: frame)
+        var target = ResolvedTarget(x: centerX, y: centerY, advisory: advisory, element: matchedElement, frame: frame)
         if matchedElement.traits?.contains("WebContent") == true {
             target.webElement = matchedElement
             target.sideToolbar = SideToolbar(in: roots)

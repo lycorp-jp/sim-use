@@ -130,7 +130,7 @@ struct IOSDeviceInputE2ETests {
         var refused = 0
         for _ in 0..<6 {
             orientation = orientation.opposite
-            try await E2E.turn(to: orientation)
+            try await E2E.turn(to: orientation, atOnce: true)
             let before = try await E2E.touches().count
             let target = CGPoint(x: 200, y: 400)
             let result = try await CommandRunner.run("""
@@ -272,6 +272,7 @@ struct IOSDeviceManualE2ETests {
         try ask("Lock the device.")
         try await E2E.waitUntil("the device is locked", timeout: 60) { try await isLocked() }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_locked")
+        #expect(try await E2E.refusal("tap '#record-me'").code == "device_locked")
         #expect(try await E2E.refusal("button home").code == "device_locked")
         try ask("Unlock the device, and leave the Playground in front.")
         try await E2E.waitUntil("the device is unlocked", timeout: 60) { try await !isLocked() }
@@ -292,6 +293,7 @@ struct IOSDeviceManualE2ETests {
         try await E2E.run("tap -x 300 -y 200")
         let down = try #require(try await E2E.touches().first { $0.phase == "down" })
         #expect(down.point.error(to: CGPoint(x: 300, y: 200)) <= 1, "arrived at \(down.point)")
+        try await E2E.expectTapOnButton()
     }
 
     /// Reads the connection and sends nothing. Fails when the device cannot be reached.
@@ -307,6 +309,7 @@ struct IOSDeviceManualE2ETests {
         try ask("Unplug the cable, and do not lock the device. It must be on the same Wi-Fi network as this Mac.")
         try await E2E.waitUntil("the device is connected by Wi-Fi", timeout: 60) { try await transport() == "localNetwork" }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_not_wired")
+        #expect(try await E2E.refusal("tap '#record-me'").code == "device_not_wired")
         try ask("Connect the cable again.")
         try await E2E.waitUntil("the device is connected by cable", timeout: 60) { try await transport() == "wired" }
         #expect(try await E2E.touches().filter { $0.phase == "down" }.count == 1)

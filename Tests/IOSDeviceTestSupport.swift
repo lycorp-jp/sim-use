@@ -19,13 +19,14 @@ let isManualDeviceE2EEnabled = ProcessInfo.processInfo.environment["SIM_USE_E2E_
 extension Trait where Self == ConditionTrait {
     /// An iPhone refuses to be turned by a command: `--manual` covers it.
     static var needsTurnByCommand: Self {
-        .enabled(if: ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_TYPE"] == "iPad", "Only an iPad can be turned by a command.")
+        .enabled(if: IOSDeviceE2E.isPad, "Only an iPad can be turned by a command.")
     }
 }
 
 /// Physical device under test. What arrived comes from the files that the
 /// Playground writes, never from sim-use.
 enum IOSDeviceE2E {
+    static let isPad = ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_TYPE"] == "iPad"
     struct Touch: Decodable {
         let phase: String
         let x: Double
@@ -78,10 +79,12 @@ enum IOSDeviceE2E {
 
         static let turned = allCases.filter { $0 != .portrait }
 
-        var opposite: Self {
+        var next: Self {
             let all = Self.allCases
-            return all[(all.firstIndex(of: self)! + 2) % 4]
+            return all[(all.firstIndex(of: self)! + 1) % 4]
         }
+
+        var opposite: Self { next.next }
 
         var testDescription: String { rawValue }
     }
@@ -181,6 +184,21 @@ enum IOSDeviceE2E {
 
     static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
 
+    /// The controls of a scene that received a touch, and nil for a touch on
+    /// its background. Also those of earlier launches.
+    static func received(_ scene: String) async throws -> [String?] {
+        struct Event: Decodable { let id: String? }
+        // The file comes with the first event.
+        return ((try? await lines(Event.self, "\(scene)/events.jsonl")) ?? []).map(\.id)
+    }
+
+    /// Taps the button of the scene that `launch()` opens, by its identifier.
+    static func expectTapOnButton() async throws {
+        let before = try await received("touch-record").count
+        try await run("tap '#record-me'")
+        try await waitUntil("the button receives the tap") { try await received("touch-record").count > before }
+    }
+
     /// Each tap must arrive as a press and a release at its point. A failure
     /// shows every phase, so a cancelled touch differs from a lost release.
     static func requireTaps(at points: [CGPoint]) async throws {
@@ -208,7 +226,12 @@ enum IOSDeviceE2E {
 
     // MARK: Orientation
 
-    static func turn(to orientation: Orientation) async throws {
+    /// After half a turn an iPad often keeps the old orientation of its display,
+    /// so this turns two times by a quarter, but not when a test needs the half turn.
+    static func turn(to orientation: Orientation, atOnce: Bool = false) async throws {
+        if !atOnce, let start = try? await interface().orientation, start == orientation.opposite.interfaceName {
+            try await turn(to: orientation.next)
+        }
         try await devicectl("device orientation set \(orientation.rawValue)")
         try await waitUntil("the Playground is in \(orientation.rawValue)") {
             try await interface().orientation == orientation.interfaceName
