@@ -255,7 +255,12 @@ public enum DeviceScreenReader {
         try checkTime(end)
         return try await withCheckedThrowingContinuation { continuation in
             let isOpen = OSAllocatedUnfairLock(initialState: true)
-            func close() -> Bool { isOpen.withLock { defer { $0 = false }; return $0 } }
+            func close() -> Bool {
+                isOpen.withLock { isOpen in
+                    defer { isOpen = false }
+                    return isOpen
+                }
+            }
             DispatchQueue.global().async {
                 let result = Result { try work() }
                 if close() { return continuation.resume(with: result) }
