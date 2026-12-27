@@ -46,6 +46,8 @@ public struct DeviceInputReply: Codable, Equatable, Sendable {
     public var osVersion: String?
     /// The process on the device that took the input. Nil when it is not known.
     public var inputServicePID: Int?
+    /// Nil when the helper ran for this input only.
+    public var resident: ResidentInput.Status?
 
     public init(
         failure: DeviceInputFailure? = nil, coreDevice: String? = nil, osVersion: String? = nil, inputServicePID: Int? = nil
@@ -72,6 +74,9 @@ public struct DeviceInputFailure: Error, Codable, Equatable, Sendable {
         case staleOrientation = "stale_orientation"
         case pointOffScreen = "point_off_screen"
         case inputFailed = "input_failed"
+        /// Only between the two programs: this helper process cannot reach the
+        /// device any more. Nothing was sent, so a new process can send it.
+        case helperOutdated = "helper_outdated"
         /// The input can have arrived in part. Do not send it again unseen.
         case outcomeUnknown = "outcome_unknown"
     }

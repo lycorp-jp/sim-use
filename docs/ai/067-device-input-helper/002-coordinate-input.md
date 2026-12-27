@@ -79,6 +79,9 @@ not part of this change.
 
 ## Limit: the input service of the device gets slower with each connection
 
+> Corrected in [003-resident-helper.md](003-resident-helper.md): the number of
+> helper *processes* counts. A helper that stays removes the limit in normal use.
+
 `dtuhidd` on the device does not recover fully when a client goes away. This is
 the result of one tap for each connection, on a service that was just started:
 

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import DeviceInputProtocol
 import Foundation
+import SimUseCore
 import Testing
 
 /// Runs the program itself. A link of its code into the test bundle would
 /// load CoreDevice into the tests.
-@Suite("Device input helper")
+@Suite("Device input helper", .serialized)
 struct DeviceInputHelperTests {
     private func run(_ arguments: String) async throws -> (reply: DeviceInputReply, exitCode: Int32) {
         let helper = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
@@ -65,5 +66,9 @@ struct DeviceInputHelperTests {
         #expect(result.exitCode == 1)
         // The first one is the answer of a Mac that has no suitable CoreDevice.
         #expect(["unsupported_host", "input_failed", "device_unreadable"].contains(code), "\(result.output)")
+        // A process that could not send anything does not stay.
+        if case .probablyAlive(let pid) = DaemonPaths(udid: "00008140-0000000000000000").filesystemLiveness() {
+            Issue.record("the helper \(pid) still runs")
+        }
     }
 }

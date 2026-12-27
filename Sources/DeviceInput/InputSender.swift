@@ -6,17 +6,22 @@ import Foundation
 /// Sends one input, and refuses it when the device cannot take it now.
 struct InputSender {
     let request: DeviceInputRequest
+    /// Empty for a helper that ends after this input.
+    var resident = ResidentInput()
 
     /// CoreDevice drops an input that is still on its way when the process ends.
     private static let deliveryTime = Duration.milliseconds(500)
 
-    func send() async throws(DeviceInputFailure) -> DeviceInputReply {
+    func send() async throws(DeviceInputFailure) -> (reply: DeviceInputReply, connection: DeviceState.Connection) {
         let udid = request.udid
         let lockState = Task { try await Self.deviceInfo("lockState", udid: udid) }
         let state = StateBox()
-        let hid = DeviceHIDCommands(udid: udid) { [request] details, displays in
+        // At the same time as the other queries, so that it does not add its time.
+        let service = resident.needsServiceCheck ? Task { try? await Self.servicePID(udid: udid) } : nil
+        let hid = DeviceHIDCommands(udid: udid) { [request, resident] details, displays in
             let current = try DeviceState(details: details, displays: displays, lockState: try await lockState.value)
             if let refusal = current.refusal(of: request) { throw refusal }
+            if let refusal = resident.refusal(connection: current.connection, servicePID: await service?.value) { throw refusal }
             await state.set(current)
         }
         do {
@@ -35,15 +40,16 @@ struct InputSender {
 
         // An unplugged device can lose the input, and CoreDevice does not report it.
         async let delivery: Void? = try? Task.sleep(for: Self.deliveryTime)
-        async let processes = try? Self.deviceInfo("processes", udid: udid)
+        async let serviceAfter = try? Self.servicePID(udid: udid)
         let after = try? DeviceState.connection(details: await Self.deviceInfo("details", udid: udid))
         await delivery
         guard after == before.connection else {
             throw .outcomeUnknown("The connection to the device changed while the input was sent.")
         }
-        // Only for an advisory: without it, the input is still good.
-        let servicePID = await processes.flatMap { try? DeviceState.inputServicePID(processes: $0) }
-        return DeviceInputReply(osVersion: before.osVersion, inputServicePID: servicePID)
+        // For the first input of a process it is only for an advisory: without it, the input is still good.
+        let servicePID = await serviceAfter
+        if let loss = resident.loss(servicePID: servicePID) { throw loss }
+        return (DeviceInputReply(osVersion: before.osVersion, inputServicePID: servicePID), before.connection)
     }
 
     private func perform(with hid: DeviceHIDCommands) async throws {
@@ -65,6 +71,13 @@ struct InputSender {
     private actor StateBox {
         private(set) var value: DeviceState?
         func set(_ state: DeviceState) { value = state }
+    }
+
+    private static func servicePID(udid: String) async throws -> Int {
+        guard let pid = try DeviceState.inputServicePID(processes: await deviceInfo("processes", udid: udid)) else {
+            throw DeviceInputFailure(.deviceUnreadable, "The input service of the device does not run.")
+        }
+        return pid
     }
 
     private static func deviceInfo(_ name: String, udid: String) async throws -> Data {

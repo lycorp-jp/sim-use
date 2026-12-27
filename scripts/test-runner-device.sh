@@ -11,6 +11,8 @@
 #   scripts/test-runner-device.sh --manual    # also the tests that need a person
 #                                             # (lock, turn by hand, unplug)
 #   scripts/test-runner-device.sh --filter NAME   # only the tests that match
+#   scripts/test-runner-device.sh --taps 500  # only the long run of one helper
+#                                             # (about 15 minutes)
 #
 # Environment:
 #   DEVICE_UDID        The device. Needed only when more than one is connected.
@@ -39,8 +41,9 @@ FILTER=""
 
 while [[ $# -gt 0 ]]; do
     case $1 in
-        -h|--help) sed -n '4,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '4,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --manual) MANUAL=1; SUITES="IOSDeviceInputE2ETests|IOSDeviceManualE2ETests"; shift ;;
+        --taps) export SIM_USE_E2E_DEVICE_TAPS="${2:?--taps needs a number}"; FILTER="IOSDeviceInputE2ETests/manyInputs"; shift 2 ;;
         --filter) FILTER="${2:?--filter needs a name}"; shift 2 ;;
         *) print_error "Unknown option: $1"; exit 2 ;;
     esac
@@ -68,6 +71,10 @@ cleanup() {
         else
             print_warning "Could not remove $BUNDLE_ID from the device. Remove it by hand."
         fi
+    fi
+    # The input helper stays for 10 minutes.
+    if [[ -n "${SIM_USE_TEST_BINARY:-}" && -n "${DEVICE_UDID:-}" ]]; then
+        "$SIM_USE_TEST_BINARY" daemon stop --device "$DEVICE_UDID" >/dev/null 2>&1 || true
     fi
     rm -rf "$WORK"
     exit "$status"
@@ -161,8 +168,8 @@ build() {
     APP="$derived/Build/Products/Debug-iphoneos/SimUsePlayground.app"
 }
 
-# Its input service gets slower with each connection, and loses taps after some
-# hundreds of them. It starts again with the next input.
+# Its input service gets slower with each helper process, and loses taps after
+# some hundreds of them. It starts again with the next input.
 restart_input_service() {
     xcrun devicectl device info processes --device "$DEVICE_UDID" --timeout 20 --quiet --json-output "$WORK/processes.json" >/dev/null
     local pid

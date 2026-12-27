@@ -146,6 +146,78 @@ struct IOSDeviceInputE2ETests {
         #expect(try await E2E.touches().isEmpty)
     }
 
+    /// `scripts/test-runner-device.sh --taps 500` is the long run: without a
+    /// helper that stays, the device loses short taps from about 450.
+    @Test("one helper sends many inputs, and the input service stays healthy")
+    func manyInputs() async throws {
+        try await E2E.launch()
+        let count = Int(ProcessInfo.processInfo.environment["SIM_USE_E2E_DEVICE_TAPS"] ?? "") ?? 20
+        func place(_ index: Int) -> CGPoint { CGPoint(x: 120 + index % 11 * 20, y: 250 + index % 17 * 20) }
+        try await E2E.run("tap -x 120 -y 250")
+        let (helper, service) = (try await E2E.helperPIDs(), try await E2E.inputServicePID())
+        try #require(helper.count == 1 && service != nil)
+
+        var times: [Double] = []
+        for index in 1..<count {
+            let start = Date()
+            try await E2E.run("tap -x \(place(index).x) -y \(place(index).y)")
+            times.append(Date().timeIntervalSince(start))
+        }
+        let touches = try await E2E.touches()
+        for phase in ["down", "up"] {
+            let arrived = touches.filter { $0.phase == phase }.map(\.point)
+            try #require(arrived.count == count, "\(phase): \(arrived.count) of \(count)")
+            #expect(arrived.enumerated().allSatisfy { $1.error(to: place($0)) <= 1 })
+        }
+        for _ in 0..<5 {
+            let before = try await E2E.touches().count
+            try await E2E.run("swipe --start-x 200 --start-y 260 --end-x 200 --end-y 600 --duration 1 --delta 10")
+            let moves = try await E2E.touches().dropFirst(before).filter { $0.phase == "move" }.map(\.time)
+            let gap = zip(moves.dropFirst(), moves).map(-).max() ?? 1
+            #expect(moves.count >= 33 && gap <= 0.062, "\(moves.count) moves, largest gap \(gap) s")
+        }
+        #expect(try await E2E.helperPIDs() == helper)
+        #expect(try await E2E.inputServicePID() == service)
+
+        // The same build with a helper for each input, as a comparison.
+        var alone: [Double] = []
+        for _ in 0..<min(12, count) {
+            let start = Date()
+            try await E2E.run("tap -x 200 -y 400", environment: "SIM_USE_NO_DAEMON=1")
+            alone.append(Date().timeIntervalSince(start))
+        }
+        func median(_ values: [Double]) -> String { String(format: "%.2f s", values.sorted()[values.count / 2]) }
+        print("Median time of a tap: \(median(times)) with the helper that stays, \(median(alone)) with a helper for each input.")
+    }
+
+    @Test("after a restart of the input service the next tap arrives")
+    func restartedService() async throws {
+        try await E2E.launch()
+        try await E2E.run("tap -x 200 -y 300")
+        let helper = try await E2E.helperPIDs()
+        let service = try #require(try await E2E.inputServicePID())
+        try await E2E.devicectl("device process signal --signal SIGKILL --pid \(service)")
+        try await E2E.waitUntil("the input service is gone") { try await E2E.inputServicePID() != service }
+        try await E2E.run("tap -x 200 -y 500")
+        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
+        try #require(arrived.count == 2, "\(arrived)")
+        #expect(arrived[1].error(to: CGPoint(x: 200, y: 500)) <= 1)
+        #expect(try await E2E.helperPIDs().count == 1)
+        #expect(try await E2E.helperPIDs() != helper)
+    }
+
+    @Test("after a crash of the helper the next tap arrives, and one helper runs")
+    func crashedHelper() async throws {
+        try await E2E.launch()
+        try await E2E.run("tap -x 200 -y 300")
+        let helper = try #require(try await E2E.helperPIDs().first)
+        #expect(kill(helper, SIGKILL) == 0)
+        try await E2E.run("tap -x 200 -y 500")
+        #expect(try await E2E.touches().filter { $0.phase == "down" }.count == 2)
+        #expect(try await E2E.helperPIDs().count == 1)
+        #expect(try await E2E.helperPIDs() != [helper])
+    }
+
     @Test("the commands that read the screen still work")
     func accessibilityCommands() async throws {
         try await E2E.launch()
@@ -179,12 +251,19 @@ struct IOSDeviceManualE2ETests {
     @Test("a locked device is refused")
     func locked() async throws {
         try await E2E.launch()
+        try await E2E.run("tap -x 200 -y 300")
         ask("Lock the device.")
         try await E2E.waitUntil("the device is locked", timeout: 60) { try await isLocked() }
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_locked")
         #expect(try await E2E.refusal("button home").code == "device_locked")
-        ask("Unlock the device.")
+        ask("Unlock the device, and leave the Playground in front.")
         try await E2E.waitUntil("the device is unlocked", timeout: 60) { try await !isLocked() }
+        try await Task.sleep(for: .seconds(3))
+        // The helper from before the lock must still reach the device.
+        try await E2E.run("tap -x 200 -y 500")
+        let arrived = try await E2E.touches().filter { $0.phase == "down" }.map(\.point)
+        try #require(arrived.count == 2, "\(arrived)")
+        #expect(arrived[1].error(to: CGPoint(x: 200, y: 500)) <= 1)
     }
 
     @Test("a device that is turned by hand gets the tap at its point", arguments: ["landscape-left", "landscape-right"])
