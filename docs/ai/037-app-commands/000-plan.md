@@ -5,6 +5,9 @@
 | **Status** | Implemented, see the [action log](001-action.md) |
 | **Anchor date** | 2026-12-25 |
 
+> Updated 2026-12-28: the refusal on physical devices was replaced by
+> [CoreDevice app control](../073-device-app-control/000-plan.md).
+
 ## Background
 
 An agent started an app with `simctl launch` or `adb`, waited, and then read

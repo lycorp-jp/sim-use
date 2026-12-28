@@ -276,14 +276,14 @@ A lock screen notice adds `"keyguard":true` to the JSON envelope. `keyguardAt` i
 
 When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>:<port>`), sim-use reaches the bridge on that host, since that is where `adb forward` listens; `SIM_USE_BRIDGE_HOST` overrides the host.
 
-**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
+**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. Use `install`, `launch`, `terminate` and `app-state` for apps that Xcode can manage. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
 
 
 ## Commands
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `key`, `key-combo`, `key-sequence`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `key`, `key-combo`, `key-sequence`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`) only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS Simulator commands. `batch`, `rotate` and `fold` are only available here.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -815,13 +815,15 @@ A list cluster detector runs on every snapshot and attaches `#N` aliases to dete
 sim-use install build/MyApp.app --device $UDID                 # .apk on Android
 sim-use launch com.example.app --device $UDID                  # comes to the front if it is running
 sim-use launch com.example.app --restart --device $UDID        # always a new process
-sim-use launch com.example.app --device $UDID -- -SkipOnboarding YES   # app arguments, iOS Simulator only
+sim-use launch com.example.app --device $UDID -- -SkipOnboarding YES   # app arguments, iOS only
 sim-use terminate com.example.app --device $UDID
 ```
 
-`launch` waits until the screen stops changing (up to 3 s) and prints it with `@N` numbers, so no `ui` is necessary before the first tap; `--no-wait` returns at once. It fails when the process exits during that time, and does not launch the app again. A running app cannot get new arguments, so `launch … -- <arguments>` then needs `--restart`.
+`launch` waits until the screen stops changing (up to 3 s) and prints it with `@N` numbers when available. `--no-wait` skips this read. On a physical device, a web page, a screen that is still changing or an unavailable screen reader can leave the result without numbers. Check the result and run `sim-use ui` if you need a new read. `launch` fails if it detects that the process exited during the wait. It does not launch the app again. A running app cannot get new arguments, so `launch … -- <arguments>` then needs `--restart`.
 
-Unlike `simctl` and `adb`, these commands tell the crash detection which app they stopped, so the next command prints no `PROCESS DISAPPEARED` for it. Crashes of this app after the launch, and of other apps, are still reported. `install` keeps the data of an installed version. To remove an app or its data, use `simctl` or `adb`.
+On a **physical iPhone or iPad**, use an unlocked device connected by cable. `install` takes a `.app` built and signed for that device, not a simulator build or an `.ipa`. Xcode's `devicectl` decides which apps you can start or stop. If the result is uncertain, check the device before you repeat a command. On iPad, an app can ignore touches after a quick restart. If a tap has no effect, run `sim-use button home`, then `sim-use launch <bundle-id>` without `--restart`. Check the screen before you retry the tap.
+
+On simulators and Android, unlike `simctl` and `adb`, these commands tell the crash detection which app they stopped, so the next command prints no `PROCESS DISAPPEARED` for it. Crashes of this app after the launch, and of other apps, are still reported. `install` keeps the data of an installed version. To remove an app or its data, use `simctl` or `adb`.
 
 ### App state & crash detection
 
@@ -830,6 +832,8 @@ sim-use app-state --device $UDID                              # list running app
 sim-use app-state --bundle-id com.example.app --device $UDID  # running | not_running
 sim-use app-state --reset --device $UDID                      # re-baseline crash detection
 ```
+
+On a physical iPhone or iPad, `app-state` lists running apps, not extensions or system services. `--bundle-id` adds the state of one app to the list. There is no crash detection between commands, so `--reset` is not available.
 
 While the daemon drives a device, it watches for the target process disappearing between commands and surfaces a banner on the next `ui` call. The signal is process liveness (not foreground identity), so backgrounding for a permission dialog or share sheet never false-fires. On Android, `ui` also detects the AOSP system crash dialog directly from the accessibility tree. Call `app-state --reset` after you stopped or launched an app with another tool; `SIM_USE_NO_CRASH_DETECT=1` disables detection entirely.
 
@@ -1033,8 +1037,8 @@ By default, the command reads the field again. With `--json`, `data.verification
 | `key`, `key-sequence` | ✅ | ✅ Android 11+, timed holds on 15+ | ❌ |
 | `key-combo` | ✅ | ✅ Android 13+ | ❌ |
 | `ios batch` | ✅ | ❌ | ❌ |
-| `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ❌ use `xcrun devicectl device` |
-| `app-state` | ✅ | ✅ | ❌ |
+| `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ✅ signed device `.app` for `install` |
+| `app-state` | ✅ | ✅ | ✅ except `--reset` |
 
 Pass a physical UDID to a `sim-use ios <verb>` (simulator-only by contract) and it fails fast with a pointer back to the routed verbs.
 
