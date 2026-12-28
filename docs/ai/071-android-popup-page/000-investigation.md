@@ -62,7 +62,7 @@ which. The outline says so instead of hiding the page.
 
 - Output for a dialog, a bottom sheet, a focused dropdown, a `PopupMenu` and a
   screen without a popup is the same byte for byte on API 30 and 36.
-- The Chrome bubble over example.com: 4 lines before, 27 lines now.
+- The Chrome bubble over example.com: 4 lines before, 27 lines now (60 and 555 tokens, `o200k_base`).
 - A label that is in the popup and on the page now matches two elements. The
   selector error lists both with their frames.
 - The scroll hint is for a popup that can scroll, or else for the page.
