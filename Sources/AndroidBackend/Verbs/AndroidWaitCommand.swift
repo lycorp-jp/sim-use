@@ -58,20 +58,45 @@ public struct AndroidWaitCommand: SimUseExecutableCommand {
     ) async throws -> WaitResult {
         let clock = ContinuousClock()
         let start = clock.now
-        var result = try await WaitEngine.run(
-            request,
-            now: { (clock.now - start).seconds },
-            sleep: { try await HostWait.poll(for: .seconds($0)) },
-            fetch: {
-                // `writeCache: false`: the caller's `@N` numbers come from
-                // their last `ui` and must survive a wait.
-                let ui = try controller.describeUI(serial: udid, includeRaw: false, writeCache: false)
-                return WaitSnapshot(appLabel: ui.appLabel, entries: ui.entries)
-            }
-        )
-        result.platform = "android"
-        return result
+        return try await wait(request, now: { (clock.now - start).seconds }, sleep: {
+            try await HostWait.poll(for: .seconds($0))
+        }, read: { try controller.observe(serial: udid) })
     }
+
+    static func wait(
+        _ request: WaitRequest, now: () -> TimeInterval, sleep: (TimeInterval) async throws -> Void,
+        read: () throws -> AndroidDeviceController.Observation
+    ) async throws -> WaitResult {
+        let outcome = try await WaitEngine.observe(request, now: now, sleep: sleep) {
+            // Do not publish aliases. The lock screen can show a match but
+            // cannot prove that an element behind it has gone away.
+            let frame = try read()
+            return WaitSnapshot(appLabel: frame.outline.appLabel, entries: frame.outline.entries,
+                                isIncomplete: frame.keyguard)
+        }
+        switch outcome {
+        case .met(var result, _):
+            result.platform = "android"
+            return result
+        case .notMet(.absenceUnproven(let selector, let timeout, _), _):
+            // Only the keyguard makes an Android wait snapshot incomplete.
+            throw LockScreenTimeout(selector: selector, timeout: timeout)
+        case .notMet(let error, _):
+            throw error
+        }
+    }
+}
+
+private struct LockScreenTimeout: LocalizedError, HintProviding {
+    let selector: String
+    let timeout: TimeInterval
+
+    var errorDescription: String? {
+        "Timed out after \(String(format: "%g", timeout))s: the Android lock screen may hide the app. "
+            + "Could not confirm that \(selector) was gone."
+    }
+
+    var hint: String? { "Unlock the device and check with `sim-use ui`." }
 }
 
 private extension Duration {

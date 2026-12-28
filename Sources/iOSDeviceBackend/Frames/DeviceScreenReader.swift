@@ -9,6 +9,13 @@ public struct DeviceReadError: LocalizedError, HintProviding, CodeProviding {
     public let code: String
     public let errorDescription: String?
     public let hint: String?
+
+    /// The read was complete, but the app in front has nothing below it.
+    public static func noElements(app: String) -> Self {
+        DeviceReadError(
+            code: "nothing_to_read", errorDescription: "The app in front\(app.isEmpty ? "" : " (\(app))") gives no elements.",
+            hint: "Look at the screen with `sim-use screenshot`. If it still loads, wait and run `ui` again. To touch something that you see, use `tap --point`.")
+    }
 }
 
 /// Reads the elements of a physical device with their positions.
@@ -69,11 +76,45 @@ public enum DeviceScreenReader {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws -> Snapshot {
         let state = try await readableState(environment: environment) { try Devicectl.info($0, udid: udid) }
-        let target = try point.map { try portraitPoint($0, on: state.screen) }
-        return try await withService(of: udid, state: state) { connect in
-            let (reading, reconnected) = try await tree(point: target, includeRaw: includeRaw, connect: connect)
-            return try Snapshot(reading, state: state, reconnected: reconnected)
+        func target(appSize: DeviceSize? = nil) throws -> CGPoint? {
+            try point.map { try portraitPoint($0, on: state.screen, appSize: appSize) }
         }
+        let needsAppSize = point != nil && state.screen?.trust == .needsAppSize
+        let known = needsAppSize ? nil : try target()
+        return try await withService(of: udid, state: state) { connect in
+            let appSize = needsAppSize ? try await frontAppSize(connect: connect) : nil
+            let (reading, reconnected) = try await tree(point: known ?? target(appSize: appSize), includeRaw: includeRaw, connect: connect)
+            return try Snapshot(reading, state: state, appSize: appSize ?? size(in: reading.tree), reconnected: reconnected)
+        }
+    }
+
+    /// The size of the app in front, in the orientation that it really has.
+    static func frontAppSize(of udid: String) async throws -> DeviceSize {
+        guard TranslatorArchive.isAvailable else { throw Unavailable(reason: "This version of macOS cannot read the positions") }
+        let state = try await state(until: nil) { try Devicectl.info($0, udid: udid) }
+        try check(state, acceptsAnyVersion: true)
+        return try await withService(of: udid, state: state) { try await frontAppSize(connect: $0) }
+    }
+
+    private static func frontAppSize(connect: @escaping TranslatorService.Connect) async throws -> DeviceSize {
+        try await withSession(connect: connect, first: { try await $0.frontmostApplication() }, body: { session, app, _ in
+            try await size(of: app, reader: FrameTreeReader(session: session, includeRaw: false))
+        }).0
+    }
+
+    private static func size(of app: AXPTranslationObject?, reader: FrameTreeReader) async throws -> DeviceSize {
+        let app = try await read(app, isPoint: false) { try await reader.element($0) }
+        guard let size = size(in: app) else {
+            throw DeviceReadError(
+                code: "device_read_failed", errorDescription: "The app on the screen does not give its size.", hint: "Run the command again.")
+        }
+        return size
+    }
+
+    private static func size(in element: [String: Any]) -> DeviceSize? {
+        guard let frame = element["frame"] as? [String: CGFloat], let width = frame["width"], let height = frame["height"],
+              width > 0, height > 0 else { return nil }
+        return DeviceSize(width: width, height: height)
     }
 
     /// Gives `body` the screen of the device, to read it as often as it needs.
@@ -145,7 +186,8 @@ public enum DeviceScreenReader {
         private var reader: FrameTreeReader { FrameTreeReader(session: translator, includeRaw: false) }
 
         public func snapshot() async throws -> Snapshot {
-            try Snapshot(try await tree(from: app, isPoint: false, reader: reader), state: state, reconnected: reconnected)
+            let reading = try await tree(from: app, isPoint: false, reader: reader)
+            return try Snapshot(reading, state: state, appSize: size(in: reading.tree), reconnected: reconnected)
         }
 
         public func movement() async throws -> Movement {
@@ -167,7 +209,8 @@ public enum DeviceScreenReader {
 
         /// The element that gets a touch at `point`, without its children.
         public func element(at point: CoordinatePair) async throws -> Data? {
-            let point = try portraitPoint(point, on: state.screen)
+            let appSize = state.screen?.trust == .needsAppSize ? try await size(of: app, reader: reader) : nil
+            let point = try portraitPoint(point, on: state.screen, appSize: appSize)
             let hit = try await readFully { () -> [String: Any]? in
                 guard let element = try await translator.hitTest(point) else { return nil }
                 return try await reader.element(element)
@@ -216,13 +259,13 @@ public enum DeviceScreenReader {
         }
     }
 
-    static func portraitPoint(_ point: CoordinatePair, on screen: DeviceState.Screen?) throws -> CGPoint {
+    static func portraitPoint(_ point: CoordinatePair, on screen: DeviceState.Screen?, appSize: DeviceSize? = nil) throws -> CGPoint {
         let target = DevicePoint(x: point.x, y: point.y)
         // The place on a screen with an uncertain orientation is not known.
-        guard let screen, !screen.isStale, let portrait = screen.portraitPoint(target) else {
-            throw DeviceReadError(
-                code: "stale_orientation", errorDescription: "The orientation of the screen is not known, so the point has no certain place.",
-                hint: "Turn the device by 90 degrees and back, then run the command again.")
+        guard let screen, screen.isCertain(appSize: appSize), let portrait = screen.portraitPoint(target) else {
+            let failure = DeviceInputFailure.staleOrientation(
+                screen?.doubt(appSize: appSize) ?? "The device did not report its screen")
+            throw DeviceReadError(code: failure.code.rawValue, errorDescription: failure.message, hint: failure.hint)
         }
         guard screen.contains(target) else {
             throw DeviceReadError(
@@ -382,11 +425,11 @@ public enum DeviceScreenReader {
 }
 
 private extension DeviceScreenReader.Snapshot {
-    init(_ reading: FrameTreeReader.Reading, state: DeviceState, reconnected: Bool) throws {
+    init(_ reading: FrameTreeReader.Reading, state: DeviceState, appSize: DeviceSize?, reconnected: Bool) throws {
         self.init(
             elements: Data("[".utf8) + (try DeviceScreenReader.json(reading.tree)) + Data("]".utf8),
-            // The device reports two opposite orientations, and nothing tells which one is right.
-            orientation: state.screen.flatMap { $0.isStale ? nil : $0.orientation },
+            // Without an orientation it is not a wrong one. The positions are right in each case.
+            orientation: state.screen.flatMap { $0.isCertain(appSize: appSize) ? $0.orientation : nil },
             report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil, webPage: reading.webPage),
             digest: reading.digest)
     }

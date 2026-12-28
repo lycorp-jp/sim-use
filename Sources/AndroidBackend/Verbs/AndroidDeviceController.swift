@@ -56,11 +56,13 @@ public final class AndroidDeviceController {
 
     struct Observation {
         let root: ElementNode
+        let keyguard: Bool
         let raw: Data
         let outline: Outline
         let emptyWebView: Outline.Frame?
 
-        init(root: ElementNode, raw: Data, display: DisplayMetrics?, options: AndroidOutlineRenderer.RendererOptions) {
+        init(root: ElementNode, raw: Data, display: DisplayMetrics?, options: AndroidOutlineRenderer.RendererOptions, keyguard: Bool = false) {
+            self.keyguard = keyguard
             self.root = root
             self.raw = raw
             (outline, emptyWebView) = AndroidOutlineRenderer.renderForRead(root: root, display: display, options: options)
@@ -79,7 +81,8 @@ public final class AndroidDeviceController {
             throw BridgeError.malformedEnvelope(underlying: "Bridge returned a tree without a root element")
         }
 
-        return Observation(root: root, raw: rawBytes, display: decoded.display, options: options)
+        CommandKeyguard.current?.read(decoded.keyguard)
+        return Observation(root: root, raw: rawBytes, display: decoded.display, options: options, keyguard: decoded.keyguard)
     }
 
     /// End-to-end describe-ui pipeline: ensure connection, fetch tree,
@@ -422,11 +425,11 @@ public final class AndroidDeviceController {
 
     // MARK: - Tree decoding
 
-    private func decodeTree(_ data: Data) throws -> (root: ElementNode?, display: DisplayMetrics?) {
+    private func decodeTree(_ data: Data) throws -> (root: ElementNode?, display: DisplayMetrics?, keyguard: Bool) {
         let envelope = try JSONDecoder().decode(BridgeEnvelope<ElementNode>.self, from: data)
         if !envelope.isSuccess {
             throw BridgeError.applicationError(status: envelope.status, code: envelope.code, message: envelope.error)
         }
-        return (envelope.result, envelope.display)
+        return (envelope.result, envelope.display, envelope.keyguard == true)
     }
 }

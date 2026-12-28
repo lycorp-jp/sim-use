@@ -182,6 +182,33 @@ enum IOSDeviceE2E {
         try await file(path).split(separator: 0x0A).map { try JSONDecoder().decode(type, from: $0) }
     }
 
+    /// After a fast restart, iPadOS sometimes shows the app but gives it no touch.
+    /// The device then finds nothing at the button. It also occurred without a
+    /// use of sim-use before, so a test of points opens the app again, once.
+    static func openAgainWithoutTouches() async throws {
+        func hasTouches() async throws -> Bool {
+            let button = try #require(try await scene().elements.first { $0.id == "record-me" }).frame
+            let point = "\(button[0] + button[2] / 2),\(button[1] + button[3] / 2)"
+            let result = try await CommandRunner.run(
+                "'\(try TestHelpers.getSimUsePath())' ui --point \(point) --json --device '\(try variable("DEVICE_UDID"))' 2>/dev/null",
+                allowFailure: true, timeout: 60)
+            guard result.exitCode != 0 else {
+                try #require(result.output.contains("\"record-me\""), "not the button at \(point): \(result.output)")
+                return true
+            }
+            // Each other error, such as an old orientation, is a failure of the test.
+            let failure = try JSONDecoder().decode(Failure.self, from: Data(result.output.utf8))
+            try #require(failure.code == "nothing_to_read", "\(result.output)")
+            return false
+        }
+        guard try await !hasTouches() else { return }
+        let orientation = try await interface().orientation
+        print("The Playground got no touches, and was opened again.")
+        try await launch()
+        try #require(try await interface().orientation == orientation)
+        try #require(try await hasTouches(), "The Playground gets no touches, also after a new launch.")
+    }
+
     static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
 
     /// The controls of a scene that received a touch, and nil for a touch on
@@ -238,6 +265,18 @@ enum IOSDeviceE2E {
         }
         // The end of the rotation animation.
         try await Task.sleep(for: .seconds(1))
+        guard !atOnce, try await !hasCorrectDisplay() else { return }
+        // The display stayed behind, and each point would be refused.
+        try await devicectl("device orientation set faceUp")
+        try await waitUntil("the display follows the Playground") { try await hasCorrectDisplay() }
+    }
+
+    /// Compares the size of the display with that of the Playground.
+    static func hasCorrectDisplay() async throws -> Bool {
+        func info(_ name: String) async throws -> Data { Data(try await devicectl("device info \(name) --json-output -").utf8) }
+        let state = try await DeviceState(details: info("details"), displays: info("displays"), lockState: info("lockState"))
+        let size = try await interface().size
+        return state.screen?.isCertain(appSize: DeviceSize(width: size[0], height: size[1])) == true
     }
 
     // MARK: Waiting

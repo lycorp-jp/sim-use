@@ -87,6 +87,47 @@ struct IOSDeviceInputTests {
         #expect(json == #"{"code":"\#(code)","error":"M","hint":"H","ok":false}"#)
     }
 
+    @Test("only an uncertain orientation needs the size of the app, and nothing is sent without it")
+    func confirmation() async throws {
+        let tap = DeviceInputRequest(udid: "u", input: .tap(DevicePoint(x: 1, y: 2), hold: nil))
+        let size = DeviceSize(width: 834, height: 1194)
+        /// Returns the requests to the helper, and the code of the error.
+        func run(_ first: DeviceInputFailure.Code?, appSize: @escaping () throws -> DeviceSize) async -> ([DeviceInputRequest], String?) {
+            var sent: [DeviceInputRequest] = []
+            do {
+                _ = try await IOSDeviceInput.confirmed(tap, appSize: { try appSize() }, send: {
+                    sent.append($0)
+                    if let first, sent.count == 1 { throw IOSDeviceInputError(DeviceInputFailure(first, "M")) }
+                    return nil
+                })
+                return (sent, nil)
+            } catch {
+                // `scroll` and `type` know only from this type that nothing was sent.
+                return (sent, (error as? IOSDeviceInputError)?.code ?? "\(type(of: error))")
+            }
+        }
+        func noRead() throws -> DeviceSize { Issue.record("The app was read."); throw CancellationError() }
+        #expect(await run(nil, appSize: noRead) == ([tap], nil))
+        #expect(await run(.outcomeUnknown, appSize: noRead) == ([tap], "outcome_unknown"))
+        #expect(await run(.orientationUnconfirmed) { size } == ([tap, DeviceInputRequest(udid: "u", input: tap.input, frontAppSize: size)], nil))
+        func readError(_ code: String) -> DeviceReadError { DeviceReadError(code: code, errorDescription: "M", hint: "H") }
+        // The app gives no size, and the next try does not change that.
+        let noSize: [Error] = [readError("device_read_failed"), readError("nothing_to_read"), DeviceScreenReader.Unavailable(reason: "R")]
+        for error in noSize {
+            #expect(await run(.orientationUnconfirmed) { throw error } == ([tap], "stale_orientation"))
+        }
+        // These need another repair than a turn.
+        let others: [(Error, String)] = [
+            (readError("device_locked"), "device_locked"), (readError("device_not_wired"), "device_not_wired"),
+            (DeviceScreenReader.Unavailable(reason: "R", isFault: true), "device_unreadable"),
+            (DeviceScreenReader.Unavailable(reason: "R", isFault: true, isServiceStuck: true), "device_service_stuck"),
+            (CancellationError(), "CancellationError"),
+        ]
+        for (error, code) in others {
+            #expect(await run(.orientationUnconfirmed) { throw error } == ([tap], code))
+        }
+    }
+
     @Test("a mixed installation tells how to repair it")
     func mismatch() async throws {
         let error = try #require(await failure(

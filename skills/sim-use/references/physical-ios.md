@@ -51,9 +51,10 @@ Use it when `ui` does not list the element. The positions of `ui` are points of 
 
 - **Points, not pixels.** Prefer the position from `ui`. A screenshot of a physical device has pixels. Divide its coordinates by the scale of the screen: 2 on an iPad, 3 on most iPhones. Pixel (1200, 900) on an iPhone is `--point 400,300`. Use the size of the original PNG, not that of a smaller preview.
 - **Look after each input.** Read what the command prints about the screen, or take a new screenshot.
-- **A refusal sends nothing.** With `--json`, `code` has the reason. `device_locked` and `device_not_wired` need a person: tell the user. `stale_orientation` (iPad): ask the user to turn it by 90 degrees and back. `point_off_screen`: you probably gave pixels. `unsupported_host`: this Mac cannot do it; do not retry.
+- **A refusal sends nothing.** With `--json`, `code` has the reason. `device_locked` and `device_not_wired` need a person: tell the user. `stale_orientation` (usually an iPad after fast turns): run the command from the `hint`, wait 2 seconds, and try again. `point_off_screen`: you probably gave pixels. `unsupported_host`: this Mac cannot do it; do not retry.
 - **`device_service_stuck`:** the device reads nothing until its accessibility service answers again. Open the app that was in front before, with `xcrun devicectl device process launch --device <id> <bundle-id>`, and wait 10 seconds. Do not repeat the action there: that app can have an element with the same name. Open the app that you want again, run `ui`, and decide then. If this does not help, tell the user.
 - **`target_not_at_point`:** a different element is at the touch point, for example a bar above the target. The message names it. Read `ui` again and handle that element first. The area around a floating bar, such as the search bar of Settings, also takes touches and is not reported: scroll the target away from the bar before you tap it.
+- **No touch after a restart of the app:** when an app was ended and opened again at once, iPadOS sometimes gives it no touches. Input at a point then succeeds, but the screen does not change. Run `sim-use button home`, open the app again without ending it, and retry.
 - **`outcome_unknown` is different:** the input was possibly sent. Take a screenshot before you send it again.
 - **Advisory `input_service_worn`:** the input service of the device will soon lose short taps, although the commands succeed. Do not restart the service on your own: that interrupts other programs that use it, such as Device Hub. Tell the user, show the command from the advisory, and run it only after they agree. Until then, look after each input as usual.
 
@@ -67,4 +68,6 @@ Rules for this experimental surface:
 4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; physical results carry `"kind":"physical"`.
 5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements. Do not poll with `ui`: use `wait`, `--wait-timeout` or `--expect`. One step of `scroll` takes about 4.5 s, and a search ends after six scrolls or 45 s: give `--max-scrolls` and `--timeout` for a longer list.
 
-If `ui` succeeds with zero elements or `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.
+`ui` fails with `nothing_to_read` when the app in front gives no elements. That can be the Home Screen of an iPad, or a page that still loads. Take a screenshot, then wait and read again, or use `tap --point`.
+
+If `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.

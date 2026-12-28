@@ -196,6 +196,25 @@ struct DeviceScreenReaderTests {
         #expect(device.sessions == ["start", "end"])
     }
 
+    @Test("ui does not give an empty screen as a success", .timeLimit(.minutes(1)))
+    func appWithoutElements() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        let screen = try screen(device)
+        // `wait` and the watch after an action read on: a page can be empty while it loads.
+        let empty = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        let error = try #require(throws: DeviceReadError.self) { try DescribeUI.checkHasElements(empty) }
+        let json = try #require(try JSONSerialization.jsonObject(with: JSONEnvelopeWriter.encodeError(error)) as? [String: Any])
+        #expect(json["ok"] as? Bool == false)
+        #expect(json["code"] as? String == "nothing_to_read")
+        #expect((json["error"] as? String)?.contains("(App) gives no elements") == true)
+        #expect((json["hint"] as? String)?.contains("sim-use screenshot") == true)
+
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        let full = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        #expect(throws: Never.self) { try DescribeUI.checkHasElements(full) }
+    }
+
     @Test("a read at a point has only the element there", .timeLimit(.minutes(1)))
     func point() async throws {
         let device = FakeDevice()
@@ -644,6 +663,25 @@ struct DeviceScreenReaderTests {
         }
         #expect(try code(CoordinatePair(x: 431, y: 1), state().screen) == "point_off_screen")
         #expect(try code(CoordinatePair(x: 1, y: 1), state(display: "rot270", device: "portrait", isPad: true).screen) == "stale_orientation")
+        #expect(try code(CoordinatePair(x: 1, y: 1), state(display: "rot180", device: "portraitUpsideDown", isPad: true).screen) == "stale_orientation")
+    }
+
+    @Test("an orientation that the app in front does not have is not used and not told", .timeLimit(.minutes(1)), arguments: [false, true])
+    func oldOrientation(isOld: Bool) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("Buy", [])]
+        device.frames = [1: isOld ? CGRect(x: 0, y: 0, width: 834, height: 1194) : CGRect(x: 0, y: 0, width: 1194, height: 834)]
+        let screen = try screen(device, state: state(display: "rot180", device: "portraitUpsideDown", isPad: true))
+        try await screen.session { session in
+            #expect(try await session.snapshot().orientation == (isOld ? nil : .landscapeLeft))
+            if isOld {
+                await #expect { _ = try await session.element(at: CoordinatePair(x: 1, y: 1)) } throws: {
+                    ($0 as? DeviceReadError)?.code == "stale_orientation"
+                }
+            } else {
+                _ = try await session.element(at: CoordinatePair(x: 1, y: 1))
+            }
+        }
     }
 
     @Test("the result has the same shape as that of a simulator")

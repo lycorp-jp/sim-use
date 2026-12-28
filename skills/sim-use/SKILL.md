@@ -34,7 +34,7 @@ On iOS Simulator, tap the `StatusBar` number to scroll to the top where supporte
 - **Same page:** `sim-use wait --label 'X' --device <id> && sim-use ui --device <id>`. Add `--absent` to wait for X to go away.
 - **Another page:** `sim-use wait --label 'X' --absent --device <id> && sim-use ui --device <id>` with a label unique to the old page that really goes away. Elements of the new page can appear while the old one is still listed, also when the action said `settled` (long animations). The new page can still be loading.
 - `wait` does not renumber your `@N`: if the screen changed during the wait, run `ui` before you use one.
-- Android: `wait` before you read right after a tap.
+- Android: `wait` before you read right after a tap. Wake a sleeping device first. Use `swipe` for a swipe lock; ask a person to unlock a PIN, pattern or password lock.
 
 **Keep output small:**
 - Use the text outline, also to check typed text. `--json --no-raw` can be ten times larger; use it only for exact frames or text that the outline cut (labels at 60 characters, values at 30).

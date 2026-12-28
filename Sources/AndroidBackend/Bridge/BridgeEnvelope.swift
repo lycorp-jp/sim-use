@@ -16,6 +16,7 @@ public struct BridgeEnvelope<Result: Decodable>: Decodable {
     public let status: String
     public let result: Result?
     public let display: DisplayMetrics?
+    public let keyguard: Bool?
     public let error: String?
     public let code: String?
 

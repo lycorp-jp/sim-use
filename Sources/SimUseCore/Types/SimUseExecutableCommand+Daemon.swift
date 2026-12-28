@@ -24,19 +24,23 @@ extension SimUseExecutableCommand {
         let reminder = processAdvisory.flatMap {
             $0.events.isEmpty && !$0.pending.isEmpty && !jsonOutput ? ProcessReminder() : nil
         }
+        let keyguard = CommandKeyguard()
         let result = try await ProcessReminder.$current.withValue(reminder) {
-            try await OperationStats.$current.withValue(stats) { try await command.execute() }
+            try await CommandKeyguard.$current.withValue(keyguard) {
+                try await OperationStats.$current.withValue(stats) { try await command.execute() }
+            }
         }
         let visible = processAdvisory.map { advisory in
             reminder?.visible(advisory, result: result, homePackage: { homePackage?() }) ?? advisory
         }
-        let envelope = DaemonSuccessResponse(
+        var envelope = DaemonSuccessResponse(
             id: id,
             data: result,
             processAdvisory: visible,
             advisory: (result as? CommandAdvisoryProviding)?.commandAdvisory,
             stats: stats?.report
         )
+        envelope.keyguard = keyguard.notice
         let encoder = JSONEncoder()
         encoder.userInfo[.simUseDaemonResponse] = true
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

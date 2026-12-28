@@ -4,6 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
+import SimUseCore
 @testable import AndroidBackend
 
 /// A persisted bridge session (forwarded port + bearer token) is only
@@ -854,6 +855,22 @@ final class BridgeConnectionScopingTests: XCTestCase {
         let actions = RecordingBridgeProtocol.requests().filter { $0.path == "/keyboard/key" }
         XCTAssertEqual(actions.filter { $0.port == 18081 }.count, 1)
         XCTAssertEqual(actions.filter { $0.port == 18082 }.count, 1)
+    }
+
+    func testSleepingDeviceIsNotARetryableTransportFailure() throws {
+        let client = try makeClient(environment: [:])
+        RecordingBridgeProtocol.businessStatus = 400
+        RecordingBridgeProtocol.treeBody = #"{"status":"error","code":"device_locked","error":"Device asleep"}"#
+        do {
+            _ = try client.fetchTreeRaw()
+            XCTFail("Expected a refusal")
+        } catch {
+            let data = try JSONEnvelopeWriter.encodeError(error)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(json["code"] as? String, "device_locked")
+            XCTAssertTrue((json["hint"] as? String)?.contains("Wake") == true)
+        }
+        XCTAssertEqual(RecordingBridgeProtocol.requests().filter { $0.path == "/a11y_tree_full" }.count, 1)
     }
 
     /// A bridge error envelope is a business result: the endpoint stays.

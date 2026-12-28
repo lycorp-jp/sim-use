@@ -2,7 +2,9 @@
 package com.linecorp.simuse.devicebridge.server
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
+import android.os.PowerManager
 import android.util.Base64
 import android.util.Log
 import android.view.WindowManager
@@ -123,7 +125,9 @@ class ActionRouter(
 
     private fun handleTree(params: Map<String, String>): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
-        val activeRoot = getRootWithTimeout(service) ?: return rootWindowTimeout()
+        if (!service.interactive()) return asleep()
+        val startedLocked = service.keyguard()
+        val activeRoot = getRootWithTimeout(service) ?: return rootFailure(service)
         // buildTree recycles activeRoot in its finally — read everything
         // we still need from the node BEFORE handing it over. On API
         // 30-32 recycle() clears the fields, so a post-recycle windowId
@@ -157,7 +161,10 @@ class ActionRouter(
             put("status", "success")
             put("result", resultTree.toJson())
             put("display", display)
+            // A transition in either direction can hide the app for this read.
+            put("keyguard", startedLocked || service.keyguard())
         }
+        if (!service.interactive()) return asleep()
         return HttpResponse(200, payload.toString())
     }
 
@@ -312,34 +319,41 @@ class ActionRouter(
 
     private fun handleTap(params: Map<String, String>): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
+        if (!service.interactive()) return asleep()
         val x = params["x"]?.toFloatOrNull() ?: return badRequest("missing_x")
         val y = params["y"]?.toFloatOrNull() ?: return badRequest("missing_y")
+        val keyguard = service.keyguard()
         val ok = gestureHandler.tap(service, x, y)
-        return if (ok) HttpResponse(200, successJson()) else HttpResponse(500, errorJson("tap_failed"))
+        return if (ok) inputSuccess(keyguard) else HttpResponse(500, errorJson("tap_failed"))
     }
 
     private fun handleSwipe(params: Map<String, String>): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
+        if (!service.interactive()) return asleep()
         val startX = params["startX"]?.toFloatOrNull() ?: return badRequest("missing_startX")
         val startY = params["startY"]?.toFloatOrNull() ?: return badRequest("missing_startY")
         val endX = params["endX"]?.toFloatOrNull() ?: return badRequest("missing_endX")
         val endY = params["endY"]?.toFloatOrNull() ?: return badRequest("missing_endY")
         val duration = params["duration"]?.toLongOrNull() ?: DEFAULT_SWIPE_DURATION
+        val keyguard = service.keyguard()
         val ok = gestureHandler.swipe(service, startX, startY, endX, endY, duration)
-        return if (ok) HttpResponse(200, successJson()) else HttpResponse(500, errorJson("swipe_failed"))
+        return if (ok) inputSuccess(keyguard) else HttpResponse(500, errorJson("swipe_failed"))
     }
 
     private fun handleGesture(params: Map<String, String>): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
+        if (!service.interactive()) return asleep()
         val strokesJson = params["strokes"] ?: return badRequest("missing_strokes")
         val strokes = parseStrokes(strokesJson)
         if (strokes.isEmpty()) return badRequest("invalid_strokes")
+        val keyguard = service.keyguard()
         val ok = gestureHandler.gesture(service, strokes)
-        return if (ok) HttpResponse(200, successJson()) else HttpResponse(500, errorJson("gesture_failed"))
+        return if (ok) inputSuccess(keyguard) else HttpResponse(500, errorJson("gesture_failed"))
     }
 
     private fun handleInput(params: Map<String, String>): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
+        if (!service.interactive()) return asleep()
         val b64 = params["base64_text"] ?: return badRequest("missing_base64_text")
         val clear = params["clear"]?.lowercase() != "false"
         val text = try {
@@ -347,13 +361,15 @@ class ActionRouter(
         } catch (e: IllegalArgumentException) {
             return badRequest("invalid_base64")
         }
-        val root = getRootWithTimeout(service) ?: return rootWindowTimeout()
+        val root = getRootWithTimeout(service) ?: return rootFailure(service)
         // The InputHandler only recycles the *focused* child it finds —
         // the root we just borrowed is on us to recycle, same
         // Binder-reference leak class handlePaste was fixed for.
         return try {
+            if (!service.interactive()) return asleep()
+            val keyguard = service.keyguard()
             when (inputHandler.inputText(root, text, clear)) {
-                InputHandler.InputResult.Ok -> HttpResponse(200, successJson())
+                InputHandler.InputResult.Ok -> inputSuccess(keyguard)
                 InputHandler.InputResult.NoFocusedInput -> badRequest("no_focused_input")
                 InputHandler.InputResult.Rejected -> badRequest("input_rejected")
             }
@@ -366,8 +382,10 @@ class ActionRouter(
     private fun handleKey(params: Map<String, String>): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
         val keyCode = params["key_code"]?.toIntOrNull() ?: return badRequest("missing_key_code")
+        if (keyCode != InputHandler.KEYCODE_POWER && !service.interactive()) return asleep()
+        val keyguard = service.keyguard()
         return when (inputHandler.keyEvent(service, keyCode)) {
-            InputHandler.KeyResult.Performed -> HttpResponse(200, successJson())
+            InputHandler.KeyResult.Performed -> inputSuccess(keyguard)
             InputHandler.KeyResult.Failed -> HttpResponse(500, errorJson("key_failed"))
             InputHandler.KeyResult.Unsupported -> HttpResponse(
                 400,
@@ -381,7 +399,9 @@ class ActionRouter(
 
     private fun handleKeyboardState(): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
+        if (!service.interactive()) return asleep()
         val state = keyboardStateHandler.query(service)
+        if (!service.interactive()) return asleep()
         val payload = JSONObject().apply {
             put("visible", state.visible)
             if (state.imePackage != null) put("ime_package", state.imePackage)
@@ -391,6 +411,7 @@ class ActionRouter(
 
     private fun handlePaste(params: Map<String, String>): HttpResponse {
         val service = requireService() ?: return serviceUnavailable()
+        if (!service.interactive()) return asleep()
         val b64 = params["base64_text"] ?: return badRequest("missing_base64_text")
         val replace = params["replace"]?.lowercase() == "true"
         val text = try {
@@ -398,15 +419,17 @@ class ActionRouter(
         } catch (e: IllegalArgumentException) {
             return badRequest("invalid_base64")
         }
-        val root = getRootWithTimeout(service) ?: return rootWindowTimeout()
+        val root = getRootWithTimeout(service) ?: return rootFailure(service)
         // The PasteHandler only recycles the *focused* child it
         // finds — the root we just borrowed is on us to recycle.
         // Without this try/finally the root would leak on every
         // paste call (one AccessibilityNodeInfo per call, holding a
         // Binder reference into system_server until the next GC).
         return try {
+            if (!service.interactive()) return asleep()
+            val keyguard = service.keyguard()
             when (pasteHandler.paste(service, root, text, replace)) {
-                PasteHandler.Result.Ok -> HttpResponse(200, successJson())
+                PasteHandler.Result.Ok -> inputSuccess(keyguard)
                 PasteHandler.Result.NoFocusedInput -> badRequest("no_focused_input")
                 PasteHandler.Result.PasteUnsupported -> HttpResponse(500, errorJson("paste_unsupported", "Focused field does not support ACTION_PASTE"))
                 PasteHandler.Result.ClipboardWriteFailed -> HttpResponse(500, errorJson("clipboard_write_failed", "ClipboardManager.setPrimaryClip was denied"))
@@ -541,8 +564,23 @@ class ActionRouter(
         }
     }
 
-    private fun rootWindowTimeout() =
-        HttpResponse(504, errorJson("root_window_timeout"))
+    // A sleeping device can still return a tree and accept dispatchGesture.
+    // A visible swipe lock, on the other hand, can receive a swipe.
+    private fun AccessibilityService.interactive() =
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+
+    private fun AccessibilityService.keyguard() =
+        (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+
+    private fun inputSuccess(keyguard: Boolean) = HttpResponse(200, JSONObject().apply {
+        put("status", "success")
+        put("keyguard", keyguard)
+    }.toString())
+
+    private fun asleep() = badRequest("device_locked", "The device is not interactive. Wake it first.")
+
+    private fun rootFailure(service: AccessibilityService) =
+        if (service.interactive()) HttpResponse(504, errorJson("root_window_timeout")) else asleep()
 
     private fun requireService(): AccessibilityService? {
         val service = serviceProvider()

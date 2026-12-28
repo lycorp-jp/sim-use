@@ -61,10 +61,8 @@ struct HIDSendDeadlineTests {
                 TimeoutMarker()
             }
         }
-        // Losing the race must cancel the operation's task — that is
-        // what FutureBridge.value forwards to FBFuture.cancel().
-        await Task.yield()
-        #expect(await cancelled.wasMarked())
+        // The deadline cancels the operation without waiting for it to observe cancellation.
+        #expect(try await cancelled.waitUntilMarked())
     }
 
     @Test("The timeout fires even when the operation ignores cancellation", .timeLimit(.minutes(1)))
@@ -187,6 +185,13 @@ struct HIDSendDeadlineTests {
     private actor CancellationProbe {
         private var marked = false
         func mark() { marked = true }
-        func wasMarked() -> Bool { marked }
+
+        func waitUntilMarked() async throws -> Bool {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while !marked && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return marked
+        }
     }
 }

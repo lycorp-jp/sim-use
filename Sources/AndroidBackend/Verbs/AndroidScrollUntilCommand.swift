@@ -41,8 +41,12 @@ package struct AndroidScrollUntilCommand: SimUseExecutableCommand {
                 return ScrollScreen(outline: frame.outline, payload: payload, region: region)
             },
             swipe: { start, end in
-                try controller.bridge(serial: udid).swipe(
-                    startX: Int(start.x), startY: Int(start.y), endX: Int(end.x), endY: Int(end.y), durationMs: 500)
+                do {
+                    try controller.bridge(serial: udid).swipe(
+                        startX: Int(start.x), startY: Int(start.y), endX: Int(end.x), endY: Int(end.y), durationMs: 500)
+                } catch let refusal as CodedFailure where refusal.code == "device_locked" {
+                    throw ScrollNotSent(refusal)
+                }
             })
     }
 }

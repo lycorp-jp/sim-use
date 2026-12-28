@@ -2,6 +2,9 @@
 package com.linecorp.simuse.devicebridge
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.Context
+import android.os.PowerManager
 import android.util.Base64
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -40,6 +43,8 @@ class ActionRouterNodeLifecycleTest {
 
     private val token = "test-token-1234"
     private lateinit var authManager: AuthManager
+    private val keyguard = mockk<KeyguardManager>()
+    private lateinit var power: PowerManager
     private lateinit var service: AccessibilityService
 
     @Before
@@ -50,7 +55,12 @@ class ActionRouterNodeLifecycleTest {
         every { service.windows } returns emptyList()
         // Relaxed getSystemService returns a plain Object; computeDisplay
         // casts it to WindowManager, so stub a typed mock explicitly.
-        every { service.getSystemService(any()) } returns mockk<WindowManager>(relaxed = true)
+        every { service.getSystemService(Context.WINDOW_SERVICE) } returns mockk<WindowManager>(relaxed = true)
+        every { service.getSystemService(Context.KEYGUARD_SERVICE) } returns keyguard
+        every { keyguard.isKeyguardLocked } returns false
+        power = mockk()
+        every { service.getSystemService(Context.POWER_SERVICE) } returns power
+        every { power.isInteractive } returns true
     }
 
     @After
@@ -141,6 +151,28 @@ class ActionRouterNodeLifecycleTest {
 
         verify(exactly = 1) { broken.recycle() }
         verify(exactly = 1) { popup.recycle() }
+    }
+
+    @Test
+    fun keyguardDuringEitherEndOfAReadCannotProveAbsence() {
+        val router = ActionRouter({ service }, authManager)
+        for (states in listOf(listOf(true, false), listOf(false, true))) {
+            val (root, _) = makeLifecycleTrackedRoot(windowId = 42)
+            every { service.rootInActiveWindow } returns root
+            every { keyguard.isKeyguardLocked } returnsMany states
+            val response = router.route("GET", "/a11y_tree_full", emptyMap(), authed())
+            assertEquals(true, JSONObject(response.body).getBoolean("keyguard"))
+        }
+    }
+
+    @Test
+    fun sleepDuringReadDoesNotPublishTheTree() {
+        val (root, wasRecycled) = makeLifecycleTrackedRoot(windowId = 42)
+        every { service.rootInActiveWindow } returns root
+        every { power.isInteractive } returnsMany listOf(true, false)
+        val response = ActionRouter({ service }, authManager).route("GET", "/a11y_tree_full", emptyMap(), authed())
+        assertEquals("device_locked", JSONObject(response.body).optString("code"))
+        assertEquals(true, wasRecycled())
     }
 
     @Test

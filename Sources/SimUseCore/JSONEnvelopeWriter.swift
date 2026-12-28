@@ -26,12 +26,18 @@ public enum JSONEnvelopeWriter {
         stats: OperationStats.Report? = nil,
         to handle: FileHandle = .standardOutput
     ) throws {
-        let encoded = try makeEncoder().encode(SuccessEnvelope(
-            data: data,
-            advisory: advisory,
-            process: nonEmpty(processAdvisory),
-            stats: stats
-        ))
+        try writeSuccess(data, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats, to: handle)
+    }
+
+    static func writeSuccess<T: Encodable>(
+        _ data: T,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
+        stats: OperationStats.Report? = nil,
+        to handle: FileHandle = .standardOutput
+    ) throws {
+        let encoded = try encodeSuccess(data, processAdvisory: processAdvisory, advisory: advisory, keyguard: keyguard, stats: stats)
         OutputStreamWriter.write(encoded + Data([0x0A]), to: handle)
     }
 
@@ -51,7 +57,18 @@ public enum JSONEnvelopeWriter {
         stats: OperationStats.Report? = nil,
         to handle: FileHandle = .standardOutput
     ) {
-        guard let encoded = try? encodeError(error, processAdvisory: processAdvisory, advisory: advisory, stats: stats) else { return }
+        writeError(error, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats, to: handle)
+    }
+
+    static func writeError(
+        _ error: Error,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
+        stats: OperationStats.Report? = nil,
+        to handle: FileHandle = .standardOutput
+    ) {
+        guard let encoded = try? encodeError(error, processAdvisory: processAdvisory, advisory: advisory, keyguard: keyguard, stats: stats) else { return }
         OutputStreamWriter.write(encoded + Data([0x0A]), to: handle)
     }
 
@@ -64,10 +81,21 @@ public enum JSONEnvelopeWriter {
         advisory: CommandAdvisory? = nil,
         stats: OperationStats.Report? = nil
     ) throws -> Data {
+        try encodeSuccess(data, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats)
+    }
+
+    static func encodeSuccess<T: Encodable>(
+        _ data: T,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
+        stats: OperationStats.Report? = nil
+    ) throws -> Data {
         try makeEncoder().encode(SuccessEnvelope(
             data: data,
             advisory: advisory,
             process: nonEmpty(processAdvisory),
+            keyguard: keyguard,
             stats: stats
         ))
     }
@@ -86,6 +114,16 @@ public enum JSONEnvelopeWriter {
         advisory: CommandAdvisory? = nil,
         stats: OperationStats.Report? = nil
     ) throws -> Data {
+        try encodeError(error, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats)
+    }
+
+    static func encodeError(
+        _ error: Error,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
+        stats: OperationStats.Report? = nil
+    ) throws -> Data {
         let failure = error as? ActionFailure
         let envelope = ErrorEnvelope(
             error: error.localizedDescription,
@@ -96,6 +134,7 @@ public enum JSONEnvelopeWriter {
             usage: error is UsageError ? true : nil,
             advisory: advisory,
             process: nonEmpty(processAdvisory),
+            keyguard: keyguard,
             stats: stats
         )
         return try makeEncoder().encode(envelope)
@@ -113,6 +152,7 @@ private struct SuccessEnvelope<T: Encodable>: Encodable {
     let data: T
     let advisory: CommandAdvisory?
     let process: ProcessAdvisory?
+    let keyguard: KeyguardNotice?
     let stats: OperationStats.Report?
 
     func encode(to encoder: Encoder) throws {
@@ -121,10 +161,14 @@ private struct SuccessEnvelope<T: Encodable>: Encodable {
         try container.encode(data, forKey: .data)
         if let advisory { try container.encode(advisory, forKey: .advisory) }
         if let process { try container.encode(process, forKey: .process) }
+        if let keyguard {
+            try container.encode(true, forKey: .keyguard)
+            try container.encode(keyguard, forKey: .keyguardAt)
+        }
         if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, data, advisory, process, stats }
+    private enum CodingKeys: String, CodingKey { case ok, data, advisory, process, keyguard, keyguardAt, stats }
 }
 
 private struct ErrorEnvelope: Encodable {
@@ -137,6 +181,7 @@ private struct ErrorEnvelope: Encodable {
     let usage: Bool?
     let advisory: CommandAdvisory?
     let process: ProcessAdvisory?
+    let keyguard: KeyguardNotice?
     let stats: OperationStats.Report?
 
     func encode(to encoder: Encoder) throws {
@@ -150,8 +195,12 @@ private struct ErrorEnvelope: Encodable {
         if let usage { try container.encode(usage, forKey: .usage) }
         if let advisory { try container.encode(advisory, forKey: .advisory) }
         if let process { try container.encode(process, forKey: .process) }
+        if let keyguard {
+            try container.encode(true, forKey: .keyguard)
+            try container.encode(keyguard, forKey: .keyguardAt)
+        }
         if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, error, hint, code, sent, settle, usage, advisory, process, stats }
+    private enum CodingKeys: String, CodingKey { case ok, error, hint, code, sent, settle, usage, advisory, process, keyguard, keyguardAt, stats }
 }

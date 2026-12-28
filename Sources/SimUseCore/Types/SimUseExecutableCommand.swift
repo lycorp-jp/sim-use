@@ -104,14 +104,16 @@ extension SimUseExecutableCommand {
                         failure,
                         processAdvisory: resolved.processAdvisory,
                         advisory: resolved.advisory,
+                        keyguard: resolved.keyguard,
                         stats: resolved.stats
                     )
                     Darwin.exit(1)
                 }
-                try emitJSONSuccess(
+                try JSONEnvelopeWriter.writeSuccess(
                     resolved.result,
                     processAdvisory: resolved.processAdvisory,
                     advisory: resolved.advisory,
+                    keyguard: resolved.keyguard,
                     stats: resolved.stats
                 )
             } catch {
@@ -136,6 +138,7 @@ extension SimUseExecutableCommand {
                 if let advisory = resolved.advisory {
                     OutputStreamWriter.write(CommandAdvisoryRenderer.banner(for: advisory) + "\n")
                 }
+                if let keyguard = resolved.keyguard { OutputStreamWriter.write(keyguard.line + "\n") }
                 let output = format(result)
                 let tFormatted = DispatchTime.now()
                 output.emit()
@@ -178,6 +181,7 @@ extension SimUseExecutableCommand {
         result: ExecutionResult,
         processAdvisory: ProcessAdvisory?,
         advisory: CommandAdvisory?,
+        keyguard: KeyguardNotice?,
         stats: OperationStats.Report?
     ) {
         // Physical iOS devices run in-process for now: the per-UDID
@@ -190,8 +194,11 @@ extension SimUseExecutableCommand {
             // In-process (standalone) path has no persistent tracker, so
             // it carries no cross-command process advisory.
             let stats = countOperations ? OperationStats() : nil
-            let result = try await OperationStats.$current.withValue(stats) { try await execute() }
-            return (result, nil, (result as? CommandAdvisoryProviding)?.commandAdvisory, stats?.report)
+            let keyguard = CommandKeyguard()
+            let result = try await CommandKeyguard.$current.withValue(keyguard) {
+                try await OperationStats.$current.withValue(stats) { try await execute() }
+            }
+            return (result, nil, (result as? CommandAdvisoryProviding)?.commandAdvisory, keyguard.notice, stats?.report)
         }
 
         let perf = ProcessInfo.processInfo.environment["SIM_USE_CLIENT_PERF"] == "1"
@@ -225,12 +232,14 @@ extension SimUseExecutableCommand {
         let result: ExecutionResult
         let processAdvisory: ProcessAdvisory?
         let advisory: CommandAdvisory?
+        let keyguard: KeyguardNotice?
         let stats: OperationStats.Report?
         do {
             let payload = try JSONDecoder().decode(DaemonClientSuccessPayload<ExecutionResult>.self, from: responseData)
             result = payload.data
             processAdvisory = payload.processAdvisory
             advisory = payload.advisory
+            keyguard = payload.keyguard
             stats = payload.stats
         } catch {
             throw DaemonClientError.malformedResponse(underlying: error)
@@ -246,7 +255,7 @@ extension SimUseExecutableCommand {
             ))
         }
 
-        return (result, processAdvisory, advisory, stats)
+        return (result, processAdvisory, advisory, keyguard, stats)
     }
 
     /// Is this command eligible for daemon dispatch *right now*?
@@ -286,20 +295,6 @@ extension SimUseExecutableCommand {
         return result
     }
 
-    private func emitJSONSuccess(
-        _ result: ExecutionResult,
-        processAdvisory: ProcessAdvisory?,
-        advisory: CommandAdvisory?,
-        stats: OperationStats.Report?
-    ) throws {
-        try JSONEnvelopeWriter.writeSuccess(
-            result,
-            processAdvisory: processAdvisory,
-            advisory: advisory,
-            stats: stats
-        )
-    }
-
     private func emitJSONError(_ error: Error) {
         JSONEnvelopeWriter.writeError(error)
     }
@@ -317,6 +312,7 @@ public struct DaemonClientSuccessPayload<T: Decodable>: Decodable {
     public let processAdvisory: ProcessAdvisory?
     /// Per-command advisory carried under the `advisory` key.
     public let advisory: CommandAdvisory?
+    let keyguard: KeyguardNotice?
     /// The operation counts, when this client asked for them.
     public let stats: OperationStats.Report?
 
@@ -332,8 +328,9 @@ public struct DaemonClientSuccessPayload<T: Decodable>: Decodable {
         // decode it tolerantly instead of surfacing malformedResponse
         // for a command that succeeded.
         self.advisory = (try? container.decodeIfPresent(CommandAdvisory.self, forKey: .advisory)) ?? nil
+        self.keyguard = try? container.decodeIfPresent(KeyguardNotice.self, forKey: .keyguard)
         self.stats = (try? container.decodeIfPresent(OperationStats.Report.self, forKey: .stats)) ?? nil
     }
 
-    private enum CodingKeys: String, CodingKey { case data, process, advisory, stats }
+    private enum CodingKeys: String, CodingKey { case data, process, advisory, keyguard, stats }
 }
