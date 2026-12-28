@@ -217,6 +217,14 @@ public enum DeviceScreenReader {
             }
             return try hit.map(json)
         }
+
+        /// Nil when the device does not name a text field that gets the keys of a keyboard.
+        public func editingField() async throws -> EditingField? {
+            guard let app else { return nil }
+            guard let field = try await readFully({ try await EditingFieldReader(reader: reader).field(of: app) }) else { return nil }
+            return EditingField(
+                app: Int(app.pid), element: try json(field.values), identity: field.element.objectID, isEmpty: field.isEmpty)
+        }
     }
 
     /// `ui` can use the older channel after each failure. An action cannot: that

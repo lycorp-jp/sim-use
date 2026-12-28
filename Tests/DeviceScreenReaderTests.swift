@@ -34,6 +34,10 @@ private final class FakeDevice: @unchecked Sendable {
     static func pid(_ id: UInt64) -> pid_t { (100..<9000).contains(id) ? 8 : 7 }
     /// The elements that an attribute with its number on the device gives.
     var guestAttributes: [Int: [UInt64: [UInt64]]] = [:]
+    /// The other answers to such a request.
+    var guestValues: [Int: [UInt64: NSObject]] = [:]
+    /// Elements that are a text field in which a person writes.
+    var editing: Set<UInt64> = []
     /// Elements with an answer that is not a list of values.
     var malformed: Set<UInt64> = []
     private let log = OSAllocatedUnfairLock(initialState: [String]())
@@ -101,7 +105,7 @@ private final class FakeDevice: @unchecked Sendable {
             response.resultData = malformed.contains(id) ? "?" as NSString : element.map { element in
                 [
                     21: NSValue(rect: isEmpty ? .zero : frames[id] ?? CGRect(x: 0, y: Double(id) * 50, width: 100, height: 40)), 45: id == 1 ? 1 : 2,
-                    33: element.label, 8: isEmpty ? [] : element.children.map(Self.element), 27: true, 77: Self.pid(id) == 8 ? 1 << 17 : 1,
+                    33: element.label, 8: isEmpty ? [] : element.children.map(Self.element), 27: true, 77: Self.pid(id) == 8 ? 1 << 17 : editing.contains(id) ? 1 << 18 | 1 << 21 : 1,
                 ] as [NSNumber: Any] as NSDictionary
             }
         } else if request.requestType == TranslatorArchive.RequestType.attribute.rawValue {
@@ -109,7 +113,9 @@ private final class FakeDevice: @unchecked Sendable {
             let number = (request.parameters["parameter"] as? NSNumber)?.intValue ?? 0
             attributes.withLock { $0.append(number) }
             let found = guestAttributes[number]?[request.translation.objectID]?.map(Self.element)
-            response.resultData = number == WebPageCorrection.Attribute.container ? found?.first : found as NSArray?
+            let isOneElement = [WebPageCorrection.Attribute.container, EditingFieldReader.Attribute.firstResponder].contains(number)
+            response.resultData = isOneElement ? found?.first : found as NSArray?
+            if let value = guestValues[number]?[request.translation.objectID] as? NSValue { response.resultData = value }
         } else {
             response.resultData = Self.element(request.requestType == 4 ? front : 2)
         }
@@ -262,6 +268,49 @@ struct DeviceScreenReaderTests {
         // Nothing is there.
         device.elements[2] = nil
         #expect(try await hit { _ in CoordinatePair(x: 1, y: 2) } == nil)
+    }
+
+    // MARK: The field that gets the keys
+
+    /// Element 2 of the app has the focus. 3 and 4 are not in the list of the app.
+    private func editor(_ fields: Set<UInt64>) -> FakeDevice {
+        typealias Attribute = EditingFieldReader.Attribute
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("Search", []), 3: ("Clear", []), 4: ("Field", [])]
+        device.editing = fields
+        device.guestAttributes = [Attribute.firstResponder: [1: [2]], Attribute.hiddenElements: [2: [3, 4]]]
+        return device
+    }
+
+    @Test("the device names the field, also one that is hidden in another element", .timeLimit(.minutes(1)))
+    func editingField() async throws {
+        for (fields, name) in [([2], "Search"), ([4], "Field"), ([2, 4], "Search"), ([], nil), ([3, 4], nil)] as [(Set<UInt64>, String?)] {
+            let device = editor(fields)
+            let found = try await screen(device).session { try await $0.editingField() }
+            #expect(try found.flatMap { try JSONDecoder().decode(AccessibilityElement.self, from: $0.element).AXLabel } == name)
+            #expect(found?.app == (name == nil ? nil : 7))
+            #expect(found?.identity == ["Search": 2, "Field": 4][name])
+            #expect(device.sessions == ["start", "end"])
+        }
+        // No keyboard is open.
+        let idle = editor([2])
+        idle.guestAttributes = [:]
+        #expect(try await screen(idle).session { try await $0.editingField() } == nil)
+    }
+
+    @Test("a field that shows only its placeholder is empty", .timeLimit(.minutes(1)))
+    func emptyField() async throws {
+        typealias Attribute = EditingFieldReader.Attribute
+        let unknown = NSValue(range: NSRange(location: Int(Int32.max), length: 0))
+        for (range, placeholder, isEmpty) in [
+            (NSValue(range: NSRange(location: 0, length: 0)), 0, true), (NSValue(range: NSRange(location: 0, length: 3)), 0, false),
+            (NSValue(range: NSRange(location: 40, length: 0)), 0, false), (unknown, 1, true), (unknown, 0, false),
+        ] {
+            let device = editor([2])
+            device.guestValues = [Attribute.visibleTextRange: [2: range], Attribute.showsPlaceholder: [2: NSNumber(value: placeholder)]]
+            #expect(try await screen(device).session { try await $0.editingField() }?.isEmpty == isEmpty)
+        }
+        #expect(try await screen(editor([2])).session { try await $0.editingField() }?.isEmpty == false)
     }
 
     // MARK: Web pages

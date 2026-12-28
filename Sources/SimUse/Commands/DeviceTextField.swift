@@ -28,18 +28,58 @@ enum TextVerification: String, Codable {
     }
 }
 
-/// Use the unabridged tree. Neither a visible keyboard nor a value elsewhere
-/// on the screen identifies the field that is editing.
+/// One read of the screen for `type` or `paste`.
+struct DeviceTextScreen {
+    /// The field that the device names itself.
+    struct Focused {
+        let app: Int
+        let element: AccessibilityElement
+        let identity: UInt64
+        let isEmpty: Bool
+    }
+
+    /// The unabridged tree. Empty when nobody needs it.
+    let roots: [AccessibilityElement]
+    var focused: Focused?
+
+    func field() throws -> DeviceTextField {
+        if let focused { return try DeviceTextField(focused) }
+        return try DeviceTextField(roots)
+    }
+
+    var hasPastePrompt: Bool {
+        // This signal only changes the error. It never grants permission.
+        let nodes = roots.flatMap { $0.flattened() }
+        let source = nodes.contains { $0.normalizedLabel?.contains("dtpasteboardd") == true }
+        let allow = nodes.contains {
+            $0.type == "Button" && ["Allow Paste", "允许粘贴", "允許貼上", "ペーストを許可"].contains($0.normalizedLabel ?? "")
+        }
+        return source && allow
+    }
+}
+
+/// The field that gets the keys. Neither a visible keyboard nor a value
+/// elsewhere on the screen identifies it.
 struct DeviceTextField {
     private let app: Int?
     private let field: AccessibilityElement
+    /// Nil when only the tree shows the field.
+    private var identity: UInt64?
+    /// The value is a placeholder.
+    private var isEmpty = false
     private var secure: Bool { field.traits?.contains("SecureTextField") == true }
 
     // An empty native editor can omit its value. A missing web value
     // does not tell us whether the field was empty.
     private var value: String? {
+        if isEmpty { return "" }
         if field.traits?.contains("WebContent") == true { return field.AXValue }
         return field.AXValue ?? ""
+    }
+
+    init(_ focused: DeviceTextScreen.Focused) throws {
+        guard focused.element.enabled == true else { throw Self.notFound(0) }
+        (app, field, identity, isEmpty) = (focused.app, focused.element, focused.identity, focused.isEmpty)
     }
 
     init(_ roots: [AccessibilityElement]) throws {
@@ -47,17 +87,23 @@ struct DeviceTextField {
             $0.traits?.contains("IsEditing") == true && $0.traits?.contains("TextEntry") == true
         }
         guard editing.count == 1, let target = editing.first, target.enabled == true else {
-            throw DeviceTextFailure("text_focus", "Found \(editing.count) editing fields. Exactly one enabled field is required. Nothing was sent.",
-                                    "Tap the intended field and check it with `sim-use ui`.")
+            throw Self.notFound(editing.count)
         }
         app = roots.first?.pid
         field = target
     }
 
+    private static func notFound(_ count: Int) -> DeviceTextFailure {
+        DeviceTextFailure("text_focus", "Found \(count) editing fields. Exactly one enabled field is required. Nothing was sent.",
+                          "Tap the intended field and check it with `sim-use ui`.")
+    }
+
     private func sameTarget(_ other: Self) -> Bool {
         guard app != nil, app == other.app, field.pid != nil, field.pid == other.field.pid,
-              field.type == other.field.type, secure == other.secure,
-              field.normalizedUniqueId == other.field.normalizedUniqueId,
+              field.type == other.field.type, secure == other.secure else { return false }
+        // A field can get narrower when its clear button appears.
+        if let identity, identity == other.identity { return true }
+        guard field.normalizedUniqueId == other.field.normalizedUniqueId,
               let a = field.frame, let b = other.field.frame else { return false }
         // Identifiers can be absent on the web or shared by a whole SwiftUI screen.
         if let first = field.normalizedLabel, !first.isEmpty,
@@ -65,12 +111,12 @@ struct DeviceTextField {
         return a.x == b.x && a.y == b.y && a.width == b.width
     }
 
-    func verify(_ roots: [AccessibilityElement], text: String, paste: Bool) throws -> TextVerification {
-        if paste && Self.hasPastePrompt(roots) {
+    func verify(_ screen: DeviceTextScreen, text: String, paste: Bool) throws -> TextVerification {
+        if paste && screen.hasPastePrompt {
             throw DeviceTextFailure("paste_permission", "Command-V was sent. A paste permission prompt appeared.",
                 "Inspect the prompt with `sim-use ui`. If appropriate, use `sim-use tap` on Allow Paste, then read the field. Do not run `paste` again.")
         }
-        guard let after = try? Self(roots), sameTarget(after) else {
+        guard let after = try? screen.field(), sameTarget(after) else {
             throw DeviceTextFailure("outcome_unknown", "Input sent, but the same focused field could not be found.")
         }
         if secure { return .secure }
@@ -79,15 +125,15 @@ struct DeviceTextField {
         let expected = old + text
         let first = zip(expected, new).prefix { $0 == $1 }.count + 1
         let hint = paste ? "Check the field and any permission prompt with `sim-use ui`. Do not paste again." :
-            "Inspect the field with `sim-use ui` first. Some non-English keyboards insert a space between letters and digits. Switch to an English keyboard on the device or use `paste`."
+            "Inspect the field with `sim-use ui` first. Some non-English keyboards, such as Pinyin, insert spaces in the text. Switch to an English keyboard on the device or use `paste`."
         throw DeviceTextFailure("text_mismatch",
             "Input sent. Expected \(expected.count) characters, read \(new.count). First difference from an append at character \(first).", hint)
     }
 
     /// After an interrupted sequence, count only a confirmed prefix of the input.
-    func prefixCount(_ roots: [AccessibilityElement], text: String) -> Int? {
-        guard !secure, let old = value, let after = try? Self(roots), sameTarget(after),
-              let new = after.field.AXValue else { return nil }
+    func prefixCount(_ screen: DeviceTextScreen, text: String) -> Int? {
+        guard !secure, let old = value, let after = try? screen.field(), sameTarget(after),
+              let new = after.isEmpty ? "" : after.field.AXValue else { return nil }
         let count = new.count - old.count
         guard (0...text.count).contains(count) else { return nil }
         return Self.inserted(String(text.prefix(count)), into: old, gives: new) ? count : nil
@@ -104,15 +150,5 @@ struct DeviceTextField {
         guard start <= prefix else { return false }
         let bytes = Data(new.utf8)
         return bytes.range(of: Data(text.utf8), in: start..<(prefix + text.utf8.count)) != nil
-    }
-
-    private static func hasPastePrompt(_ roots: [AccessibilityElement]) -> Bool {
-        // This signal only changes the error. It never grants permission.
-        let nodes = roots.flatMap { $0.flattened() }
-        let source = nodes.contains { $0.normalizedLabel?.contains("dtpasteboardd") == true }
-        let allow = nodes.contains {
-            $0.type == "Button" && ["Allow Paste", "允许粘贴", "允許貼上", "ペーストを許可"].contains($0.normalizedLabel ?? "")
-        }
-        return source && allow
     }
 }

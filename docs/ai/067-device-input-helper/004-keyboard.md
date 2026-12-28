@@ -17,6 +17,7 @@ a send says nothing about the text that the app received.
   the one enabled text entry that is editing. The software keyboard is not
   evidence of a particular target. Read again after the send, except with
   `--no-wait`. Never send again to correct a difference.
+  [006](006-editing-field.md) asks the app for the field first.
 - Use `devicectl device pasteboard copy` with standard input, then Command-V.
   The command changes the clipboard. Do not get or restore the old content.
   Do not accept a permission alert on behalf of the caller.

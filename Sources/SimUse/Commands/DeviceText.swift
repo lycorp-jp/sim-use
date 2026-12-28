@@ -18,7 +18,8 @@ struct TextCommandResult: Codable, CommandAdvisoryProviding {
 }
 
 struct DeviceText {
-    typealias Read = () async throws -> [AccessibilityElement]
+    /// Only a paste permission prompt needs a read of all elements.
+    typealias Read = (_ allElements: Bool) async throws -> DeviceTextScreen
     let read: Read
     let stage: (String) async throws -> Void
     let send: (DeviceKeyboard) async throws -> CommandAdvisory?
@@ -50,13 +51,24 @@ struct DeviceText {
 }
 
 extension DeviceText {
-    static func screen(_ udid: String, verb: String) async throws -> [AccessibilityElement] {
+    static func screen(_ udid: String, verb: String, allElements: Bool) async throws -> DeviceTextScreen {
         do {
-            let snapshot = try await DeviceScreenReader.read(udid: udid, point: nil, includeRaw: false)
-            guard snapshot.report.webPage?.isComplete != false else {
-                throw DeviceTextFailure("web_page_incomplete", "The web page could not be read completely. Nothing was sent.", "Check the page with `sim-use ui`.")
+            return try await DeviceScreenReader.withScreen(of: udid) { screen in
+                try await screen.session { session in
+                    let focused = try await session.editingField().map {
+                        DeviceTextScreen.Focused(
+                            app: $0.app, element: try JSONDecoder().decode(AccessibilityElement.self, from: $0.element),
+                            identity: $0.identity, isEmpty: $0.isEmpty)
+                    }
+                    guard focused == nil || allElements else { return DeviceTextScreen(roots: [], focused: focused) }
+                    let snapshot = try await session.snapshot()
+                    guard focused != nil || snapshot.isComplete else {
+                        throw DeviceTextFailure("web_page_incomplete", "The web page could not be read completely. Nothing was sent.", "Check the page with `sim-use ui`.")
+                    }
+                    return DeviceTextScreen(
+                        roots: try JSONDecoder().decode([AccessibilityElement].self, from: snapshot.elements), focused: focused)
+                }
             }
-            return try JSONDecoder().decode([AccessibilityElement].self, from: snapshot.elements)
         } catch let error as DeviceScreenReader.Unavailable {
             throw TargetCapabilityError.physicalIOS(verb: verb, reason: "The device cannot be read with positions. \(error.reason). Nothing was sent.",
                                                      alternative: "Check the connection and run `sim-use ui` with the frame reader.")
@@ -67,7 +79,7 @@ extension DeviceText {
         let lock = paste ? try await PasteboardLock.acquire() : nil
         defer { withExtendedLifetime(lock) {} }
         let input = DeviceText(
-            read: { try await screen(udid, verb: paste ? "paste" : "type") },
+            read: { try await screen(udid, verb: paste ? "paste" : "type", allElements: $0) },
             stage: { try await SimulatorPasteboard.stageOnDevice($0, udid: udid) },
             send: { try await IOSDeviceInput.send(.keyboard($0), udid: udid) })
         return try await input.perform(text, paste: paste, noWait: noWait)
@@ -76,7 +88,7 @@ extension DeviceText {
     func perform(_ text: String, paste: Bool, noWait: Bool) async throws -> TextCommandResult {
         guard !text.isEmpty else { throw CLIError(errorDescription: "No text was supplied. Nothing was sent.") }
         let batches = paste ? [DeviceKeyboard.paste] : try Self.sequences(text)
-        let target = try DeviceTextField(await read())
+        let target = try await read(false).field()
         if paste { try await stage(text) }
         var advisories = [CommandAdvisory]()
         for (index, batch) in batches.enumerated() {
@@ -86,7 +98,7 @@ extension DeviceText {
             } catch {
                 // A refusal of a later batch is not a refusal of the whole text.
                 if index == 0, let error = error as? IOSDeviceInputError, error.code != "outcome_unknown" { throw error }
-                let after = try? await readBack()
+                let after = try? await readBack(allElements: false)
                 let count = after.flatMap { target.prefixCount($0, text: text) }
                 let progress = count.map { "The field shows an insertion of \($0) characters." } ?? "The number of characters inserted is unknown."
                 throw DeviceTextFailure("outcome_unknown", "Stopped at sequence \(index + 1) of \(batches.count). \(progress)")
@@ -94,8 +106,8 @@ extension DeviceText {
         }
         var result = TextCommandResult(verification: .skipped, commandAdvisory: CommandAdvisory.merged(advisories))
         guard !noWait else { return result }
-        let after: [AccessibilityElement]?
-        do { after = try await readBack() } catch {
+        let after: DeviceTextScreen?
+        do { after = try await readBack(allElements: paste) } catch {
             // A read error can say 'nothing was sent'. That is no longer true.
             throw DeviceTextFailure("outcome_unknown", "Input sent, but the screen could not be read afterwards.")
         }
@@ -106,10 +118,10 @@ extension DeviceText {
 
     /// The device can stop responding during a read. Do not wait for a
     /// blocked service call to finish when the verification deadline passes.
-    func readBack(limit: Duration = .seconds(5)) async throws -> [AccessibilityElement]? {
-        let (stream, result) = AsyncThrowingStream<[AccessibilityElement], Error>.makeStream()
+    func readBack(allElements: Bool, limit: Duration = .seconds(5)) async throws -> DeviceTextScreen? {
+        let (stream, result) = AsyncThrowingStream<DeviceTextScreen, Error>.makeStream()
         let reader = Task {
-            do { result.yield(try await read()); result.finish() }
+            do { result.yield(try await read(allElements)); result.finish() }
             catch { result.finish(throwing: error) }
         }
         let timer = Task { try await Task.sleep(for: limit); result.finish() }
