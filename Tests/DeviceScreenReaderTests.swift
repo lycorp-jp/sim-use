@@ -929,12 +929,12 @@ struct DeviceScreenReaderTests {
 
     @Test("a scroll goes on until its target is on the screen, and the target has a number", .timeLimit(.minutes(1)))
     func scroll() async throws {
-        try await scroll(["--until", "Row 14"]) { result, stored in
+        try await scroll(["--until", "Row 14"], check: { result, stored in
             #expect(result.scrolls == 1)
             #expect(result.commandAdvisory == nil)
             let match = try #require(result.matches.first)
             #expect(stored.entries.first { $0.label == "Row 14" }?.aliases.at == match.aliases.at)
-        }
+        })
     }
 
     @Test("a scroll gives the advisory of its swipes one time, and not in its data", .timeLimit(.minutes(1)))
