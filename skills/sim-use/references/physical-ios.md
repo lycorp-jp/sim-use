@@ -40,9 +40,9 @@ sim-use button home --device <UDID>
 
 ## Text
 
-Check `sim-use type --help` for physical device support first. Tap the field and look for `focused` in `ui`. Only the reader with positions supports text. Keep focus unchanged and run one input command at a time.
+Check `sim-use type --help` for physical device support first. Tap the field and look for `focused` in `ui`. A search bar can hide its field: then `ui` shows no `focused`, but `type` and `paste` still find the field when the keyboard is open. Only the reader with positions supports text. Keep focus unchanged and run one input command at a time.
 
-- `type` accepts up to 1024 printable US ASCII characters. Some non-English keyboards insert a space between letters and digits. Switch to an English keyboard on the device or use `paste`. Use `paste` for Unicode. Both accept `--stdin` or `--file`.
+- `type` accepts up to 1024 printable US ASCII characters. Some non-English keyboards, such as Pinyin, insert spaces in the text. Switch to an English keyboard on the device or use `paste`. Use `paste` for Unicode. Both accept `--stdin` or `--file`.
 - `paste` overwrites the device clipboard. It can sync to the Mac and other devices. Do not paste secrets. No `--replace` or menu options. On `paste_permission`, Command-V was sent: use `ui` to inspect the prompt. If authorized, `tap` Allow Paste, then read the field. **Do not send Paste again.**
 - Check `data.verification` in JSON. Only `matched` confirms the insertion. Secure fields, web fields without values, a read timeout and `--no-wait` can return success without verification. If input fails after a partial send, inspect the field first. Never replay blindly.
 - `key`, `key-combo` and `key-sequence` take HID codes and check nothing afterwards: read `ui`. `--duration` must be shorter than 5 s. A long sequence is sent in parts, with a pause of more than 1 s between them. On `outcome_unknown` some keys were sent: look at the screen, and do not send the sequence again.

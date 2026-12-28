@@ -381,6 +381,25 @@ struct OutlineFormatterStateTests {
         #expect(outline.entries.first?.states == [#"value="hello@example.com""#])
     }
 
+    @Test("an element that hides a search field shows its text, and other generic elements do not")
+    func hiddenFieldValue() throws {
+        let outline = try render(#"""
+        [
+          {
+            "type": "Application", "AXLabel": "X",
+            "frame": { "x": 0, "y": 0, "width": 200, "height": 400 },
+            "children": [
+              { "type": "GenericElement", "AXLabel": "Search", "AXValue": "abc", "traits": ["SearchField", "Scrollable"],
+                "frame": { "x": 10, "y": 100, "width": 180, "height": 40 } },
+              { "type": "GenericElement", "AXLabel": "Battery", "AXValue": "80%", "traits": ["None"],
+                "frame": { "x": 10, "y": 200, "width": 180, "height": 40 } }
+            ]
+          }
+        ]
+        """#)
+        #expect(outline.entries.map(\.states) == [[#"value="abc""#], []])
+    }
+
     @Test("labeled TextArea AXValue surfaces a quoted value tag")
     func labeledTextAreaValue() throws {
         // The LINE chat-input shape (LINECLIENT-1695): a UITextView with

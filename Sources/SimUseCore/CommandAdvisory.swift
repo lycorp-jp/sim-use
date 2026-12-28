@@ -21,6 +21,9 @@ public struct CommandAdvisory: Codable, Equatable, Sendable {
         case cutOffElements = "cut_off_elements"
         /// The tap by `@N` went to a control inside the target.
         case innerControlTapped = "inner_control_tapped"
+        /// The touch on a button went to a point where the device names only
+        /// the search bar around it.
+        case outerControlAtPoint = "outer_control_at_point"
         /// An Xcode 27 resizable app session (Resize Mode) is active on
         /// the simulator: the frontmost app renders on a virtual
         /// "Resizable" display while every simulator primitive sim-use
