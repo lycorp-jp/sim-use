@@ -60,6 +60,10 @@ refused, as before.
 For an element from a hit test, condition 2 and a frame that contains the point
 are enough.
 
+When the correction of a web page fails, the answer is the list of the device and
+is reported as not complete. Then no window is asked for: the connection can be
+gone, and one more request would lose the list.
+
 A version of iOS that turns the window gives the corner (0, 0), and nothing is
 converted.
 

@@ -163,8 +163,8 @@ struct DeviceScreenReaderTests {
         return (reading.tree, reading.webPage, reconnected)
     }
 
-    private func screen(_ device: FakeDevice, state given: DeviceState? = nil) throws -> DeviceScreenReader.Screen {
-        try DeviceScreenReader.Screen(state: given ?? state(), connect: { _ in try device.connect() }, currentState: { _ in try state() })
+    private func screen(_ device: FakeDevice, state given: DeviceState? = nil, _ behaviour: FakeDevice.Behaviour = .answers) throws -> DeviceScreenReader.Screen {
+        try DeviceScreenReader.Screen(state: given ?? state(), connect: { _ in try device.connect(behaviour) }, currentState: { _ in try state() })
     }
 
     // MARK: The tree
@@ -410,6 +410,17 @@ struct DeviceScreenReaderTests {
         let device = keypad(CGSize(width: 834, height: 1194), corner: .zero, keys: Self.placesDown)
         let found = try await screen(device, state: state(display: "rot90", device: "portrait", isPad: true)).session { try await frames($0.snapshot()) }
         #expect(["1", "2", "3"].map { found[$0] } == Self.placesDown)
+        #expect(!device.requestedAttributes.contains(TurnedWindowCorrection.Attribute.windows))
+    }
+
+    @Test("the list of the device is the answer also in landscape when the connection ends in the correction of a web page", .timeLimit(.minutes(1)))
+    func webPageWithoutAnswerInLandscape() async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 1194, height: 690), rows: 0..<15)
+        device.frames[1] = CGRect(origin: .zero, size: Self.landscape)
+        let landscape = try state(display: "rot0", device: "landscapeLeft", isPad: true)
+        let snapshot = try await screen(device, state: landscape, .closesAfter(20)).session { try await $0.snapshot() }
+        #expect(snapshot.report.webPage == .init(isComplete: false))
+        #expect(try Set(frames(snapshot).keys) == Set(rows(0...5)).subtracting(["App"]))
         #expect(!device.requestedAttributes.contains(TurnedWindowCorrection.Attribute.windows))
     }
 

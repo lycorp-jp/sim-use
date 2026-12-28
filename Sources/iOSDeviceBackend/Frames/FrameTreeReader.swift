@@ -55,6 +55,7 @@ struct FrameTreeReader {
         var (nodes, seen) = try await list(from: root, isApp: isApp)
         let digest = Self.digest(nodes)
         var webPage: DeviceReadReport.WebPage?
+        var canAsk = true
         if isApp {
             let listed = nodes
             do {
@@ -68,11 +69,12 @@ struct FrameTreeReader {
             } catch TranslatorSessionError.timeIsOver {
                 throw TranslatorSessionError.timeIsOver
             } catch {
-                // The list of the device is still better than no answer.
-                (nodes, webPage) = (listed, .init(isComplete: false))
+                // The list of the device is still better than no answer. The connection
+                // can be gone or have answers left, so one more request could lose the list.
+                (nodes, webPage, canAsk) = (listed, .init(isComplete: false), false)
             }
         }
-        try await correctTurnedWindows(&nodes, foundAt: point)
+        if canAsk { try await correctTurnedWindows(&nodes, foundAt: point) }
         // A child comes after its parent, so the last nodes are complete first.
         var children = [[[String: Any]]](repeating: [], count: nodes.count)
         for index in nodes.indices.reversed() {
