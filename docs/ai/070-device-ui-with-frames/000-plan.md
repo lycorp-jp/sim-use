@@ -116,7 +116,8 @@ and iOS 27.
   is on that text, or on a link in it. Try the start of the frame, where the box
   is, and touch there if the hit test gives the control. A page can hide the box
   and draw its own. Then accept a hit on text that is a part of the name and in
-  the frame of the control. A link stays refused.
+  the frame of the control. A link stays refused. Such a control has no children
+  in a web page, so a link in its text is always beside it in the list.
 
 A hit test on a web page does not notice the empty part of a cover: it gives
 what is behind it. This is the same for all elements of a page. When text of the
