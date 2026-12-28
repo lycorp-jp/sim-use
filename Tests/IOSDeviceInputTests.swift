@@ -34,8 +34,8 @@ struct IOSDeviceInputTests {
         let received = FileManager.default.temporaryDirectory.appendingPathComponent("device-request-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: received) }
         let advisory = try await send("""
-        [[ "$1" == '\(DeviceInputProtocol.version)' && "$2" == send && $# == 3 ]] || exit 9
-        printf '%s' "$3" > '\(received.path)'
+        [[ "$1" == '\(DeviceInputProtocol.version)' && "$2" == send && "$3" == - && $# == 3 ]] || exit 9
+        cat > '\(received.path)'
         echo '{"ok":true,"version":"\(DeviceInputProtocol.version)","osVersion":"26.7.4"}'
         """)
         #expect(try JSONDecoder().decode(DeviceInputRequest.self, from: Data(contentsOf: received)) == Self.request)

@@ -154,6 +154,7 @@ struct OperationStatsTests {
             "SimUseCore/ProcessControl.swift": "the frame rate of a video",
             "SimUseVideo/VideoCommandSupport.swift": "video",
             "SimUse/Commands/SpikeDaemon.swift": "an experiment",
+            "SimUse/Commands/DeviceText.swift": "a deadline next to the work, not a pause of it",
             "SimUse/Commands/Viewer.swift": "runs until it is stopped",
             "iOSSimBackend/HID/HIDSendDeadline.swift": "a deadline next to the work, not a pause of it",
             "iOSSimBackend/Sim/BundleIdentifierResolver.swift": "waits for a child process to exit",

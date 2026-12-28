@@ -1,8 +1,8 @@
 # Physical iOS devices (experimental)
 
-The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` and `long-press` (an element or a point), `swipe`, `button home`, `wait` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (scroll/gesture/multi-touch, two fingers, type/paste, recording) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
+The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` and `long-press` (an element or a point), `swipe`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (scroll/gesture/multi-touch, two fingers, recording) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
 
-**Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. All these verbs work with every app, system apps included. Touches also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
+**Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. All these verbs work with every app, system apps included. Touches and keys also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
 
 ```bash
 # Physical-device preflight — physical rows carry kind `physical`
@@ -32,6 +32,15 @@ sim-use long-press --point 200,400 --device <UDID>
 sim-use swipe --from 100,600 --to 260,300 --duration 0.6 --device <UDID>
 sim-use button home --device <UDID>
 ```
+
+## Text
+
+Check `sim-use type --help` for physical device support first. Tap the field and look for `focused` in `ui`. Only the reader with positions supports text. Keep focus unchanged and run one input command at a time.
+
+- `type` accepts up to 1024 printable US ASCII characters. Some non-English keyboards insert a space between letters and digits. Switch to an English keyboard on the device or use `paste`. Use `paste` for Unicode. Both accept `--stdin` or `--file`.
+- `paste` overwrites the device clipboard. It can sync to the Mac and other devices. Do not paste secrets. No `--replace` or menu options. On `paste_permission`, Command-V was sent: use `ui` to inspect the prompt. If authorized, `tap` Allow Paste, then read the field. **Do not send Paste again.**
+- Check `data.verification` in JSON. Only `matched` confirms the insertion. Secure fields, web fields without values, a read timeout and `--no-wait` can return success without verification. If input fails after a partial send, inspect the field first. Never replay blindly.
+- `keyboard-state` reports `soft` or `hidden`. Device Hub can hide the software keyboard while a field still accepts input.
 
 ## Input at a point
 

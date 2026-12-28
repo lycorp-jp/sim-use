@@ -40,7 +40,9 @@ struct DeviceStateTests {
     @Test("a locked device refuses each input, also Home")
     func locked() throws {
         let state = try DeviceState(details: details(), displays: nil, lockState: lock(true))
-        #expect(state.refusal(of: DeviceInputRequest(udid: "u", input: .home))?.code == .deviceLocked)
+        for input in [DeviceInputRequest.Input.home, .keyboard(.paste), .keyboard(.type([.init(usage: 4, shift: false)]))] {
+            #expect(state.refusal(of: DeviceInputRequest(udid: "u", input: input))?.code == .deviceLocked)
+        }
     }
 
     @Test("a device without a cable is refused", arguments: ["localNetwork", "none"])

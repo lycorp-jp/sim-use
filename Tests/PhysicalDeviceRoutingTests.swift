@@ -29,14 +29,14 @@ struct PhysicalDeviceRoutingTests {
             "gesture scroll-up",
             "install App.app",
             "scroll down --until Privacy",
-            "keyboard-state",
             "launch com.example.app",
             "long-press '#send' --duration 5",
             "long-press -x 10 -y 10 --duration 5",
             "long-press -x 10 -y 10 --coordinate-space native",
             "long-press -x 10 -y 10 --fingers 2",
             "multi-touch --x1 1 --y1 1 --x2 2 --y2 2 --x1-end 3 --y1-end 3 --x2-end 4 --y2-end 4",
-            "paste hello",
+            "paste hello --replace",
+            "paste hello --via-menu --target-id field",
             "record-video",
             "stream-video",
             "swipe 1,2 3,4 --duration 5",
@@ -44,7 +44,6 @@ struct PhysicalDeviceRoutingTests {
             "tap -x 10 -y 10 --coordinate-space native",
             "terminate com.example.app",
             "touch -x 1 -y 1 --down",
-            "type hello",
         ]
     )
     func nonRoutedVerbsReject(invocation: String) async throws {
@@ -65,7 +64,7 @@ struct PhysicalDeviceRoutingTests {
         // pin that the env-var path lands in the same per-verb
         // capability rejection.
         let result = try await TestHelpers.runSimUseCommandAllowFailure(
-            "type hello",
+            "paste hello --replace",
             environment: ["SIM_USE_DEVICE": Self.physical]
         )
         #expect(result.exitCode != 0)
@@ -75,7 +74,7 @@ struct PhysicalDeviceRoutingTests {
     @Test("a rejecting verb honours --json with the standard error envelope")
     func rejectionSpeaksJSON() async throws {
         let result = try await TestHelpers.runSimUseCommandAllowFailure(
-            "type hello --json --device \(Self.physical)"
+            "paste hello --replace --json --device \(Self.physical)"
         )
         #expect(result.exitCode != 0)
         #expect(result.output.contains("\"ok\":false"))
@@ -93,6 +92,22 @@ struct PhysicalDeviceRoutingTests {
         // The hint now points at the top-level routed verbs, not only
         // at the ios-device namespace.
         #expect(result.output.contains("sim-use ui"))
+    }
+
+    @Test("Device text needs the frame reader", arguments: ["type hello", "paste hello", "keyboard-state"])
+    func noAuditInput(command: String) async throws {
+        let result = try await TestHelpers.runSimUseCommandAllowFailure(
+            "\(command) --device \(Self.physical)", environment: ["SIM_USE_DEVICE_READ": "audit"])
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("SIM_USE_DEVICE_READ is audit"))
+    }
+
+    @Test("Physical type refuses unsupported text without printing it or starting a helper")
+    func typeValidation() async throws {
+        let result = try await TestHelpers.runSimUseCommandAllowFailure("type 'private字' --json --device \(Self.physical)")
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("ASCII"))
+        #expect(!result.output.contains("private字"))
     }
 
     // MARK: - Tap form decision table

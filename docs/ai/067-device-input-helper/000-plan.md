@@ -123,3 +123,4 @@ be in this state, so the caller must handle a helper that ends without a reply.
 - 2026-12-26: [Input at a point](002-coordinate-input.md), the first commands that
   use the helper.
 - 2026-12-27: [Helper that stays](003-resident-helper.md), one process for many inputs.
+- 2026-12-27: [Keyboard](004-keyboard.md), text input and verification.

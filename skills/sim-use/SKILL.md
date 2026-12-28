@@ -5,7 +5,7 @@ description: Drive iOS Simulator, Android emulator/device, and physical iPhone/i
 
 Start at once with `sim-use ui --device <UDID>`. If it fails, run `python3 scripts/preflight.py --device <UDID>` (install, version, device, daemon). `sim-use devices` lists targets; `--device` is optional when only one is running. Android needs `sim-use android init --device <serial>` once.
 
-Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `button home`, `wait` and `screenshot` work. Read `references/physical-ios.md` first.
+Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` work. Read `references/physical-ios.md` first.
 
 ## Loop: observe, act, verify
 
@@ -53,7 +53,7 @@ On iOS Simulator, tap the `StatusBar` number to scroll to the top where supporte
 | Find a row | `sim-use scroll down --until "Option 28"` or `scroll up --until-id sheet-row-13` |
 | Swipe | `sim-use swipe --from 50,500 --to 350,500` |
 | Type ASCII | `sim-use type 'hello'` |
-| Unicode text | Focus first. Android uses `sim-use type 'こんにちは'`. iOS Simulator uses `sim-use paste 'こんにちは'` (`--replace` overwrites) |
+| Unicode text | Focus first. Android uses `sim-use type 'こんにちは'`. iOS uses `sim-use paste 'こんにちは'` (`--replace` is simulator-only) |
 | Buttons | `sim-use button home`, Android `button back` |
 | Known steps in one call (iOS) | `sim-use ios batch`, see `references/batch-reference.md` |
 | Rotate, fold (iOS) | `sim-use ios rotate landscape-left`; iPhone Duo: `sim-use ios fold open`; then `ui` |

@@ -56,6 +56,8 @@ struct ContentView: View {
             GesturePresetsView()
             
         // Input & Text
+        case "device-text":
+            DeviceTextView()
         case "text-input":
             TextInputView()
         case "text-area":

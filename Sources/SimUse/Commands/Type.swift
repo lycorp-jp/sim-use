@@ -14,7 +14,7 @@ import iOSSimBackend
 /// replace-mode on Android should use `sim-use android type --clear`
 /// directly.
 struct Type: SimUseExecutableCommand {
-    typealias ExecutionResult = IOSSimTypeCommand.ExecutionResult
+    typealias ExecutionResult = TextCommandResult
 
     static let configuration = CommandConfiguration(
         abstract: "Type text by entering a sequence of characters.",
@@ -35,6 +35,10 @@ struct Type: SimUseExecutableCommand {
         • For complex text or automation, prefer --stdin or --file methods
 
         Android accepts Unicode, including CJK and emoji, without the clipboard.
+
+        Physical iOS devices: focus one field first. Type accepts up to 1024
+        printable US ASCII characters. Use paste for Unicode. Check the field
+        before any retry. Secure fields and --no-wait skip verification.
 
         iOS Simulator character support:
         • Only US keyboard characters are supported via HID keycodes
@@ -73,7 +77,7 @@ struct Type: SimUseExecutableCommand {
         try IOSSimTypeCommand.daemonArguments(from: arguments, useStdin: useStdin, inputFile: inputFile)
     }
 
-    func format(_ result: ExecutionResult) -> CommandOutput { CommandOutput.empty.adding(result.settle) }
+    func format(_ result: ExecutionResult) -> CommandOutput { result.output }
 
     func validate() throws {
         try IOSSimTypeCommand.validateOptions(text: text, useStdin: useStdin, inputFile: inputFile)
@@ -84,11 +88,8 @@ struct Type: SimUseExecutableCommand {
         case .android:
             return try await executeAndroid()
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "type",
-                reason: "the accessibility audit channel exposes no keyboard or text-input access.",
-                alternative: "Text input on physical iOS devices is not available yet. If the step only needs an activation, use `sim-use tap '#<id>' / --label`."
-            )
+            let input = try IOSSimPasteCommand.resolveInputText(text: text, useStdin: useStdin, inputFile: inputFile, logger: nil)
+            return try await DeviceText.run(input, udid: device.resolved, paste: false, noWait: settle.noWait)
         case .iOSSim, .none:
             return try await executeIOSSim()
         }
@@ -96,7 +97,7 @@ struct Type: SimUseExecutableCommand {
 
     private func executeIOSSim() async throws -> ExecutionResult {
         let sub = makeIOSSubcommand()
-        return try await sub.execute()
+        return try await ExecutionResult(settle: sub.execute().settle)
     }
 
     /// Construct the backend command and copy every parsed flag across.

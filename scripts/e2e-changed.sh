@@ -136,7 +136,7 @@ plan_for_file() {
             note "$file" "no E2E" ;;
 
         # These need a physical device, which this script does not look for.
-        Sources/iOSDeviceBackend/*|Sources/DeviceInput/*|Sources/DeviceInputProtocol/*|patches/idb/device-hid.patch|scripts/test-runner-device.sh|Tests/IOSDeviceTestSupport.swift|Tests/IOSDeviceInputE2ETests.swift)
+        Sources/iOSDeviceBackend/*|Sources/DeviceInput/*|Sources/DeviceInputProtocol/*|patches/idb/device-hid.patch|scripts/test-runner-device.sh|Tests/IOSDeviceTestSupport.swift|Tests/IOSDeviceInputE2ETests.swift|Tests/IOSDeviceTextE2ETests.swift|Sources/SimUse/Commands/DeviceText*.swift|Playgrounds/iOS/SimUsePlayground/Views/DeviceTextView.swift)
             note "$file" "run \`make e2e-device\` with an iPhone or iPad" ;;
 
         # The Linux build and the viewer have no E2E suites here.

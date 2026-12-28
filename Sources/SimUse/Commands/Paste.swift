@@ -7,10 +7,10 @@ import iOSSimBackend
 
 /// Paste on iOS Simulator. Reject Android before the client inlines input for the daemon.
 struct Paste: SimUseExecutableCommand {
-    typealias ExecutionResult = IOSSimPasteCommand.ExecutionResult
+    typealias ExecutionResult = TextCommandResult
 
     static let configuration = CommandConfiguration(
-        abstract: "Paste UTF-8 text on an iOS Simulator (bypasses IME).",
+        abstract: "Paste UTF-8 text on an iOS simulator or physical iOS device.",
         discussion: IOSSimPasteCommand.configuration.discussion + "\n\n" + """
         Input methods (mutually exclusive):
           sim-use paste "Hello 日本語" --device UDID
@@ -24,7 +24,10 @@ struct Paste: SimUseExecutableCommand {
           sim-use paste "ABC" --via-menu --target-id chatTextField --device UDID
 
         Android paste is unsupported. Use sim-use type for Unicode text.
-        Physical iOS devices have no text-input channel yet.
+        Physical iOS devices: focus the field first. This overwrites the device
+        clipboard and can sync to other devices. It sends Command-V once. If
+        prompted, inspect the alert and the field before any further input.
+        Menu and replacement options are for the simulator only.
         Always verify the resulting field with `sim-use ui`.
         """
     )
@@ -83,7 +86,7 @@ struct Paste: SimUseExecutableCommand {
         try IOSSimPasteCommand.daemonArguments(from: arguments, useStdin: useStdin, inputFile: inputFile)
     }
 
-    func format(_ result: ExecutionResult) -> CommandOutput { CommandOutput.empty.adding(result.settle) }
+    func format(_ result: ExecutionResult) -> CommandOutput { result.output }
 
     func validate() throws {
         try IOSSimPasteCommand.validateOptions(
@@ -101,11 +104,13 @@ struct Paste: SimUseExecutableCommand {
         case .android:
             throw AndroidPasteCommand.unsupported
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "paste",
-                reason: "the accessibility audit channel exposes no pasteboard or text-input access.",
-                alternative: "Text input on physical iOS devices is not available yet. If the step only needs an activation, use `sim-use tap '#<id>' / --label`."
-            )
+            guard !replace, !viaMenu, longPressDuration == 0.8, menuTimeout == 2 else {
+                throw TargetCapabilityError.physicalIOS(
+                    verb: "paste", reason: "replacement and menu options require a simulator.",
+                    alternative: "Focus the field and use `sim-use paste` without menu or replacement options.")
+            }
+            let input = try IOSSimPasteCommand.resolveInputText(text: text, useStdin: useStdin, inputFile: inputFile, logger: nil)
+            return try await DeviceText.run(input, udid: device.resolved, paste: true, noWait: settle.noWait)
         case .iOSSim, .none:
             return try await executeIOSSim()
         }
@@ -113,7 +118,7 @@ struct Paste: SimUseExecutableCommand {
 
     private func executeIOSSim() async throws -> ExecutionResult {
         let sub = makeIOSSubcommand()
-        return try await sub.execute()
+        return try await ExecutionResult(settle: sub.execute().settle)
     }
 
     /// Construct the backend command and copy every parsed flag across.
