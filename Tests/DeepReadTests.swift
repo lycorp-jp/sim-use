@@ -40,6 +40,18 @@ struct DeepReadTests {
     }
 
     private func open(_ page: String, udid: String) async throws {
+        if page == "com.apple.Maps" {
+            // On a new simulator, permission prompts and a page about notifications cover the map.
+            // The page comes only when Maps starts for the first time.
+            for service in ["location", "contacts"] {
+                _ = try await CommandRunner.run("xcrun simctl privacy \(udid) grant \(service) \(page)")
+            }
+            try await start(page, udid: udid)
+        }
+        try await start(page, udid: udid)
+    }
+
+    private func start(_ page: String, udid: String) async throws {
         if page.hasPrefix("com.apple.") {
             _ = try await CommandRunner.run("xcrun simctl launch --terminate-running-process \(udid) \(page)")
             // Until the app is in front, a read is one of the page before it or of the Dock.
@@ -60,7 +72,10 @@ struct DeepReadTests {
         let entries = try #require(data["entries"] as? [[String: Any]])
         let screen = try #require(data["screen"] as? [String: Any])
         func names(_ entries: [[String: Any]]) -> Set<String> {
-            Set(entries.map { "\($0["role"] ?? "") \($0["label"] ?? "")" })
+            // The clock of the status bar can change between two reads.
+            Set(entries.map { "\($0["role"] ?? "") \($0["label"] ?? "")" }.filter {
+                $0.range(of: #"^StaticText \d{1,2}:\d{2}(\s?[AP]M)?$"#, options: .regularExpression) == nil
+            })
         }
         return Read(
             app: data["appPackage"] as? String,
@@ -122,5 +137,22 @@ struct DeepReadTests {
 
         let tap = try await TestHelpers.runSimUseCommand("tap '@\(alias)'", simulatorUDID: udid)
         #expect(tap.output.contains("no change compared with your last read"), "\(tap.output)")
+    }
+
+    // A normal hit-test on this button returns the header of the date picker around it.
+    @Test("a button that only a deep read finds in a control gets a tap by number")
+    func partOfAControl() async throws {
+        let udid = try TestHelpers.requireSimulatorUDID()
+        try await open("deep-read-date", udid: udid)
+        func entry(_ label: String) async throws -> [String: Any] {
+            let result = try await TestHelpers.runSimUseCommand("ui --json --no-raw", simulatorUDID: udid)
+            let envelope = try #require(try JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any])
+            let entries = try #require((envelope["data"] as? [String: Any])?["entries"] as? [[String: Any]])
+            return try #require(entries.first { $0["label"] as? String == label })
+        }
+        let next = try await entry("Next Month")
+        let alias = try #require((next["aliases"] as? [String: Any])?["at"] as? Int)
+        try await TestHelpers.runSimUseCommand("tap '@\(alias)'", simulatorUDID: udid)
+        #expect(try await entry("Month")["value"] as? String == "August 2026")
     }
 }

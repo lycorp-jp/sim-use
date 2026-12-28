@@ -183,4 +183,75 @@ struct DeepReadMergeTests {
         #expect(confirmed.map(\.label) == ["Save"])
         #expect(labels(DeepRead.append(confirmed, to: app([title, save]))) == ["Title", "Save"])
     }
+
+    // The header of a date picker. The normal tree has only "Month". On a button in it, the
+    // hit-test of a test client returns the button, and the one of another client returns "Month".
+    private var month: [String: Any] { node("AXButton", "Month", 30, 148, 340, 38) }
+    private var next: [String: Any] { node("AXButton", "Next Month", 334, 148, 36, 38) }
+    private func with(_ children: [[String: Any]], in parent: [String: Any]) -> [String: Any] {
+        var parent = parent
+        parent["children"] = children
+        return parent
+    }
+
+    private func parent(of label: String, in tree: [[String: Any]]) -> String? {
+        let nodes = DeepRead.flatten(tree)
+        return nodes.first { $0.label == label }?.parent.map { nodes[$0].label }
+    }
+
+    @Test("a part of a control goes below the control, and the other elements below the root")
+    func placeInTree() async {
+        let save = node("AXButton", "Save", 20, 500, 40, 40)
+        let (tree, _) = await merge(app([month]), app([with([next], in: month), save]), screen: [month, next, save])
+        #expect(labels(tree) == ["Month", "Next Month", "Save"])
+        #expect(parent(of: "Next Month", in: tree) == "Month")
+        #expect(parent(of: "Save", in: tree) == "App")
+    }
+
+    @Test("an element without its owner in the tree goes below the root, not below another parent")
+    func ownerIsNotInTree() async {
+        let confirmed = await merge(app([month]), app([with([next], in: month)]), screen: [month, next]).outcome.added
+        let card = node("AXCell", "Card", 0, 100, 400, 300, children: [node("AXStaticText", "July 2026", 30, 148, 100, 38)])
+        #expect(parent(of: "Next Month", in: DeepRead.append(confirmed, to: app([card]))) == "App")
+        // Also when a control farther up is in the tree. A control without a name is not added.
+        let unnamed = node("AXButton", "", 30, 148, 340, 38, children: [next])
+        let nested = await merge(app([card]), app([with([unnamed], in: card)]), screen: [card, next]).outcome.added
+        #expect(nested.map(\.label) == ["Next Month"])
+        #expect(parent(of: "Next Month", in: DeepRead.append(nested, to: app([card]))) == "App")
+        // The owner can be deeper in the tree.
+        let tree = DeepRead.append(confirmed, to: app([with([month], in: card)]))
+        #expect(parent(of: "Next Month", in: tree) == "Month")
+    }
+
+    @Test("a part goes below its owner when both are new")
+    func ownerIsNew() async {
+        let title = node("AXStaticText", "Title", 20, 20, 100, 20)
+        let (tree, _) = await merge(app([title]), app([title, with([next], in: month)]), screen: [title, month, next])
+        #expect(labels(tree) == ["Title", "Month", "Next Month"])
+        #expect(parent(of: "Next Month", in: tree) == "Month")
+        #expect(parent(of: "Month", in: tree) == "App")
+    }
+
+    @Test("a part of a control is covered only when another control gets its touch")
+    func partBehindABar() async throws {
+        let confirmed = await merge(app([month]), app([with([next], in: month)]), screen: [month, next]).outcome.added
+        func covered(_ tree: [[String: Any]], by front: [String: Any]) throws -> [String?] {
+            // `CoveredElements` reads the type and not the role.
+            func typed(_ raw: [String: Any]) -> [String: Any] {
+                var raw = raw
+                raw["type"] = (raw["role"] as? String).map { String($0.dropFirst(2)) }
+                raw["children"] = (raw["children"] as? [[String: Any]] ?? []).map(typed)
+                return raw
+            }
+            let hit = try #require(DeepRead.flatten([front]).first)
+            let found = CoveredElements.suspects(in: tree.map(typed), display: display)
+            return try CoveredElements.confirm(found) { _ in
+                .init(frame: hit.frame ?? .zero, label: hit.label, identifier: nil)
+            }.map(\.label)
+        }
+        #expect(try covered(DeepRead.append(confirmed, to: app([month])), by: month).isEmpty)
+        // A bar that came after the hit-tests of the deep read.
+        let tab = node("AXRadioButton", "Hoard", 300, 140, 100, 54)
+        #expect(try covered(DeepRead.append(confirmed, to: app([month, tab])), by: tab) == ["Next Month"])
+    }
 }

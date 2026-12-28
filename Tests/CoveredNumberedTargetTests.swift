@@ -80,6 +80,17 @@ struct CoveredNumberedTargetTests {
         await #expect(throws: CoveredTargetError.self) { try await tap("star", in: [cell, tabBar], hit: hoard) }
     }
 
+    // The header of a date picker: a hit-test on a button in it returns the header.
+    @Test("A button that a deep read put in a control gets its tap, and is refused behind a bar")
+    func partOfAControl() async throws {
+        let next = Node(type: "Button", label: "Next Month", frame: (334, 780, 43, 38))
+        let month = Node(type: "Button", label: "Month", value: "July 2026", frame: (31, 780, 340, 38), children: [next])
+        let (point, advisory, _) = try await tap("Next Month", in: [month], hit: month)
+        #expect(point == (355, 799))
+        #expect(advisory == nil)
+        await #expect(throws: CoveredTargetError.self) { try await tap("Next Month", in: [month, tabBar], hit: hoard) }
+    }
+
     @Test("A field behind an input suggestion is refused")
     func suggestionOverField() async {
         let suggestion = Node(type: "Button", label: "demo.invalid", id: "demo.invalid", frame: (120, 457, 270.5, 41))
