@@ -302,19 +302,19 @@ extension IOSSimButtonCommand: BatchConvertible {
 
 extension IOSSimKeyCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
-        [.hidMergeable(SimulatorKeyboard.event(try keys.action))]
+        [.hidMergeable(SimulatorKeyboard.event(try action))]
     }
 }
 
 extension IOSSimKeySequenceCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
-        [.hidMergeable(SimulatorKeyboard.event(try keys.action))]
+        [.hidMergeable(SimulatorKeyboard.event(try action))]
     }
 }
 
 extension IOSSimKeyComboCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
-        [.connectHardwareKeyboard, .hidMergeable(SimulatorKeyboard.event(try keys.action))]
+        [.connectHardwareKeyboard, .hidMergeable(SimulatorKeyboard.event(try action))]
     }
 }
 

@@ -43,3 +43,19 @@ redirect assertion now covers batch and the delay uses HostWait.
   and a Shift chord produced c, d, e, F in that order.
 
 No physical device, Linux host or paid agent evaluation was used.
+
+## Library compatibility
+
+The simulator commands retain their public argument properties and static
+`validateOptions` methods. Moving the properties into a package-only option
+group broke Swift callers even though the CLI still worked. Both command
+forms build the same validated action in SimUseCore, and the simulator
+applies its limits before building HID events.
+
+A client with a different Swift package name failed to type-check against
+the first implementation with all six properties and three methods missing.
+The same client type-checked after the fix. SimulatorKeyboardAPITests
+uses a regular import to exercise parsing, mutation and validation.
+The three legacy commands also passed a timed key, a single modifier and
+a key sequence on iOS Simulator 27.2 after the fix. The sequence produced
+hello and the mixed batch still produced c, d, e, F.
