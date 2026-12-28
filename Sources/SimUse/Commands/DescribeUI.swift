@@ -158,6 +158,7 @@ struct DescribeUI: SimUseExecutableCommand {
             let snapshot = try await DeviceScreenReader.read(
                 udid: device.resolved, point: point, includeRaw: jsonOutput && !noRaw)
             let screen = try PhysicalScreen(snapshot, compactStatusBar: !jsonOutput && point == nil)
+            if point == nil { try Self.checkHasElements(screen) }
             // One element must not replace the numbers of the whole screen.
             let snapshotId = point == nil ? Self.writePhysicalAliases(screen, udid: device.resolved) : nil
             return try Self.physicalExecutionResult(from: screen, includeRaw: jsonOutput && !noRaw, snapshotId: snapshotId)
@@ -166,6 +167,13 @@ struct DescribeUI: SimUseExecutableCommand {
                 try await IOSDeviceCommand.UI.performUI(udid: device.resolved)
             }
         }
+    }
+
+    /// On the Home Screen of an iPad, the app in front can be a service of the
+    /// Dock that has no elements, while the icons belong to another app.
+    static func checkHasElements(_ screen: PhysicalScreen) throws {
+        guard screen.roots.allSatisfy({ $0.children?.isEmpty ?? true }) else { return }
+        throw DeviceReadError.noElements(app: screen.outline.appLabel)
     }
 
     /// The result of the older reader, or the reason that also tells how to recover.
