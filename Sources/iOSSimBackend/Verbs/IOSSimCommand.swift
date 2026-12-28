@@ -16,9 +16,6 @@ import Foundation
 /// carries verbs that work on both platforms so agents can't mistake
 /// these for platform-agnostic operations:
 ///
-///   * `sim-use ios key`           (HID keycode press)
-///   * `sim-use ios key-combo`     (HID modifier + key)
-///   * `sim-use ios key-sequence`  (HID sequence of keycodes)
 ///   * `sim-use ios batch`         (HID-session-pinned step runner)
 ///   * `sim-use ios fold`          (hinge of a foldable simulator)
 ///   * `sim-use ios rotate`        (device rotation)
@@ -55,10 +52,10 @@ public struct IOSSimCommand: ParsableCommand {
             IOSSimLaunchCommand.self,
             IOSSimTerminateCommand.self,
             IOSSimInstallCommand.self,
-            // iOS-only verbs — reachable only here.
             IOSSimKeyCommand.self,
             IOSSimKeyComboCommand.self,
             IOSSimKeySequenceCommand.self,
+            // iOS-only verbs — reachable only here.
             IOSSimBatchCommand.self,
             IOSSimFoldCommand.self,
             IOSSimRotateCommand.self,

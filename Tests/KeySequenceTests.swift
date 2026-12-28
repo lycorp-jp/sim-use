@@ -28,7 +28,7 @@ struct KeySequenceTests {
 
         // Act
         let startTime = Date()
-        try await TestHelpers.runSimUseCommand("ios key-sequence --keycodes 4,5 --delay 0.5", simulatorUDID: defaultSimulatorUDID)
+        try await TestHelpers.runSimUseCommand("key-sequence --keycodes 4,5 --delay 0.5", simulatorUDID: defaultSimulatorUDID)
         let endTime = Date()
         try await Task.sleep(nanoseconds: 500_000_000)
 

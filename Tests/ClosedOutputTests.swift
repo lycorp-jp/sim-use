@@ -43,9 +43,9 @@ struct ClosedOutputTests {
         #expect(result.code == 1)
     }
 
-    @Test("a verb that needs the ios namespace exits with 64", arguments: ["batch", "key"])
-    func movedVerb(verb: String) async throws {
-        let result = try await ClosedOutput.run([verb], closingStandardError: true)
+    @Test("batch still requires the ios namespace and exits with 64")
+    func batchRequiresIOS() async throws {
+        let result = try await ClosedOutput.run(["batch"], closingStandardError: true)
         #expect(result.code == 64)
     }
 }

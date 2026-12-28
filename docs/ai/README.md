@@ -103,6 +103,7 @@ docs/ai/NNN-<slug>/
 | 071 | [android-popup-page](071-android-popup-page/000-investigation.md) | 2026-12-28 | List the page together with an Android popup that lets touches through. |
 | 072 | [android-screen-state](072-android-screen-state/000-investigation.md) | 2026-12-28 | Distinguish a sleeping device from an interactive Android lock screen. |
 | 073 | [device-app-control](073-device-app-control/000-plan.md) | 2026-12-28 | Launch, stop, install and list running apps on a physical iPhone or iPad. |
+| 074 | [keyboard-commands](074-keyboard-commands/000-plan.md) | 2026-12-28 | Use USB HID keyboard codes on the iOS Simulator and Android. |
 
 ## History
 

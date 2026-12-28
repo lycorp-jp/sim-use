@@ -10,7 +10,7 @@ struct KeyTests {
         try await TestHelpers.launchPlaygroundApp(to: "key-press")
 
         // Act
-        try await TestHelpers.runSimUseCommand("ios key 4", simulatorUDID: defaultSimulatorUDID)
+        try await TestHelpers.runSimUseCommand("key 4", simulatorUDID: defaultSimulatorUDID)
         try await Task.sleep(nanoseconds: 1_000_000_000)    
 
         // Assert

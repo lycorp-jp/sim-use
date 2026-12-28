@@ -1,16 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import ArgumentParser
-import Foundation
-import FBControlCore
-import FBSimulatorControl
 import SimUseCore
 
-/// iOS Simulator backend for the `key` verb. iOS-only — there's no
-/// `sim-use key` at the top-level surface and no Android peer
-/// because Android KeyEvents are a different abstraction (third-party
-/// apps cannot inject USB HID Usage IDs into the system event stream
-/// without the `INJECT_EVENTS` permission). Reach via
-/// `sim-use ios key <code>` instead.
 public struct IOSSimKeyCommand: SimUseExecutableCommand {
     public struct ExecutionResult: Codable {
         public init() {}
@@ -68,53 +59,20 @@ public struct IOSSimKeyCommand: SimUseExecutableCommand {
 
     public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
 
-    public func validate() throws {
-        try Self.validateOptions(keycode: keycode, duration: duration)
+    var action: HIDKeyAction {
+        get throws { try KeyOptions.makeAction(keycode: keycode, duration: duration) }
     }
 
-    /// Shared option validation. Kept as a static so other call-sites
-    /// can run the same rules without re-implementing them.
     public static func validateOptions(keycode: Int, duration: Double?) throws {
-        guard keycode >= 0 && keycode <= 255 else {
-            throw ValidationError("Keycode must be between 0 and 255.")
-        }
-        if let duration {
-            guard duration > 0 else {
-                throw ValidationError("Duration must be greater than 0.")
-            }
-            guard duration <= 10.0 else {
-                throw ValidationError("Duration must not exceed 10 seconds.")
-            }
-        }
+        try SimulatorKeyboard.validate(KeyOptions.makeAction(keycode: keycode, duration: duration))
+    }
+
+    public func validate() throws {
+        try SimulatorKeyboard.validate(action)
     }
 
     public func execute() async throws -> ExecutionResult {
-        let logger = SimUseLogger()
-        try await setup(logger: logger)
-        try await performGlobalSetup(logger: logger)
-
-        logger.info().log("Pressing key with keycode: \(keycode)")
-        if let duration {
-            logger.info().log("Duration: \(duration) seconds")
-        }
-
-        let keyEvent: SimulatorHIDEvent
-        if let duration {
-            let keyDownEvent = SimulatorHIDEvent.keyboard(direction: .down, keyCode: UInt32(keycode))
-            let delayEvent = SimulatorHIDEvent.delay(duration)
-            let keyUpEvent = SimulatorHIDEvent.keyboard(direction: .up, keyCode: UInt32(keycode))
-            keyEvent = SimulatorHIDEvent.composite([keyDownEvent, delayEvent, keyUpEvent])
-        } else {
-            keyEvent = SimulatorHIDEvent.shortKeyPress(UInt32(keycode))
-        }
-
-        try await HIDInteractor.performHIDEvent(
-            keyEvent,
-            for: device.resolved,
-            logger: logger
-        )
-
-        logger.info().log("Key press completed successfully")
+        try await SimulatorKeyboard.perform(action, udid: device.resolved)
         return ExecutionResult()
     }
 }

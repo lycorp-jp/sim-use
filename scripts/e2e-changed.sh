@@ -143,6 +143,12 @@ plan_for_file() {
         Sources/SimUseLinux/*|Sources/SimUse/Viewer/*)
             note "$file" "no E2E suite covers it" ;;
 
+        Sources/SimUse/Commands/Key.swift|Sources/SimUseCore/Options/HIDKeyOptions.swift)
+            add_android AndroidKeyTests; add_ios KeyTests KeyComboTests KeySequenceTests BatchTests; note "$file" "keyboard suites" ;;
+        Sources/iOSSimBackend/HID/SimulatorKeyboard.swift)
+            add_ios KeyTests KeyComboTests KeySequenceTests BatchTests; note "$file" "iOS: keyboard" ;;
+        Sources/AndroidBackend/Adb/AndroidKeyboard.swift)
+            add_android AndroidKeyTests; note "$file" "Android: keyboard" ;;
         Sources/iOSSimBackend/Verbs/IOSSim*Command.swift)
             verb="${name#IOSSim}"; verb="${verb%Command}"
             if [[ -n "$verb" ]] && ios_verb "$verb"; then

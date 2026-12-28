@@ -283,8 +283,8 @@ When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `touch --down --up`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`) only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
-  * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `key`, `key-combo`, `key-sequence`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `touch --down --up`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`) only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **`sim-use ios <verb>`** — iOS Simulator commands. `batch`, `rotate` and `fold` are only available here.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
 
@@ -488,7 +488,7 @@ The first line names the outcome:
 | `sent, not settled` | The screen was still changing after 3 s. Only the counts are printed: wait for the result with `wait` (see [Waiting](#waiting)), then run `ui`. |
 | `sent, result unknown` | The action was sent and reading the screen failed. Read the screen before you send the action again. |
 
-These outcomes alone do not make the command fail: the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the `ios key` commands do not wait.
+These outcomes alone do not make the command fail: the action was sent. After `type` and `paste`, and after a `batch` that enters text, only the outcome and the counts are printed, so that the text does not come back. With `--json` the same is in `data.settle`. `--no-wait` returns as soon as the action was sent and prints nothing more. `touch` and the keyboard commands (`key`, `key-combo`, `key-sequence`) do not wait.
 
 On iOS Simulator, a tap on a web element in an app can open the address bar instead of activating the element. If the toolbar stays on the side and the address bar expands, `tap` exits 1 with `sent: true` and `settle` in the JSON error. The page can already have acted on the touch. Check the result before tapping again. The check uses the last screen read even if the screen is still changing. It does not apply to coordinate taps, `--no-wait` or batch steps. With `--expect`, the named result decides success instead.
 
@@ -570,21 +570,36 @@ sim-use button siri --device $UDID
 # Also: side-button. apple-pay requires Indigo; DTUHID does not support it.
 ```
 
-### Low-level keyboard (iOS-only)
+### Low-level keyboard (iOS Simulator and Android)
 
-These verbs speak USB HID keycodes, which have no Android counterpart —
-for Android text entry use `sim-use type`.
+Use USB HID keyboard codes on both platforms. For example, 4 is A and 74
+moves the caret to Home. Use `button home` for the Home screen. For text,
+prefer `type`. A key press goes to the current focus and the input method or
+the system can intercept it. Check the effect with `ui` before continuing.
 
 ```bash
-# Individual key presses by HID keycode
-sim-use ios key 40 --device $UDID                                     # Enter
-sim-use ios key 42 --duration 1.0 --device $UDID                      # hold Backspace
-
-# Sequences and modifier combos
-sim-use ios key-sequence --keycodes 11,8,15,15,18 --device $UDID      # "hello"
-sim-use ios key-combo --modifiers 227 --key 4 --device $UDID          # Cmd+A
-sim-use ios key-combo --modifiers 227,225 --key 4 --device $UDID      # Cmd+Shift+A
+sim-use key 40 --device "$UDID"                              # Enter
+sim-use key 42 --duration 1 --device "$UDID"                 # Hold Backspace
+sim-use key-sequence --keycodes 4,5,6 --delay 0.1 --device "$UDID"
+sim-use key-combo --modifiers 224 --key 4 --device "$SERIAL" # Ctrl+A on Android
+sim-use ios key-combo --modifiers 227 --key 4 --device "$UDID" # Cmd+A on a simulator
 ```
+
+The existing `sim-use ios` commands still work. On Android you can also
+use `sim-use android` or the top-level commands in the Linux build.
+
+- Android 11+ uses adb shell input. Codes 4–49, 51–99, 103 and 224–231
+  cover letters, digits, US punctuation, editing and navigation keys,
+  F1–F12, keypad keys and modifiers. Unsupported usages stop the entire
+  sequence before the first press. Use at most 100 keys. The gap defaults
+  to 0.1 seconds (0–5), plus command overhead. Zero sends the list in one call.
+- Android 13+ can hold modifiers for `key-combo`. Use distinct modifiers
+  from 224–231. Command maps to Meta. Use Ctrl (224) for Android shortcuts
+  such as Select All. Android 12 can accept the shell command but omit the
+  modifier state.
+- Android 15+ accepts `--duration` (0.001–10 seconds, rounded to milliseconds).
+  Without this option, `key` sends a short press. If delivery is uncertain,
+  inspect the screen. Do not repeat the sequence.
 
 ### Batch chaining (iOS-only)
 
@@ -1023,7 +1038,9 @@ By default, the command reads the field again. With `--json`, `data.verification
 | `wait` | ✅ | ✅ | ✅ any app |
 | `keyboard-state` | ✅ | ✅ | ✅ |
 | `record-video`, `stream-video` | ✅ | ✅ | ❌ use `screenshot` |
-| `ios key` / `key-combo` / `key-sequence` / `batch` | ✅ | ❌ | ❌ |
+| `key`, `key-sequence` | ✅ | ✅ Android 11+, timed holds on 15+ | ❌ |
+| `key-combo` | ✅ | ✅ Android 13+ | ❌ |
+| `ios batch` | ✅ | ❌ | ❌ |
 | `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ✅ signed device `.app` for `install` |
 | `app-state` | ✅ | ✅ | ✅ except `--reset` |
 
