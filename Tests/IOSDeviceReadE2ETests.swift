@@ -71,6 +71,26 @@ struct IOSDeviceReadE2ETests {
         }
     }
 
+    /// The Home Screen of an iPad with the App Library in the Dock gives no elements.
+    @Test("the Home Screen gives elements or an error, never an empty success")
+    func homeScreen() async throws {
+        try await E2E.run("button home")
+        try await Task.sleep(for: .seconds(2))
+        let result = try await CommandRunner.run("""
+        '\(try TestHelpers.getSimUsePath())' ui --json --no-raw --device '\(try E2E.variable("DEVICE_UDID"))' 2>/dev/null
+        """, allowFailure: true, timeout: 60)
+        if result.exitCode == 0 {
+            struct Answer: Decodable { let data: Reading }
+            #expect(try !JSONDecoder().decode(Answer.self, from: Data(result.output.utf8)).data.entries.isEmpty)
+        } else {
+            let failure = try JSONDecoder().decode(E2E.Failure.self, from: Data(result.output.utf8))
+            #expect(result.exitCode == 1)
+            #expect(failure.ok == false)
+            #expect(failure.code == "nothing_to_read")
+        }
+        print("The Home Screen: exit code \(result.exitCode).")
+    }
+
     @Test("each element is at its place", arguments: [
         "dense-controls", "dense-controls-scrolled", "images", "images-scrolled", "keypad",
         "sheet", "sheet-scrolled", "sheet-keyboard", "popover", "menu", "alert", "dialog", "plain-dialog",
