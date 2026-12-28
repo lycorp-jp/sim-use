@@ -34,13 +34,19 @@ struct WebPageCorrection {
         static let containers = 5061
     }
 
-    private struct Page {
-        /// The place of the web view on the screen.
+    private struct View {
+        let container: AXPTranslationObject
+        /// The place of the view on the screen.
         let frame: CGRect
-        let elements: [AXPTranslationObject]
 
-        /// The wrong rectangle is not at the place of the web view.
+        /// The wrong rectangle is not at the place of the view.
         var isMoved: Bool { abs(frame.minX) > 1 || abs(frame.minY) > 1 }
+    }
+
+    private struct Page {
+        let view: View
+        let elements: [AXPTranslationObject]
+        var frame: CGRect { view.frame }
 
         /// iOS does not list an element with 2 points or less inside the view.
         func shows(_ element: CGRect) -> Bool { !element.isEmpty && frame.insetBy(dx: 2, dy: 2).intersects(element) }
@@ -62,16 +68,26 @@ struct WebPageCorrection {
         let parents = Set(nodes.map(\.parent))
         var open = nodes.indices.dropFirst().filter { nodes[$0].isWeb && !parents.contains($0) }
         var places: [CGRect] = []
-        while let first = open.first, let page = try await page(with: nodes[first].element) {
-            places.append(page.frame)
-            try await correct(&nodes, open: &open, of: page, seen: &seen)
+        var isAtCorner = false
+        while let first = open.first, let last = open.last, let view = try await view(of: nodes[first].element) {
+            places.append(view.frame)
+            // The list of a page at the corner is right. A request for all its elements
+            // waits for the device's own copy of the page, and the service can crash
+            // while it makes that copy.
+            if !view.isMoved, try await container(of: nodes[last].element).map(ElementID.init) == ElementID(view.container) {
+                isAtCorner = true
+                break
+            }
+            try await correct(&nodes, open: &open, of: page(in: view), seen: &seen)
             guard open.first != first else { break }
         }
         for page in try await otherPages(in: nodes[0].element, except: places) {
             try await correct(&nodes, open: &open, of: page, seen: &seen)
         }
-        // The place of these elements could not be checked.
-        if !open.isEmpty { report.isComplete = false }
+        // The place of these elements could not be checked. But when the first one and
+        // the last one are in a page at the corner, those between them are too: the
+        // elements of a page come in sequence.
+        if !open.isEmpty, !isAtCorner { report.isComplete = false }
         return report
     }
 
@@ -80,7 +96,7 @@ struct WebPageCorrection {
         let ids = Set(page.elements.map(ElementID.init))
         let listed = open.filter { ids.contains(ElementID(nodes[$0].element)) }
         open.removeAll(where: Set(listed).contains)
-        guard page.isMoved, !page.elements.isEmpty else { return }
+        guard page.view.isMoved, !page.elements.isEmpty else { return }
         var known = Dictionary(listed.map { (ElementID(nodes[$0].element), nodes[$0].frame) }, uniquingKeysWith: { first, _ in first })
         for index in listed where !page.shows(nodes[index].frame) {
             nodes[index].result = nil
@@ -120,10 +136,19 @@ struct WebPageCorrection {
         return low
     }
 
-    private mutating func page(with element: AXPTranslationObject) async throws -> Page? {
-        guard let container = try await attribute(Attribute.container, of: element) as? AXPTranslationObject else { return nil }
+    private mutating func container(of element: AXPTranslationObject) async throws -> AXPTranslationObject? {
+        try await attribute(Attribute.container, of: element) as? AXPTranslationObject
+    }
+
+    /// The web view that shows `element`.
+    private mutating func view(of element: AXPTranslationObject) async throws -> View? {
+        guard let container = try await container(of: element) else { return nil }
         let frame = try await frames(of: [container])[0]
-        return frame.isEmpty ? nil : Page(frame: frame, elements: try await allElements(of: container))
+        return frame.isEmpty ? nil : View(container: container, frame: frame)
+    }
+
+    private mutating func page(in view: View) async throws -> Page {
+        Page(view: view, elements: try await attribute(Attribute.allElements, of: view.container) as? [AXPTranslationObject] ?? [])
     }
 
     /// A page without any element in the wrong rectangle is not in the list at all.
@@ -131,11 +156,12 @@ struct WebPageCorrection {
         let containers = try await attribute(Attribute.containers, of: app) as? [AXPTranslationObject] ?? []
         var pages: [Page] = []
         for (container, frame) in zip(containers, try await frames(of: containers)) where !frame.isEmpty && !places.contains(frame) {
+            let view = View(container: container, frame: frame)
             // The list of a view at the corner is right.
-            guard Page(frame: frame, elements: []).isMoved else { continue }
-            let elements = try await allElements(of: container)
+            guard view.isMoved else { continue }
+            let page = try await page(in: view)
             // Another process owns the elements of a web page.
-            if try await isWebPage(elements.filter { $0.pid != app.pid }) { pages.append(Page(frame: frame, elements: elements)) }
+            if try await isWebPage(page.elements.filter { $0.pid != app.pid }) { pages.append(page) }
         }
         return pages
     }
@@ -152,10 +178,6 @@ struct WebPageCorrection {
 
     private mutating func attribute(_ number: Int, of element: AXPTranslationObject) async throws -> Any? {
         take(1) == 1 ? try await session.guestAttribute(number, of: element) : nil
-    }
-
-    private mutating func allElements(of element: AXPTranslationObject) async throws -> [AXPTranslationObject] {
-        try await attribute(Attribute.allElements, of: element) as? [AXPTranslationObject] ?? []
     }
 
     /// The first element that answers decides.

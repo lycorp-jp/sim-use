@@ -149,11 +149,12 @@ enum IOSDeviceE2E {
         _ = try await scene(name)
     }
 
-    /// Opens `html` in a web view at `frame`, which is `[x, y, width, height]` on the screen.
-    static func launch(web html: String, frame: [Double]) async throws {
+    /// Opens `html` in a web view at each `frame`, which is `[x, y, width, height]` on the screen.
+    /// The fragment of the URL has the number of the view.
+    static func launch(web html: String, frame: [Double]...) async throws {
         let environment = [
             "BASELINE_URL": "data:text/html;base64,\(Data(html.utf8).base64EncodedString())",
-            "BASELINE_WEB_FRAME": frame.map { "\($0)" }.joined(separator: ","),
+            "BASELINE_WEB_FRAME": frame.map { $0.map { "\($0)" }.joined(separator: ",") }.joined(separator: ";"),
         ]
         try await open("\(try variable("SIM_USE_E2E_DEVICE_BUNDLE")) --launch-arg screen=baseline-web", environment: environment)
     }
