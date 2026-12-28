@@ -114,15 +114,25 @@ public struct DaemonErrorResponse: Encodable {
     /// Whether the action was sent, for an error that knows it
     /// (`ActionFailure`). Omitted from the wire when nil.
     public let sent: Bool?
-    public let code: String?
+    let code: String?
 
     public init(
         id: String? = nil,
         error: String,
         kind: DaemonErrorKind = .other,
         hint: String? = nil,
+        sent: Bool? = nil
+    ) {
+        self.init(id: id, error: error, kind: kind, hint: hint, sent: sent, code: nil)
+    }
+
+    init(
+        id: String? = nil,
+        error: String,
+        kind: DaemonErrorKind = .other,
+        hint: String? = nil,
         sent: Bool? = nil,
-        code: String? = nil
+        code: String?
     ) {
         self.id = id
         self.ok = false

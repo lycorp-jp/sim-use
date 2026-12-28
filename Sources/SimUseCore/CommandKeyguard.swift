@@ -3,7 +3,7 @@ import Foundation
 
 /// A lock screen seen by Android. A successful read after input replaces
 /// the pre-dispatch report, even if that read shows the app again.
-public enum KeyguardNotice: String, Codable, Sendable {
+enum KeyguardNotice: String, Codable, Sendable {
     case screen
     case beforeInput = "before_input"
 

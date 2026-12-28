@@ -23,17 +23,21 @@ public enum JSONEnvelopeWriter {
         _ data: T,
         processAdvisory: ProcessAdvisory? = nil,
         advisory: CommandAdvisory? = nil,
-        keyguard: KeyguardNotice? = nil,
         stats: OperationStats.Report? = nil,
         to handle: FileHandle = .standardOutput
     ) throws {
-        let encoded = try makeEncoder().encode(SuccessEnvelope(
-            data: data,
-            advisory: advisory,
-            process: nonEmpty(processAdvisory),
-            keyguard: keyguard,
-            stats: stats
-        ))
+        try writeSuccess(data, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats, to: handle)
+    }
+
+    static func writeSuccess<T: Encodable>(
+        _ data: T,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
+        stats: OperationStats.Report? = nil,
+        to handle: FileHandle = .standardOutput
+    ) throws {
+        let encoded = try encodeSuccess(data, processAdvisory: processAdvisory, advisory: advisory, keyguard: keyguard, stats: stats)
         OutputStreamWriter.write(encoded + Data([0x0A]), to: handle)
     }
 
@@ -50,7 +54,17 @@ public enum JSONEnvelopeWriter {
         _ error: Error,
         processAdvisory: ProcessAdvisory? = nil,
         advisory: CommandAdvisory? = nil,
-        keyguard: KeyguardNotice? = nil,
+        stats: OperationStats.Report? = nil,
+        to handle: FileHandle = .standardOutput
+    ) {
+        writeError(error, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats, to: handle)
+    }
+
+    static func writeError(
+        _ error: Error,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
         stats: OperationStats.Report? = nil,
         to handle: FileHandle = .standardOutput
     ) {
@@ -65,7 +79,16 @@ public enum JSONEnvelopeWriter {
         _ data: T,
         processAdvisory: ProcessAdvisory? = nil,
         advisory: CommandAdvisory? = nil,
-        keyguard: KeyguardNotice? = nil,
+        stats: OperationStats.Report? = nil
+    ) throws -> Data {
+        try encodeSuccess(data, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats)
+    }
+
+    static func encodeSuccess<T: Encodable>(
+        _ data: T,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
         stats: OperationStats.Report? = nil
     ) throws -> Data {
         try makeEncoder().encode(SuccessEnvelope(
@@ -89,7 +112,16 @@ public enum JSONEnvelopeWriter {
         _ error: Error,
         processAdvisory: ProcessAdvisory? = nil,
         advisory: CommandAdvisory? = nil,
-        keyguard: KeyguardNotice? = nil,
+        stats: OperationStats.Report? = nil
+    ) throws -> Data {
+        try encodeError(error, processAdvisory: processAdvisory, advisory: advisory, keyguard: nil, stats: stats)
+    }
+
+    static func encodeError(
+        _ error: Error,
+        processAdvisory: ProcessAdvisory? = nil,
+        advisory: CommandAdvisory? = nil,
+        keyguard: KeyguardNotice?,
         stats: OperationStats.Report? = nil
     ) throws -> Data {
         let failure = error as? ActionFailure
