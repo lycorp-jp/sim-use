@@ -24,6 +24,8 @@ enum DeepRead {
         let role: String
         let label: String
         let identifier: String
+        /// The nearest control that has this element in the deeper tree.
+        var owner: [String: Any]?
 
         /// One tree has the text of a read-only text view in the label, and the other one in the value.
         var text: String {
@@ -152,6 +154,8 @@ enum DeepRead {
             guard display.contains(center), outcome.probes < maxProbes else { continue }
             outcome.probes += 1
             if let raw = try? await probe(center), let hit = flatten([raw]).first, await isReached(node, hit, at: center) {
+                var node = node
+                node.owner = ancestors(node).first(where: \.isInteractive)?.raw
                 outcome.added.append(node)
             } else {
                 rejected.append(node)
@@ -178,20 +182,45 @@ enum DeepRead {
             || added.contains { node in after.contains { isSame($0, node) } }
     }
 
-    /// The entries of an outline are flat, so the new elements go directly below the root.
+    /// Puts each new element below its owner. A hit-test of another client than a test client can
+    /// return the owner, and the checks for covered elements must see that the owner is not another
+    /// control in front. When the tree does not have exactly one such control, the element goes below
+    /// the root and not below another control, because the checks then trust that control too.
     static func append(_ added: [Node], to tree: [[String: Any]]) -> [[String: Any]] {
         let known = flatten(tree)
-        let new = added.filter { node in !known.contains { isSame($0, node) } }.map { node -> [String: Any] in
+        guard !tree.isEmpty else { return tree }
+        var result = tree
+        for node in added where !known.contains(where: { isSame($0, node) }) {
             var raw = node.raw
             raw["children"] = [[String: Any]]()
             raw["synthesized"] = true
             raw["deep"] = true
-            return raw
+            // The owner can be one of the new elements. It comes before its parts in `added`.
+            let owner = node.owner.flatMap { flatten([$0]).first }
+            let parents = owner.map { owner in flatten(result).filter { $0.isInteractive && canBeOwner($0, owner) } } ?? []
+            result = insert(raw, below: parents.count == 1 ? parents[0].index : 0, in: result)
         }
-        guard !new.isEmpty, !tree.isEmpty else { return tree }
-        var result = tree
-        result[0]["children"] = (tree[0]["children"] as? [[String: Any]] ?? []) + new
         return result
+    }
+
+    /// Two controls with the same name can overlap, and only the identifier tells them apart.
+    private static func canBeOwner(_ node: Node, _ owner: Node) -> Bool {
+        isSame(node, owner)
+            && (node.identifier.isEmpty || owner.identifier.isEmpty || node.identifier == owner.identifier)
+    }
+
+    /// `parent` is the index of an element in `flatten(tree)`.
+    private static func insert(_ new: [String: Any], below parent: Int, in tree: [[String: Any]]) -> [[String: Any]] {
+        var index = -1
+        func visit(_ node: [String: Any]) -> [String: Any] {
+            index += 1
+            let isParent = index == parent
+            var node = node
+            let children = (node["children"] as? [[String: Any]])?.map(visit)
+            if isParent { node["children"] = (children ?? []) + [new] } else if let children { node["children"] = children }
+            return node
+        }
+        return tree.map(visit)
     }
 
     /// The test client gets almost all elements of the normal tree. When most of
