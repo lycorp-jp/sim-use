@@ -669,9 +669,10 @@ public final class BridgeClient: @unchecked Sendable {
 private extension URLSession {
     func synchronousDataTask(with request: URLRequest) throws -> (Data, URLResponse) {
         let semaphore = DispatchSemaphore(value: 0)
-        var resultData: Data?
-        var resultResponse: URLResponse?
-        var resultError: Error?
+        // The semaphore orders the write in the handler before the reads below.
+        nonisolated(unsafe) var resultData: Data?
+        nonisolated(unsafe) var resultResponse: URLResponse?
+        nonisolated(unsafe) var resultError: Error?
         let task = dataTask(with: request) { data, response, error in
             resultData = data
             resultResponse = response

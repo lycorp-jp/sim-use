@@ -208,7 +208,7 @@ struct MPEGTSStreamWriterTests {
             }
         }
         let keeper = Thread {
-            for i in 0..<40 { writer.emitProgramTables() }
+            for _ in 0..<40 { writer.emitProgramTables() }
         }
         appender.start(); keeper.start()
         while !appender.isFinished || !keeper.isFinished { Thread.sleep(forTimeInterval: 0.01) }
@@ -243,7 +243,7 @@ struct MPEGTSStreamWriterTests {
             }
         }
         let keeper = Thread {
-            for i in 0..<80 {
+            for _ in 0..<80 {
                 writer.emitProgramTables()
             }
         }

@@ -18,7 +18,7 @@ final class AccessibilityRead: @unchecked Sendable {
     static func run<T>(_ body: () async throws -> T) async throws -> T {
         let read = AccessibilityRead()
         do {
-            let result = try await $current.withValue(read, operation: body)
+            let result = try await $current.withValue(read) { try await body() }
             try read.check()
             return result
         } catch {
@@ -35,7 +35,7 @@ final class AccessibilityRead: @unchecked Sendable {
     ) async -> T {
         // Inside a read, the read must see the failure.
         guard current == nil else { return await body() }
-        return await $current.withValue(AccessibilityRead(), operation: body)
+        return await $current.withValue(AccessibilityRead()) { await body() }
     }
 
     /// Runs requests of `TranslatorClient`, which throws a `CLIError` only

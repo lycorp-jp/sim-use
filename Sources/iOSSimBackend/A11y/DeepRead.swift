@@ -13,7 +13,7 @@ enum DeepRead {
     /// Requests that `body` makes come from a test client. While the app answers
     /// one, a hit-test can return a covered element, so no other read may run.
     static func asTestClient<T>(_ body: () async throws -> T) async rethrows -> T {
-        try await AccessibilityClientType.$current.withValue(AccessibilityClientType.test, operation: body)
+        try await AccessibilityClientType.$current.withValue(AccessibilityClientType.test) { try await body() }
     }
 
     struct Node {
