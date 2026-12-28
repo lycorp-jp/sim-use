@@ -6,8 +6,8 @@ Examples only. `sim-use <verb> --help` has the options of the installed version.
 
 | Namespace | Scope | Examples |
 |---|---|---|
-| `sim-use <verb>` | Cross-platform (iOS + Android) | `ui`, `tap`, `scroll`, `swipe`, `type`, `button`, `gesture`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state` |
-| `sim-use ios <verb>` | iOS Simulator only | `key`, `key-combo`, `key-sequence`, `batch` |
+| `sim-use <verb>` | Cross-platform (iOS + Android) | `ui`, `tap`, `scroll`, `swipe`, `type`, `button`, `key`, `key-combo`, `key-sequence`, `gesture`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state` |
+| `sim-use ios <verb>` | iOS Simulator only | `batch`, `rotate`, `fold` |
 | `sim-use android <verb>` | Android device only | `init`, `devices`, `ping` |
 
 A Linux build drives Android only: `sim-use ios …`, `record-video`, `stream-video`, `viewer` and `init` are absent, `sim-use devices` lists Android devices only, and every verb needs `--device <serial>`.
@@ -205,17 +205,24 @@ SIM_USE_NO_DAEMON=1 sim-use ui     # bypass daemon for one call
 
 Daemon is iOS-only (auto-spawned, 600s idle TTL). Android commands go through adb directly.
 
-## iOS keyboard (HID keycodes)
+## Keyboard (iOS Simulator and Android)
+
+Both platforms use USB HID codes. HID Home (74) moves the caret. Use
+`button home` to leave the app. For text use `type`. Check the effect with
+`ui` before another action. If the result is unknown, do not replay it.
 
 ```bash
-sim-use ios key 40                                    # Enter
-sim-use ios key 42 --duration 1.0                     # Hold Backspace
-sim-use ios key-sequence --keycodes 11,8,15,15,18     # "hello"
-sim-use ios key-combo --modifiers 227 --key 4         # Cmd+A
-sim-use ios key-combo --modifiers 227 --key 6         # Cmd+C
-sim-use ios key-combo --modifiers 227 --key 25        # Cmd+V
-sim-use ios key-combo --modifiers 227,225 --key 4     # Cmd+Shift+A
+sim-use key 40 --device "$UDID"                          # Enter
+sim-use key 42 --duration 1 --device "$UDID"             # Android 15+ for a timed hold
+sim-use key-sequence --keycodes 4,5,6 --device "$UDID"   # A, B, C
+sim-use key-combo --modifiers 224 --key 4 --device "$SERIAL"  # Android 13+ Ctrl+A
+sim-use ios key-combo --modifiers 227 --key 4 --device "$UDID" # Simulator Cmd+A
 ```
+
+On Android, Command maps to Meta. Use Ctrl for the usual editing shortcuts.
+Codes outside 4–49, 51–99, 103 and 224–231 fail before the first press.
+For an older CLI that lists keyboard commands only under `ios`, keep the
+`ios` prefix on the simulator. That CLI cannot send these keys to Android.
 
 ### Common keycodes
 

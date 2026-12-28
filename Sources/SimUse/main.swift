@@ -31,9 +31,6 @@ import iOSDeviceBackend
 /// canonical `sim-use ios <verb>` form, which preserves agent
 /// recoverability after the surface reshape.
 private let iOSOnlyVerbRedirects: [String: String] = [
-    "key": "sim-use ios key",
-    "key-combo": "sim-use ios key-combo",
-    "key-sequence": "sim-use ios key-sequence",
     "batch": "sim-use ios batch",
 ]
 
@@ -59,11 +56,7 @@ enum EntryPoint {
                 Error: `sim-use \(typed)` is not a top-level command. \
                 Did you mean `\(canonical)`?
 
-                Hint: as of 0.5.x, the iOS-only verbs (key, key-combo, \
-                key-sequence, batch) live exclusively under \
-                `sim-use ios <verb>` — the top-level surface only carries \
-                verbs that work on both iOS and Android. Re-run with the \
-                `ios` namespace and your existing flags should keep working:
+                Hint: batch is available under `sim-use ios`. Use:
 
                     \(canonical) \(CommandLine.arguments.dropFirst(2).joined(separator: " "))
 
@@ -136,6 +129,9 @@ struct SimUse: AsyncParsableCommand {
             Scroll.self,
             Swipe.self,
             Button.self,
+            KeyboardCommand<KeyOptions>.self,
+            KeyboardCommand<KeyComboOptions>.self,
+            KeyboardCommand<KeySequenceOptions>.self,
             Touch.self,
             Gesture.self,
             MultiTouch.self,
@@ -150,10 +146,7 @@ struct SimUse: AsyncParsableCommand {
             // Daemon + spike helpers.
             Daemon.self,
             SpikeDaemon.self,
-            // Platform-specific namespaces. The four iOS-only HID verbs
-            // (key, key-combo, key-sequence, batch) live under
-            // `IOSSimCommand` only — the top-level surface only carries
-            // verbs that work on both platforms.
+            // Platform-specific namespaces.
             IOSSimCommand.self,
             IOSDeviceCommand.self,
             AndroidCommand.self,

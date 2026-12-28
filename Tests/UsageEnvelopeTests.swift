@@ -48,7 +48,10 @@ struct UsageEnvelopeTests {
         // The only verb that refuses --json. No video has been written yet.
         (["stream-video", "--json"], "--json is not available on stream-video", "sim-use stream-video"),
         // Never gets to the parser
-        (["key", "40", "--json"], "Did you mean `sim-use ios key`?", "sim-use ios key 40 --json"),
+        (["batch", "--json"], "Did you mean `sim-use ios batch`?", "sim-use ios batch --json"),
+        (["key", "256", "--json"], "Keycode must be between 0 and 255.", "sim-use key"),
+        (["key-sequence", "--keycodes", "4,,5", "--json"], "valid integers", "sim-use key-sequence"),
+        (["key-combo", "--modifiers", "224", "--key", "256", "--json"], "between 0 and 255", "sim-use key-combo"),
     ])
     func envelope(arguments: [String], error: String, hint: String) async throws {
         try check(await run(arguments), error: error, hint: hint)

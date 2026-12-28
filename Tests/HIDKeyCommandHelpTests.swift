@@ -21,20 +21,18 @@ final class HIDKeyCommandHelpTests: XCTestCase {
         XCTAssertTrue(message.contains("emulator-5554"), "UDID must appear in the error so the user can copy-paste the suggested command")
     }
 
-    func testMessageRedirectsToAndroidNativeVerbs() {
-        let message = HIDKeyCommandHelp.androidUnsupportedMessage(verb: "key", udid: "emulator-5554")
-        // The three Android-native verbs we redirect users to. Catch if
-        // someone removes a redirect without updating the help.
-        XCTAssertTrue(message.contains("sim-use button"), "redirect to `button` is missing")
-        XCTAssertTrue(message.contains("sim-use type"), "redirect to `type` is missing")
-        XCTAssertTrue(message.contains("sim-use paste"), "redirect to `paste` is missing")
+    func testMessageRedirectsToTheRoutedCommand() {
+        for verb in ["key", "key-sequence", "key-combo"] {
+            let message = HIDKeyCommandHelp.androidUnsupportedMessage(verb: "ios \(verb)", udid: "emulator-5554")
+            XCTAssertTrue(message.contains("`sim-use \(verb)`"))
+            XCTAssertFalse(message.contains("sim-use ios"))
+        }
     }
 
-    func testMessageMentionsEnterAlternative() {
-        let message = HIDKeyCommandHelp.androidUnsupportedMessage(verb: "key", udid: "emulator-5554")
-        // The most common reason to reach for `key` on Android is Enter
-        // (HID 40). Spell out the workaround so users don't have to ask.
-        XCTAssertTrue(message.contains("Enter"), "Enter workaround must be mentioned")
-        XCTAssertTrue(message.contains("\\n"), "should reference the `\\n` escape in type")
+    func testSimulatorOnlyCommandsHaveNoKeyboardRedirect() {
+        for verb in ["ios fold", "ios rotate"] {
+            let message = HIDKeyCommandHelp.androidUnsupportedMessage(verb: verb, udid: "emulator-5554")
+            XCTAssertFalse(message.contains("HID"))
+        }
     }
 }
