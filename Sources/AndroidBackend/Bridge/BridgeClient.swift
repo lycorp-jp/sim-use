@@ -659,6 +659,7 @@ public final class BridgeClient: @unchecked Sendable {
         if !envelope.isSuccess {
             throw BridgeError.applicationError(status: envelope.status, code: envelope.code, message: envelope.error)
         }
+        CommandKeyguard.current?.input(envelope.keyguard == true)
     }
 
 }

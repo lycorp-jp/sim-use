@@ -2,6 +2,7 @@
 package com.linecorp.simuse.devicebridge
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.PowerManager
 import android.util.Base64
@@ -30,6 +31,7 @@ class ActionRouterInputTest {
 
     private val token = "test-token-1234"
     private lateinit var authManager: AuthManager
+    private val keyguard = mockk<KeyguardManager>()
     private lateinit var power: PowerManager
     private lateinit var service: AccessibilityService
     private lateinit var root: AccessibilityNodeInfo
@@ -41,6 +43,8 @@ class ActionRouterInputTest {
         service = mockk(relaxed = true)
         every { service.windows } returns emptyList()
         every { service.getSystemService(Context.WINDOW_SERVICE) } returns mockk<WindowManager>(relaxed = true)
+        every { service.getSystemService(Context.KEYGUARD_SERVICE) } returns keyguard
+        every { keyguard.isKeyguardLocked } returns false
         power = mockk()
         every { service.getSystemService(Context.POWER_SERVICE) } returns power
         every { power.isInteractive } returns true
@@ -57,6 +61,18 @@ class ActionRouterInputTest {
     @After
     fun tearDown() {
         unmockkStatic(Base64::class)
+    }
+
+    @Test
+    fun reportsTheLockScreenBeforeSendingTheKey() {
+        val router = ActionRouter({ service }, authManager)
+        every { keyguard.isKeyguardLocked } returns true
+        every { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) } answers {
+            every { keyguard.isKeyguardLocked } returns false
+            true
+        }
+        val response = router.route("POST", "/keyboard/key", mapOf("key_code" to "3"), mapOf("authorization" to "Bearer $token"))
+        assertEquals(true, JSONObject(response.body).getBoolean("keyguard"))
     }
 
     @Test

@@ -72,6 +72,7 @@ public struct DaemonSuccessResponse<Data: Encodable>: Encodable {
     /// Per-command advisory hoisted out of the result (see
     /// `CommandAdvisoryProviding`). Encodes under the `advisory` key.
     public let advisory: CommandAdvisory?
+    var keyguard: KeyguardNotice?
     /// The operation counts, when the request asked for them.
     public let stats: OperationStats.Report?
 
@@ -97,10 +98,11 @@ public struct DaemonSuccessResponse<Data: Encodable>: Encodable {
         try container.encode(data, forKey: .data)
         if let advisory { try container.encode(advisory, forKey: .advisory) }
         if let processAdvisory, !processAdvisory.isEmpty { try container.encode(processAdvisory, forKey: .process) }
+        try container.encodeIfPresent(keyguard, forKey: .keyguard)
         if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, ok, data, advisory, process, stats }
+    private enum CodingKeys: String, CodingKey { case id, ok, data, advisory, process, keyguard, stats }
 }
 
 public struct DaemonErrorResponse: Encodable {

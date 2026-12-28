@@ -1,8 +1,8 @@
-# 071 — Android screen state
+# 072 — Android screen state
 
 | | |
 | --- | --- |
-| **Status** | Planned |
+| **Status** | Implemented |
 | **Anchor date** | 2026-12-28 |
 | **Related** | [Bridge recovery](../012-android-bridge-discovery/000-plan.md), [Text focus](../015-android-type-focus-wait/000-investigation.md) |
 
