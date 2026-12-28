@@ -229,10 +229,13 @@ class ActionRouter(
         val ids = mutableListOf<Int>()
         var cur: AccessibilityWindowInfo? = window.parent
         while (cur != null && ids.size < MAX_PARENT_DEPTH) {
-            ids.add(cur.id)
-            val next = cur.parent
-            try { cur.recycle() } catch (_: Exception) {}
-            cur = next
+            val borrowed = cur
+            try {
+                ids.add(borrowed.id)
+                cur = borrowed.parent
+            } finally {
+                try { borrowed.recycle() } catch (_: Exception) {}
+            }
         }
         // Defensive close of the last fetched parent we never read.
         if (cur != null) {

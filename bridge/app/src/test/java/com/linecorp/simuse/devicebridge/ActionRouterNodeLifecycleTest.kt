@@ -128,6 +128,22 @@ class ActionRouterNodeLifecycleTest {
     }
 
     @Test
+    fun aParentIsRecycledWhenTheNextOneCannotBeRead() {
+        val broken = mockk<AccessibilityWindowInfo>(relaxed = true) {
+            every { parent } throws IllegalStateException("window is gone")
+        }
+        val popup = mockk<AccessibilityWindowInfo>(relaxed = true) { every { parent } returns broken }
+        every { service.windows } returns listOf(popup)
+        every { service.rootInActiveWindow } returns namedRoot(1)
+        val router = ActionRouter(serviceProvider = { service }, authManager = authManager)
+
+        router.route("GET", "/a11y_tree_full", emptyMap(), authed())
+
+        verify(exactly = 1) { broken.recycle() }
+        verify(exactly = 1) { popup.recycle() }
+    }
+
+    @Test
     fun inputHandlerRouteRecyclesBorrowedRoot() {
         // android.util.Base64 is an SDK stub on the JVM (returns null),
         // so bridge it to java.util.Base64 for a real decode.
