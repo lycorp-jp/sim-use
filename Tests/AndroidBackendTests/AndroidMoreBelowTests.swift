@@ -128,14 +128,14 @@ struct AndroidMoreBelowTests {
     }
 
     /// The bridge puts the windows of a popup beside the page behind it.
-    @Test func onlyThePrintedWindowCounts() {
+    @Test func thePopupComesBeforeThePage() {
         func screen(_ popup: [String]) -> String {
             let behind = node("android.widget.ListView", actions: ["down"], children: rows())
             let menu = node("android.widget.ListView", [200, 300, 800, 900], actions: popup, scrollable: true, children: rows())
             let root = node(AndroidOutlineRenderer.multiWindowMarker, children: [behind, node("android.widget.FrameLayout", [200, 300, 800, 900], children: [menu])])
             return AndroidOutlineRenderer.render(root: root).text
         }
-        #expect(!screen(["backward"]).contains("More below"))
+        #expect(screen(["backward"]).contains("More below: `sim-use scroll down --in 0,0,"))
         #expect(screen(["down"]).contains("--in 200,300,600,600"))
     }
 

@@ -10,14 +10,16 @@ import SimUseCore
 public enum AndroidOutlineRenderer {
 
     /// Marker the bridge stamps on the synthetic wrapper that holds the
-    /// active window's root **plus** any same-task secondary window
-    /// roots (PopupWindow / anchored Dialog / Spinner dropdown / etc.).
+    /// page root and then the roots of the popups above it, bottom to top.
     /// Wire spec mirror — bridge side at
     /// `ActionRouter.MULTI_WINDOW_MARKER`. Identifiable by both
     /// `className` *and* `resourceId` (no real Android class or
     /// resource id can collide because neither namespace allows this
     /// shape).
     public static let multiWindowMarker = "__simuse:multi_window__"
+
+    /// Region of the elements of a popup that is above a listed page.
+    static let popupRegion = "Popup"
 
     /// y-band depth for Top/Bottom region classification, in **pixels**.
     /// iOS uses 120 pt — on a 2400 px Android display that translates to
@@ -45,13 +47,15 @@ public enum AndroidOutlineRenderer {
 
     struct Working {
         var sourceIndex: Int = 0
+        /// 0 is the page. A higher window is above the lower ones.
+        var window = 0
         // Preorder interval before folding, deduplication and visual sorting.
         var subtree: Range<Int> = 0..<0
         let node: ElementNode
         let frame: Outline.Frame
         let depth: Int
         let inWebView: Bool
-        let declaredRegion: Outline.Region?
+        var declaredRegion: Outline.Region?
         let role: String
         let label: String
         /// Effective `uniqueId` for the rendered entry. Defaults to
@@ -77,35 +81,19 @@ public enum AndroidOutlineRenderer {
     static func renderForRead(
         root: ElementNode, display: DisplayMetrics?, options: RendererOptions
     ) -> (outline: Outline, emptyWebView: Outline.Frame?) {
-        // Multi-window collapse: when the bridge wrapped multiple
-        // windows under `multiWindowMarker`, the active window
-        // (children[0]) is almost always behind a modal popup —
-        // tapping any of its items would dismiss the popup rather
-        // than fire the row. iOS handles this transparently:
-        // `UIContextMenu` marks the surrounding UI as non-accessible
-        // so describe-ui only sees the menu. Mirror that here by
-        // walking *only* the secondary window roots; the active root
-        // is kept as the app-label source so the "App: <name>" header
-        // still reflects the foreground app.
-        //
-        // When the wrapper has fewer than 2 children (defensive: a
-        // bridge that emitted the wrapper for a single window) we
-        // fall through and walk whatever children exist, so no
-        // information is dropped on the floor.
-        let topLevelNodes: [ElementNode]
-        let appLabelSource: ElementNode
-        if root.className == multiWindowMarker {
-            if root.children.count >= 2 {
-                appLabelSource = root.children[0]
-                topLevelNodes = Array(root.children.dropFirst())
-            } else {
-                appLabelSource = root.children.first ?? root
-                topLevelNodes = root.children
-            }
+        // The system leaves a page out when a popup blocks touches outside
+        // it. A page that the bridge sends is one that a tap can reach, so
+        // list it together with its popups (docs/ai/071).
+        let page: ElementNode
+        let popups: [ElementNode]
+        if root.className == multiWindowMarker, let first = root.children.first {
+            page = first
+            popups = Array(root.children.dropFirst())
         } else {
-            appLabelSource = root
-            topLevelNodes = root.children
+            page = root
+            popups = []
         }
+        let popupFrames = popups.map { $0.boundsInScreen.toFrame() }
 
         // `screen` defines the coordinate space for the offscreen filter,
         // the yBand region split, and the header line. Prefer the bridge-
@@ -119,19 +107,30 @@ public enum AndroidOutlineRenderer {
         } else {
             screen = root.boundsInScreen.toFrame()
         }
-        let appLabel = appLabel(for: appLabelSource)
+        let appLabel = appLabel(for: page)
 
         var collected: [Working] = []
-        let webRoot = root.className == "android.webkit.WebView"
-        let rootChildRepeats = repeatingShortIdCount(among: topLevelNodes)
-        for child in topLevelNodes {
-            let repeats = rootChildRepeats[child.resourceIdShortName, default: 0] >= 2
-            walk(node: child, depth: 1, declared: nil, screen: screen, options: options,
-                 inWebView: webRoot, siblingIdRepeats: repeats, into: &collected)
+        for (window, nodes) in ([page.children] + popups.map { [$0] }).enumerated() {
+            let start = collected.count
+            let webRoot = window == 0 && page.className == "android.webkit.WebView"
+            let repeatsById = repeatingShortIdCount(among: nodes)
+            for node in nodes {
+                walk(node: node, depth: 1, declared: nil, screen: screen, options: options,
+                     inWebView: webRoot, siblingIdRepeats: repeatsById[node.resourceIdShortName, default: 0] >= 2,
+                     into: &collected)
+            }
+            for i in start..<collected.count where window > 0 {
+                collected[i].window = window
+                collected[i].declaredRegion = Outline.Region(kind: popupRegion)
+            }
         }
 
         let folded = foldContainerText(collected)
-        var cleaned = dropRedundantOuter(folded)
+        // A tap goes to the centre, so an element with its centre under a
+        // higher popup cannot be reached.
+        var cleaned = dropRedundantOuter(folded).filter { item in
+            !popupFrames.dropFirst(item.window).contains { $0.containsCentre(of: item.frame) }
+        }
         for i in cleaned.indices { cleaned[i].sourceIndex = i }
         // Sort by `frame.y` (top edge), not center-y. The center-y
         // sort tangled list cells into their own children: a chat row
@@ -149,27 +148,11 @@ public enum AndroidOutlineRenderer {
         }
         let deduped = dedup(sorted)
 
-        // List detection must match the set of roots we actually
-        // rendered. If we collapsed multi-window and only emitted
-        // popup contents, running the list detector over the
-        // active-window subtree would emit ghost `#N` summaries
-        // pointing at chat rows the user can no longer see.
-        let detectionRoot: ElementNode = {
-            guard root.className == multiWindowMarker,
-                  topLevelNodes.count != root.children.count else {
-                return root
-            }
-            return ElementNode(
-                resourceId: "",
-                package: root.package,
-                className: "",
-                text: "",
-                contentDescription: "",
-                boundsInScreen: root.boundsInScreen,
-                children: topLevelNodes
-            )
-        }()
-        let clusters = AndroidListDetector.detect(root: detectionRoot)
+        // Popups first, so that `#N` is a row of the popup when both have a
+        // list. A row can only own entries of its own window.
+        let clusters = popups.indices.flatMap { index in
+            AndroidListDetector.detect(root: wrapping([popups[index]], in: root)).map { (window: index + 1, cluster: $0) }
+        } + AndroidListDetector.detect(root: page).map { (window: 0, cluster: $0) }
         // Attribute list aliases to surviving outline entries in two passes:
         //
         //   1. Exact frame equality — covers the common case where the
@@ -191,12 +174,12 @@ public enum AndroidOutlineRenderer {
         // wins over scope-2 for the same row, even if both lists nest.
         var aliasByEntryIndex: [Int: Outline.ListAlias] = [:]
         var summaries: [Outline.ListSummary] = []
-        for (rank, cluster) in clusters.enumerated() {
+        for (rank, (window, cluster)) in clusters.enumerated() {
             let scope = rank + 1
             for (i, cellFrame) in cluster.cellFrames.enumerated() {
                 let alias = Outline.ListAlias(scope: scope, index: i + 1)
                 // Pass 1 — exact match.
-                if let exactIdx = deduped.firstIndex(where: { $0.frame == cellFrame }),
+                if let exactIdx = deduped.firstIndex(where: { $0.window == window && $0.frame == cellFrame }),
                    aliasByEntryIndex[exactIdx] == nil {
                     aliasByEntryIndex[exactIdx] = alias
                     continue
@@ -205,7 +188,7 @@ public enum AndroidOutlineRenderer {
                 var bestIdx: Int? = nil
                 var bestArea = -1
                 for (idx, item) in deduped.enumerated() {
-                    if aliasByEntryIndex[idx] != nil { continue }
+                    if item.window != window || aliasByEntryIndex[idx] != nil { continue }
                     guard frameContains(cellFrame, item.frame) else { continue }
                     let area = item.frame.width * item.frame.height
                     if area > bestArea {
@@ -264,7 +247,7 @@ public enum AndroidOutlineRenderer {
         }
 
         // Re-order entries into the print order the agent actually
-        // sees: canonical region order (Top → declared → Content →
+        // sees: canonical region order (Popup → Top → declared → Content →
         // Bottom) with DFS preorder inside each region. Then renumber
         // each entry's `at` so `@1, @2, @3, …` walks the outline top
         // to bottom. Without this step the y-sorted creation order
@@ -275,14 +258,14 @@ public enum AndroidOutlineRenderer {
         let text = renderText(
             appLabel: appLabel,
             screen: screen,
+            popupFrames: popupFrames,
             entries: canonical,
             indentDepths: indentDepths,
             compactListRows: options.compactListRows,
             item: { deduped[indices[$0]] }
         )
-        let moreBelow = AndroidMoreBelow.hint(
-            root: root, shown: root.className == multiWindowMarker ? topLevelNodes : [root], screen: screen
-        )
+        let moreBelow = (popups.isEmpty ? nil : AndroidMoreBelow.hint(root: root, shown: popups, screen: screen))
+            ?? AndroidMoreBelow.hint(root: root, shown: [page], screen: screen)
         var outline = Outline(
             text: text + (moreBelow.map { "\n\($0)\n" } ?? ""),
             entries: canonical, lists: summaries, screen: screen, appLabel: appLabel
@@ -328,6 +311,7 @@ public enum AndroidOutlineRenderer {
         regionsInOrder.sort { a, b in
             let rank: (String) -> Int = {
                 switch $0 {
+                case popupRegion: return -1
                 case "Top":     return 0
                 case "Bottom":  return 3
                 case "Content": return 2
@@ -765,6 +749,7 @@ public enum AndroidOutlineRenderer {
                 foldedUniqueId = wrapper.node.uniqueId
             }
             fold[i] = Working(
+                window: wrapper.window,
                 node: wrapper.node,
                 frame: wrapper.frame,
                 depth: wrapper.depth,
@@ -830,6 +815,14 @@ public enum AndroidOutlineRenderer {
         return items.enumerated().compactMap { dropped.contains($0.offset) ? nil : $0.element }
     }
 
+    /// The detector looks at the children of its root.
+    private static func wrapping(_ children: [ElementNode], in root: ElementNode) -> ElementNode {
+        ElementNode(
+            resourceId: "", package: root.package, className: "", text: "", contentDescription: "",
+            boundsInScreen: root.boundsInScreen, children: children
+        )
+    }
+
     private static func frameContains(_ outer: Outline.Frame, _ inner: Outline.Frame) -> Bool {
         outer.x <= inner.x
             && outer.y <= inner.y
@@ -892,6 +885,7 @@ public enum AndroidOutlineRenderer {
     private static func renderText(
         appLabel: String,
         screen: Outline.Frame,
+        popupFrames: [Outline.Frame],
         entries: [Outline.Entry],
         indentDepths: [Int],
         compactListRows: Bool,
@@ -919,7 +913,8 @@ public enum AndroidOutlineRenderer {
             let regionKey = RegionKey(kind: entry.region.kind, label: entry.region.label)
             if regionKey != previousRegion {
                 out.append("\n")
-                out.append(regionHeader(regionKey, screenHeight: screen.height))
+                out.append(regionKey.kind == popupRegion
+                    ? popupHeader(popupFrames) : regionHeader(regionKey, screenHeight: screen.height))
                 out.append("\n")
                 previousRegion = regionKey
             }
@@ -1055,6 +1050,11 @@ public enum AndroidOutlineRenderer {
         return out
     }
 
+    private static func popupHeader(_ frames: [Outline.Frame]) -> String {
+        let places = frames.map { "(\($0.x),\($0.y) \($0.width)x\($0.height))" }.joined(separator: " ")
+        return "[Popup  \(places); a tap outside may only close it or do nothing]"
+    }
+
     private static func regionHeader(_ key: RegionKey, screenHeight: Int) -> String {
         let hasScreen = screenHeight > 0
         switch key.kind {
@@ -1161,5 +1161,12 @@ public enum AndroidOutlineRenderer {
         line += "  \(frame)"
         for tag in entry.states { line += "  \(tag)" }
         return line
+    }
+}
+
+private extension Outline.Frame {
+    func containsCentre(of other: Outline.Frame) -> Bool {
+        let centreX = other.x + other.width / 2, centreY = other.y + other.height / 2
+        return (x..<x + max(width, 0)).contains(centreX) && (y..<y + max(height, 0)).contains(centreY)
     }
 }

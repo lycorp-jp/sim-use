@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityService
 import android.util.Base64
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.linecorp.simuse.devicebridge.config.AuthManager
 import com.linecorp.simuse.devicebridge.server.ActionRouter
 import io.mockk.every
@@ -85,6 +86,45 @@ class ActionRouterNodeLifecycleTest {
             resp.statusCode,
         )
         assertEquals("success", JSONObject(resp.body).getString("status"))
+    }
+
+    private fun window(id: Int, layer: Int, parentId: Int?): AccessibilityWindowInfo = mockk(relaxed = true) {
+        every { this@mockk.id } returns id
+        every { this@mockk.layer } returns layer
+        every { parent } returns parentId?.let { window(it, 0, null) }
+        every { root } answers { namedRoot(id) }
+    }
+
+    private fun namedRoot(id: Int): AccessibilityNodeInfo {
+        val (root, _) = makeLifecycleTrackedRoot(id)
+        every { root.className } returns "window$id"
+        return root
+    }
+
+    /** The class names of the page and its popups, or of the only window. */
+    private fun treeWith(activeId: Int, vararg windows: AccessibilityWindowInfo): List<String> {
+        every { service.windows } returns windows.toList()
+        every { service.rootInActiveWindow } returns namedRoot(activeId)
+        val router = ActionRouter(serviceProvider = { service }, authManager = authManager)
+        val result = JSONObject(router.route("GET", "/a11y_tree_full", emptyMap(), authed()).body).getJSONObject("result")
+        if (result.getString("className") != "__simuse:multi_window__") return listOf(result.getString("className"))
+        val children = result.getJSONArray("children")
+        return (0 until children.length()).map { children.getJSONObject(it).getString("className") }
+    }
+
+    @Test
+    fun popupsFollowTheirPageWhicheverWindowIsActive() {
+        val page = window(1, 0, null)
+        val popup = window(2, 1, 1)
+        val upper = window(3, 2, 1)
+        assertEquals(listOf("window1", "window2", "window3"), treeWith(1, upper, popup, page))
+        assertEquals(listOf("window1", "window2", "window3"), treeWith(2, upper, popup, page))
+    }
+
+    @Test
+    fun aWindowWithoutAListedPageStaysAlone() {
+        assertEquals(listOf("window2"), treeWith(2, window(2, 1, null), window(9, 0, null)))
+        assertEquals(listOf("window2"), treeWith(2, window(2, 1, 1), window(9, 0, null)))
     }
 
     @Test

@@ -40,6 +40,24 @@ struct AndroidTapTests {
         #expect(abs(parts[1] - cy) <= 5)
     }
 
+    @Test("A popup that lets touches through is listed with its page", arguments: ["plain", "focus"])
+    func popupAbovePage(kind: String) async throws {
+        try await AndroidE2E.launch(screen: "tap-test", popup: kind)
+        let before = try await AndroidE2E.waitForOutline { $0.entries.contains { $0.label == "Popup button" } }
+        #expect(before.entry(resourceId: "tap_test_area") != nil)
+
+        try await AndroidE2E.run("tap '#tap_test_area'")
+        let page = try await AndroidE2E.waitForOutline {
+            AndroidE2E.trailingInt($0.label(resourceId: "tap_count")) == 1
+        }
+        #expect(AndroidE2E.trailingInt(page.label(resourceId: "tap_count")) == 1)
+
+        try await AndroidE2E.run("tap --label 'Popup button'")
+        let popup = try await AndroidE2E.waitForOutline { $0.entries.contains { $0.label == "Popup tapped" } }
+        #expect(popup.entries.contains { $0.label == "Popup tapped" })
+        #expect(AndroidE2E.trailingInt(popup.label(resourceId: "tap_count")) == 1)
+    }
+
     @Test("Long-press registers as a long press and not a tap")
     func longPressDistinguishedFromTap() async throws {
         try await AndroidE2E.launch(screen: "tap-test")

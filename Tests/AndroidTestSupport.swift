@@ -145,11 +145,11 @@ enum AndroidE2E {
     // MARK: Playground control
 
     /// Launch (or re-deliver via singleTop) the playground on a screen.
-    static func launch(screen: String) async throws {
+    static func launch(screen: String, popup: String? = nil) async throws {
         let serial = try requireSerial()
         let adb = try adbPath()
         _ = try await CommandRunner.run(
-            "\(adb) -s \(serial) shell am start -n \(mainActivityComponent) -e screen \(screen)",
+            "\(adb) -s \(serial) shell am start -n \(mainActivityComponent) -e screen \(screen)\(popup.map { " -e popup \($0)" } ?? "")",
             allowFailure: true,
             timeout: 30
         )

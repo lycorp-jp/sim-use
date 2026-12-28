@@ -95,7 +95,7 @@ sim-use tap @5 --pre-delay 0.3      # wait before tapping
 
 `long-press` is sugar over `tap --duration 0.8`. Same targeting surface as `tap`. Use for action menus, launcher popups, drag-handle activation.
 
-Note: some Android apps render long-press menus in a `PopupWindow` overlay that the bridge's `describe-ui` cannot walk — verify with a screenshot when this matters.
+On Android, a menu or bubble above the page is in a `[Popup …]` region. The page is listed too when it can still get taps, but such a tap may only close the popup. Elements under the popup are not listed.
 
 Add `--max-scrolls 4` to limit a search. With `--json`, check `data.matches` and use the unique match’s `aliases.at` for the next tap.
 

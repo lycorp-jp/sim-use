@@ -312,25 +312,12 @@ final class AndroidOutlineRendererTests: XCTestCase {
         XCTAssertEqual(regions, ["Content"], "popup items mis-zoned by window-relative yBand")
     }
 
-    /// PopupWindow-style overlays (LINE chat menu, Spinner dropdowns,
-    /// PopupMenu) render in a separate accessibility window that
-    /// `service.rootInActiveWindow` cannot reach. The bridge wraps the
-    /// active root + each secondary-window root under a synthetic node
-    /// stamped with the `__simuse:multi_window__` marker.
-    ///
-    /// When the wrapper has 2+ children, the renderer **drops the
-    /// active root** and emits only secondary-window contents. This
-    /// matches iOS `UIContextMenu` behavior (the framework marks the
-    /// surrounding UI as non-accessible while a context menu is up)
-    /// and is the right surface for agents: any tap that lands on
-    /// active-window items during a modal popup dismisses the popup
-    /// rather than firing the row, so listing those items would
-    /// invite misuse. The active root still drives the `App: <name>`
-    /// header so context isn't lost.
-    func testMultiWindowMarkerDropsActiveAndRendersOnlySecondaryWindowItems() {
-        // Active window: a chat row that should NOT appear once a
-        // popup is up — tapping it would dismiss the popup, not
-        // re-trigger the row.
+    /// The bridge wraps the page and the popups above it under a node with
+    /// the `__simuse:multi_window__` marker. It has the page only when the
+    /// system lists it, and then a tap on the page works (docs/ai/071).
+    func testPopupIsListedWithItsPage() {
+        // The chat row is above the menu. The second row has its centre
+        // under the menu.
         let activeRoot = ElementNode(
             resourceId: "android:id/content",
             package: "com.example.app",
@@ -347,12 +334,19 @@ final class AndroidOutlineRendererTests: XCTestCase {
                     contentDescription: "メキシコ代表",
                     boundsInScreen: .init(left: 336, top: 389, right: 1059, bottom: 594),
                     clickable: true
-                )
+                ),
+                ElementNode(
+                    resourceId: "",
+                    package: "com.example.app",
+                    className: "android.widget.Button",
+                    text: "Covered",
+                    contentDescription: "",
+                    boundsInScreen: .init(left: 336, top: 700, right: 1059, bottom: 900),
+                    clickable: true
+                ),
             ]
         )
-        // Secondary window: the long-press action menu (PopupWindow).
-        // Bounds intentionally sit in the upper-middle of the device,
-        // overlapping the active window — that's the LINE case.
+        // The long-press action menu (PopupWindow).
         let popupRoot = ElementNode(
             resourceId: "",
             package: "com.example.app",
@@ -381,8 +375,7 @@ final class AndroidOutlineRendererTests: XCTestCase {
                 ),
             ]
         )
-        // Synthetic wrapper — matches what the bridge emits when
-        // `collectSecondaryAppWindowTrees` returns a non-empty list.
+        // Synthetic wrapper, as the bridge sends it.
         let multiRoot = ElementNode(
             resourceId: "__simuse:multi_window__",
             package: "com.example.app",
@@ -398,21 +391,19 @@ final class AndroidOutlineRendererTests: XCTestCase {
             display: DisplayMetrics(width: 1080, height: 2400)
         )
         let labels = outline.entries.map(\.label)
-        // Active-window content must be suppressed — the modal popup
-        // makes it un-tappable for the duration of the menu.
-        XCTAssertFalse(labels.contains("メキシコ代表"),
-                       "active-window chat row leaked into outline despite popup being modal")
+        XCTAssertEqual(outline.entries.first { $0.label == "メキシコ代表" }?.region.kind, "Content")
+        XCTAssertFalse(labels.contains("Covered"), "a tap on its centre goes to the popup")
+        XCTAssertEqual(outline.entries.first { $0.label == "Copy" }?.region.kind, "Popup")
+        XCTAssertTrue(outline.text.contains("[Popup  (331,594 733x513); a tap outside may only close it or do nothing]"))
+        XCTAssertLessThan(labels.firstIndex(of: "Delete")!, labels.firstIndex(of: "メキシコ代表")!)
         // Popup contents must be present.
         XCTAssertTrue(labels.contains("Copy"),   "popup item 'Copy' missing")
         XCTAssertTrue(labels.contains("Delete"), "popup item 'Delete' missing")
-        // Aliases run continuously over the surviving (popup-only)
-        // entries — no holes from suppressed active entries.
+        // Aliases run continuously, without holes from covered entries.
         XCTAssertEqual(outline.entries.map(\.aliases.at), Array(1...outline.entries.count))
         // The synthetic wrapper itself never renders as an entry.
         XCTAssertFalse(labels.contains("__simuse:multi_window__"))
-        // Screen / app label come from the device dimensions and the
-        // active window's package — so the header still reads
-        // "App: <foreground app>" even though active items are gone.
+        // Screen / app label come from the device and the page.
         XCTAssertEqual(outline.screen.width, 1080)
         XCTAssertEqual(outline.screen.height, 2400)
     }

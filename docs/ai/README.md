@@ -100,6 +100,7 @@ docs/ai/NNN-<slug>/
 | 068 | [web-link-placement](068-web-link-placement/000-plan.md) | 2026-12-26 | Check the position of a web link after a scroll before sending a tap. |
 | 069 | [web-link-interior](069-web-link-interior/000-plan.md) | 2026-12-27 | Verify a reachable point inside a web link when its centre has no hit. |
 | 070 | [device-ui-with-frames](070-device-ui-with-frames/000-plan.md) | 2026-12-27 | Read the elements of any app on a physical device with their positions. |
+| 071 | [android-popup-page](071-android-popup-page/000-investigation.md) | 2026-12-28 | List the page together with an Android popup that lets touches through. |
 
 ## History
 
