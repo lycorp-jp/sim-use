@@ -780,6 +780,22 @@ struct DeviceScreenReaderTests {
         return await patientSettle(home: home).observe(on: screen, home: home)
     }
 
+    @Test("Launch gives the whole first screen and identifies another process", arguments: [7, 8])
+    func launchScreen(pid: Int) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("Ready", [])]
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        var watch = patientSettle(home: home)
+        let wait = LaunchedAppWait(limit: 0, isRunning: { true })
+        watch.launch = (pid, wait)
+        let result = await watch.observe(on: try screen(device), home: home)
+        #expect(result.screen?.contains("Ready") == true)
+        #expect((wait.otherApp == nil) == (pid == 7))
+        #expect(try OutlineCache.read(udid: "device", home: home).processID == 7)
+    }
+
     @Test("the last read after an action is complete, and gives the changes and the numbers", .timeLimit(.minutes(1)))
     func settle() async throws {
         let device = FakeDevice()
@@ -913,12 +929,12 @@ struct DeviceScreenReaderTests {
 
     @Test("a scroll goes on until its target is on the screen, and the target has a number", .timeLimit(.minutes(1)))
     func scroll() async throws {
-        try await scroll(["--until", "Row 14"]) { result, stored in
+        try await scroll(["--until", "Row 14"], check: { result, stored in
             #expect(result.scrolls == 1)
             #expect(result.commandAdvisory == nil)
             let match = try #require(result.matches.first)
             #expect(stored.entries.first { $0.label == "Row 14" }?.aliases.at == match.aliases.at)
-        }
+        })
     }
 
     @Test("a scroll gives the advisory of its swipes one time, and not in its data", .timeLimit(.minutes(1)))

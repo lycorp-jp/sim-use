@@ -4,6 +4,7 @@ import Foundation
 import SimUseCore
 import AndroidBackend
 import iOSSimBackend
+import iOSDeviceBackend
 
 /// `sim-use app-state` — a lightweight, cross-platform read of which apps
 /// are running on the device (no accessibility-tree fetch), plus the
@@ -62,11 +63,12 @@ struct AppState: SimUseExecutableCommand {
                 serial: udid, bundleId: bundleId, reset: reset
             )
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "app-state",
-                reason: "there is no process-list channel for physical devices — the accessibility audit channel reads UI trees only, and crash detection is daemon state physical targets don't participate in yet.",
-                alternative: "Read the foreground app with `sim-use ui` instead; its outline header and content reflect what is currently on screen."
-            )
+            guard !reset else {
+                throw TargetCapabilityError.physicalIOS(
+                    verb: "app-state --reset", reason: "Crash detection needs a persistent daemon.",
+                    alternative: "Run `sim-use app-state` without --reset to list the running apps.")
+            }
+            return Self.buildResult(platform: "ios", snapshot: try DeviceApps(udid: udid).snapshot(), bundleId: bundleId, didReset: false)
         case .iOSSim, .none:
             break
         }

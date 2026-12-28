@@ -26,6 +26,7 @@ struct PhysicalActionSettle {
     /// Seconds from the end of the action to the end of the last read. The end
     /// of the session can take 0.3 seconds more.
     var limit = 3.0
+    var launch: (pid: Int, wait: LaunchedAppWait)?
 
     /// The caller's last read, before anything is sent. Nil when nothing is watched.
     static func begin(udid: String, options: SettleOptions, expectation: ActionExpectation? = nil) -> Self? {
@@ -60,27 +61,38 @@ struct PhysicalActionSettle {
         let opened = Self.seconds(since: start)
         var last: PhysicalScreen?
         var hasWebPage = false
+        var pid: Int?
+        func read(_ isLast: Bool) async throws -> WaitSnapshot {
+            return try await PhysicalScreen.retrying(until: end) {
+                try await screen.session(until: end) { session in
+                    pid = session.appPID
+                    // Only a complete read can show an expected result. For the rest,
+                    // one at the end is enough, and it costs too much for a web page.
+                    if expecting == nil, !isLast || hasWebPage {
+                        let movement = try await session.movement()
+                        hasWebPage = movement.hasWebPage
+                        return movement.waitSnapshot
+                    }
+                    let read = try await PhysicalScreen(session.snapshot())
+                    last = read
+                    return read.waitSnapshot
+                }
+            }
+        }
+        let sleep: (TimeInterval) async throws -> Void = { try await HostWait.poll(for: .seconds($0)) }
         var result = await ActionSettle.observe(
             baseline: baseline.items, highest: baseline.highest,
-            settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, timeout: max(limit - opened, 0.1)),
+            settings: ActionSettle.Settings(quiet: IOSSimWaitCommand.defaultQuiet, timeout: max(limit - opened, 0.1), wholeScreen: launch != nil),
             expecting: expecting,
             now: { Self.seconds(since: start) },
-            sleep: { try await HostWait.poll(for: .seconds($0)) },
+            sleep: sleep,
             fetch: { isLast in
                 do {
-                    return try await PhysicalScreen.retrying(until: end) {
-                        try await screen.session(until: end) { session in
-                            // Only a complete read can show an expected result. For the rest,
-                            // one at the end is enough, and it costs too much for a web page.
-                            if expecting == nil, !isLast || hasWebPage {
-                                let movement = try await session.movement()
-                                hasWebPage = movement.hasWebPage
-                                return movement.waitSnapshot
-                            }
-                            let read = try await PhysicalScreen(session.snapshot())
-                            last = read
-                            return read.waitSnapshot
-                        }
+                    guard let launch else { return try await read(isLast) }
+                    return try await launch.wait.read(now: { Self.seconds(since: start) }, sleep: sleep) {
+                        let snapshot = try await read(isLast)
+                        let front = snapshot.appLabel.isEmpty ? "another app" : snapshot.appLabel
+                        return .init(screen: snapshot, front: front, isLaunchedApp: pid == launch.pid)
                     }
                 } catch is Reader.TimeIsOver {
                     throw ActionSettle.TimeIsOver()
@@ -90,6 +102,7 @@ struct PhysicalActionSettle {
             }
         )
         result.observation.seconds += opened
+        result.observation.reads += launch?.wait.skippedReads ?? 0
         return ActionSettle.conclude(
             result, baseline: baseline, payload: last?.payload(udid: udid), screen: last?.outline.text, udid: udid, home: home)
     }
