@@ -33,6 +33,7 @@ ALL_SUITES=(
     "AndroidRecordVideoTests"
     "AndroidScreenshotTests"
     "AndroidSwipeScrollTests"
+    "AndroidKeyTests"
     "AndroidTypeTests"
     "AndroidKeyboardStateTests"
     "AndroidMultiTouchTests"

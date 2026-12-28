@@ -12,7 +12,7 @@ struct KeyComboTests {
         try await Task.sleep(nanoseconds: 500_000_000)
 
         // Act - Cmd+A to select all, then Backspace to delete
-        try await TestHelpers.runSimUseCommand("ios key-combo --modifiers 227 --key 4", simulatorUDID: defaultSimulatorUDID)
+        try await TestHelpers.runSimUseCommand("key-combo --modifiers 227 --key 4", simulatorUDID: defaultSimulatorUDID)
         try await Task.sleep(nanoseconds: 500_000_000)
         try await TestHelpers.runSimUseCommand("ios key 42", simulatorUDID: defaultSimulatorUDID)
         try await Task.sleep(nanoseconds: 500_000_000)

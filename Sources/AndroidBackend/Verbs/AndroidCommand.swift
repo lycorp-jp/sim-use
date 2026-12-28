@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import ArgumentParser
 import Foundation
+import SimUseCore
 
 /// Public entry point: the `sim-use android <sub>` namespace.
 ///
@@ -28,6 +29,9 @@ public struct AndroidCommand: ParsableCommand {
             AndroidMultiTouchCommand.self,
             AndroidScrollCommand.self,
             AndroidButtonCommand.self,
+            AndroidKeyCommand<KeyOptions>.self,
+            AndroidKeyCommand<KeyComboOptions>.self,
+            AndroidKeyCommand<KeySequenceOptions>.self,
             AndroidScreenshotCommand.self,
             AndroidLaunchCommand.self,
             AndroidTerminateCommand.self,

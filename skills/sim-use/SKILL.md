@@ -61,6 +61,8 @@ On iOS Simulator, tap the `StatusBar` number to scroll to the top where supporte
 
 Scroll in reading order. Use `--in x,y,width,height` for one list. If the error names parts side by side, copy the `--in` of the part that has your target. If iOS Simulator warns that a swipe could activate a control, check `ui` and enlarge `--in` only if it stays inside the list. Tap the returned `@N` only if the match is unambiguous. On an unknown result read `ui` before acting again. `--timeout` covers the whole search. Increase it for slow reads. If the screen keeps changing, wait for it to settle first. If `scroll` is absent from top-level help, use `swipe` inside the list and check `ui`.
 
+For a keyboard key on the iOS Simulator or Android, use `key`, `key-sequence` or `key-combo` with USB HID codes. See `references/cheatsheet.md`. If the installed CLI lacks these top-level commands, use `sim-use ios key`, `ios key-sequence` or `ios key-combo` on the simulator. On older Android clients use `type` for text and `button` for navigation. Check support before sending any input.
+
 `sim-use --help` lists all verbs. `sim-use <verb> --help` has the options of the installed version and wins over any file here. `references/cheatsheet.md` has examples (pinch, long press, keys). If you do not have the `references/` files, `sim-use init` installs them next to this one.
 
 Text: verify the field after `paste`. If paste may have been sent, do not repeat it unless you can confirm the text is missing. If it refuses, do not work around it. Keep secrets out of commands; pipe them with `--stdin`. Details: `references/pitfalls.md`.

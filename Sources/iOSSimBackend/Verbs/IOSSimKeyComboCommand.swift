@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import ArgumentParser
-import Foundation
-import FBControlCore
-import FBSimulatorControl
 import SimUseCore
 
-/// iOS Simulator backend for the `key-combo` verb. iOS-only — see
-/// `IOSSimKeyCommand` for the rationale. Reach via
-/// `sim-use ios key-combo` only; there is no top-level
-/// `sim-use key-combo` (path B: the cross-platform surface stays
-/// honest about what works on every UDID).
 public struct IOSSimKeyComboCommand: SimUseExecutableCommand {
     public struct ExecutionResult: Codable {
         public init() {}
@@ -69,57 +61,20 @@ public struct IOSSimKeyComboCommand: SimUseExecutableCommand {
 
     public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
 
-    public func validate() throws {
-        try Self.validateOptions(modifiersString: modifiersString, key: key)
+    var action: HIDKeyAction {
+        get throws { try KeyComboOptions.makeAction(modifiersString: modifiersString, key: key) }
     }
 
     public static func validateOptions(modifiersString: String, key: Int) throws {
-        let parsedModifiers = try parseCommaSeparatedIntsStrict(modifiersString, fieldName: "modifier keycodes")
+        try SimulatorKeyboard.validate(KeyComboOptions.makeAction(modifiersString: modifiersString, key: key))
+    }
 
-        guard !parsedModifiers.isEmpty else {
-            throw ValidationError("At least one modifier keycode must be provided.")
-        }
-        guard parsedModifiers.count <= 8 else {
-            throw ValidationError("At most 8 modifier keycodes may be provided.")
-        }
-        for keycode in parsedModifiers {
-            guard keycode >= 0 && keycode <= 255 else {
-                throw ValidationError("All modifier keycodes must be between 0 and 255. Invalid keycode: \(keycode)")
-            }
-        }
-        guard key >= 0 && key <= 255 else {
-            throw ValidationError("Key must be between 0 and 255.")
-        }
+    public func validate() throws {
+        try SimulatorKeyboard.validate(action)
     }
 
     public func execute() async throws -> ExecutionResult {
-        let logger = SimUseLogger()
-        try await setup(logger: logger)
-        try await performGlobalSetup(logger: logger)
-
-        let parsedModifiers = try parseCommaSeparatedIntsStrict(modifiersString, fieldName: "modifier keycodes")
-
-        logger.info().log("Pressing key combo: modifiers=\(parsedModifiers), key=\(key)")
-
-        // Build composite event:
-        //   modifierDown1, modifierDown2, ..., shortKeyPress(key), ..., modifierUp2, modifierUp1
-        var events: [SimulatorHIDEvent] = []
-
-        for modifier in parsedModifiers {
-            events.append(SimulatorHIDEvent.keyboard(direction: .down, keyCode: UInt32(modifier)))
-        }
-        events.append(SimulatorHIDEvent.shortKeyPress(UInt32(key)))
-        for modifier in parsedModifiers.reversed() {
-            events.append(SimulatorHIDEvent.keyboard(direction: .up, keyCode: UInt32(modifier)))
-        }
-
-        let comboEvent = SimulatorHIDEvent.composite(events)
-
-        let session = try await HIDInteractor.makeSession(for: device.resolved, logger: logger)
-        try await HIDInteractor.connectHardwareKeyboardIfSoftwareKeyboardShown(in: session, logger: logger)
-        try await HIDInteractor.performHIDEvent(comboEvent, in: session, logger: logger)
-
-        logger.info().log("Key combo completed successfully")
+        try await SimulatorKeyboard.perform(action, udid: device.resolved)
         return ExecutionResult()
     }
 }

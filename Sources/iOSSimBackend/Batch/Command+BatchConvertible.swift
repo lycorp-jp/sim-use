@@ -6,12 +6,7 @@ import SimUseCore
 
 /// Conformance attached to the iOS-side verb command structs so the
 /// `batch` step parser can lift a parsed step into a sequence of
-/// `BatchPrimitive`s. iOS-only HID verbs (`key`, `key-combo`,
-/// `key-sequence`, `batch`) have no top-level
-/// cross-platform wrapper, and the cross-platform verbs (Tap / Type /
-/// Paste / Button / Swipe / Touch / Gesture) keep all their
-/// batch-relevant state on their `IOSSim<Verb>Command` sub-struct —
-/// so attaching here is the single canonical home for both.
+/// `BatchPrimitive`s. Each step uses the simulator command's options.
 @MainActor
 public protocol BatchConvertible {
     func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive]
@@ -307,50 +302,19 @@ extension IOSSimButtonCommand: BatchConvertible {
 
 extension IOSSimKeyCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
-        if let duration {
-            let composite = SimulatorHIDEvent.composite([
-                .keyboard(direction: .down, keyCode: UInt32(keycode)),
-                .delay(duration),
-                .keyboard(direction: .up, keyCode: UInt32(keycode))
-            ])
-            return [.hidMergeable(composite)]
-        }
-
-        return [.hidMergeable(.shortKeyPress(UInt32(keycode)))]
+        [.hidMergeable(SimulatorKeyboard.event(try action))]
     }
 }
 
 extension IOSSimKeySequenceCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
-        let parsedKeycodes = try parseCommaSeparatedIntsStrict(keycodesString, fieldName: "keycodes")
-        let keyDelay = delay ?? 0.1
-        var events: [SimulatorHIDEvent] = []
-
-        for (index, keycode) in parsedKeycodes.enumerated() {
-            events.append(.shortKeyPress(UInt32(keycode)))
-            if index < parsedKeycodes.count - 1 && keyDelay > 0 {
-                events.append(.delay(keyDelay))
-            }
-        }
-
-        return [.hidMergeable(SimulatorHIDEvent.composite(events))]
+        [.hidMergeable(SimulatorKeyboard.event(try action))]
     }
 }
 
 extension IOSSimKeyComboCommand: BatchConvertible {
     public func toBatchPrimitives(context: BatchContext, logger: SimUseLogger) async throws -> [BatchPrimitive] {
-        let parsedModifiers = try parseCommaSeparatedIntsStrict(modifiersString, fieldName: "modifier keycodes")
-
-        var events: [SimulatorHIDEvent] = []
-        for modifier in parsedModifiers {
-            events.append(.keyboard(direction: .down, keyCode: UInt32(modifier)))
-        }
-        events.append(.shortKeyPress(UInt32(key)))
-        for modifier in parsedModifiers.reversed() {
-            events.append(.keyboard(direction: .up, keyCode: UInt32(modifier)))
-        }
-
-        return [.connectHardwareKeyboard, .hidMergeable(SimulatorHIDEvent.composite(events))]
+        [.connectHardwareKeyboard, .hidMergeable(SimulatorKeyboard.event(try action))]
     }
 }
 

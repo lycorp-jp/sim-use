@@ -9,6 +9,11 @@ import Testing
 struct E2EChangedPlanTests {
     @Test("a changed path selects the suites that cover it", arguments: [
         (
+            files: "Sources/SimUse/Commands/Key.swift",
+            ios: "BatchTests KeyComboTests KeySequenceTests KeyTests",
+            android: "AndroidKeyTests"
+        ),
+        (
             files: "Sources/iOSSimBackend/Verbs/IOSSimTapCommand.swift",
             ios: "BatchTests TapTests UICoordinateDefaultTests",
             android: "nothing to run"
