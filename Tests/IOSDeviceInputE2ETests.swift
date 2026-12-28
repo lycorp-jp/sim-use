@@ -61,6 +61,7 @@ struct IOSDeviceInputE2ETests {
 
     @Test("a press holds for its duration", arguments: [
         ("long-press -x 200 -y 400", 0.8), ("tap -x 200 -y 400 --duration 0.5", 0.5), ("tap -x 200 -y 400 --duration 4.9", 4.9),
+        ("touch -x 200 -y 400 --down --up --delay 1.5", 1.5), ("touch -x 200 -y 400 --down --up", 0.1),
     ])
     func hold(command: String, seconds: Double) async throws {
         try await E2E.launch()

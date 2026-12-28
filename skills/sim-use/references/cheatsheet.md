@@ -142,6 +142,8 @@ sim-use touch -x 150 -y 250 --down --up            # tap
 sim-use touch -x 150 -y 250 --down --up --delay 1.0  # long press
 ```
 
+Android and physical iOS devices take only the forms with `--down --up` together.
+
 ## Screenshots and video
 
 ```bash

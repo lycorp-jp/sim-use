@@ -251,12 +251,14 @@ struct Tap: SimUseExecutableCommand {
         return Self.durationRejection(verb: verb, duration)
     }
 
-    static func durationRejection(verb: String, _ duration: Double?) -> TargetCapabilityError? {
+    static func durationRejection(
+        verb: String, option: String = "--duration", _ duration: Double?
+    ) -> TargetCapabilityError? {
         guard let duration, duration >= IOSDeviceInput.maximumDuration else { return nil }
         return .physicalIOS(
-            verb: "\(verb) --duration \(duration)",
+            verb: "\(verb) \(option) \(duration)",
             reason: "one input there must be shorter than \(Int(IOSDeviceInput.maximumDuration)) seconds.",
-            alternative: "Use a shorter --duration."
+            alternative: "Use a shorter \(option)."
         )
     }
 }

@@ -46,7 +46,8 @@ struct PhysicalDeviceRoutingTests {
             "swipe 1,2 3,4 --coordinate-space native",
             "tap -x 10 -y 10 --coordinate-space native",
             "terminate com.example.app",
-            "touch -x 1 -y 1 --down",
+            "touch -x 1 -y 1 --down --up --coordinate-space native",
+            "touch -x 1 -y 1 --down --up --delay 5",
         ]
     )
     func nonRoutedVerbsReject(invocation: String) async throws {
@@ -59,6 +60,27 @@ struct PhysicalDeviceRoutingTests {
         #expect(result.output.contains("`\(command)"), "\(invocation) must name its own command: \(result.output)")
         // Every rejection carries a recovery pointer on the hint channel.
         #expect(result.output.contains("Hint:"), "\(invocation): \(result.output)")
+    }
+
+    @Test("touch refuses a hold that is too long with its own option and the limit")
+    func touchDelayLimit() throws {
+        let touch = try Touch.parse(["-x", "1", "-y", "1", "--down", "--up", "--delay", "5", "--device", Self.physical])
+        let rejection = try #require(touch.physicalFormRejection())
+        #expect(rejection.verb == "touch --delay 5.0")
+        #expect(rejection.reason.contains("shorter than 5 seconds"))
+        #expect(rejection.hint == "Use a shorter --delay.")
+        let short = try Touch.parse(["-x", "1", "-y", "1", "--down", "--up", "--delay", "4.9", "--device", Self.physical])
+        #expect(short.physicalFormRejection() == nil)
+    }
+
+    @Test("touch refuses a split touch with the same text as on Android", arguments: ["--down", "--up"])
+    func splitTouch(half: String) async throws {
+        for (udid, target) in [(Self.physical, "physical iOS devices"), ("emulator-5554", "Android")] {
+            let result = try await TestHelpers.runSimUseCommandAllowFailure("touch -x 1 -y 1 \(half) --device \(udid)")
+            #expect(result.exitCode != 0)
+            let text = SplitTouchRedirect.message(target: target, x: 1, y: 1, udid: udid)
+            #expect(result.output.contains(text), "\(result.output)")
+        }
     }
 
     @Test("a physical UDID arriving via SIM_USE_DEVICE routes identically to --device")
