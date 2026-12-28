@@ -6,10 +6,16 @@ import Testing
 struct IOSDeviceTextE2ETests {
     typealias E2E = IOSDeviceE2E
 
-    private func open(_ expected: String, secure: Bool = false) async throws {
+    private func open(_ expected: String, secure: Bool = false, placeholder: String = "", initial: String = "", hidden: Bool = false) async throws {
         try await E2E.open("\(try E2E.variable("SIM_USE_E2E_DEVICE_BUNDLE")) --launch-arg screen=device-text", environment: [
             "DEVICE_TEXT_EXPECTED": expected, "DEVICE_TEXT_SECURE": secure ? "1" : "0",
+            "DEVICE_TEXT_PLACEHOLDER": placeholder, "DEVICE_TEXT_INITIAL": initial, "DEVICE_TEXT_HIDDEN": hidden ? "1" : "0",
         ])
+        if hidden {
+            // `ui` does not list this field, so it does not show its focus.
+            try await E2E.waitUntil("the keyboard is open") { try await E2E.run("keyboard-state").contains("soft") }
+            return
+        }
         try await E2E.waitUntil("the field is editing") {
             try await E2E.run("ui").split(separator: "\n").contains { $0.contains("#device-text-field") && $0.contains("focused") }
         }
@@ -31,6 +37,16 @@ struct IOSDeviceTextE2ETests {
         #expect(try await matches())
     }
 
+    @Test("A placeholder is not text, and existing text stays", arguments: ["", "old "], [false, true])
+    func placeholder(initial: String, hidden: Bool) async throws {
+        try await open("\(initial)abcdef", placeholder: "Search", initial: initial, hidden: hidden)
+        #expect(try await E2E.run("type abc --json").contains("matched"))
+        #expect(try await E2E.run("type def --json").contains("matched"))
+        #expect(try await matches())
+        // A field without a label has its text in the place of the label.
+        #expect(try await E2E.run("ui").contains(#"\#(hidden ? "value=" : "")"\#(initial)abcdef""#))
+    }
+
     @Test("--no-wait skips verification but the app still receives the input")
     func noWait() async throws {
         try await open("Hello123!")
@@ -43,7 +59,7 @@ struct IOSDeviceTextE2ETests {
 
     @Test("The app can confirm the secure input but the command cannot")
     func secure() async throws {
-        try await open("Sample9", secure: true)
+        try await open("Sample9", secure: true, placeholder: "Password")
         let result = try await E2E.run("type Sample9")
         #expect(result.contains("not verified") && !result.contains("Sample9"))
         #expect(try await matches())
@@ -60,12 +76,12 @@ struct IOSDeviceTextE2ETests {
         #expect(try await E2E.refusal("type X").code == "text_focus")
     }
 
-    @Test("A web field reports the insertion")
-    func web() async throws {
-        try await E2E.launch(web: "<meta name=viewport content='width=device-width'><input aria-label=Name style='width:200px;height:60px;font-size:18px' autocapitalize=off autocorrect=off>", frame: [20, 120, 300, 240])
+    @Test("A web field reports the insertion", arguments: ["placeholder='Your name'", "value='Old '"])
+    func web(content: String) async throws {
+        try await E2E.launch(web: "<meta name=viewport content='width=device-width'><input aria-label=Name \(content) style='width:200px;height:60px;font-size:18px' autocapitalize=off autocorrect=off>", frame: [20, 120, 300, 240])
         try await E2E.waitUntil("the input appears") { try await E2E.run("ui").contains("Name") }
         try await E2E.run("tap --label Name")
-        // Some input methods insert a space between letters and digits.
+        // Some input methods insert spaces, for example in a longer text.
         // This field uses the current keyboard, not the ASCII-only one.
         #expect(try await E2E.run("type Hello --json").contains("matched"))
     }
@@ -73,7 +89,7 @@ struct IOSDeviceTextE2ETests {
     @Test("Paste inserts Unicode or stops at a permission prompt")
     func paste() async throws {
         let text = "你好，世界🌱"
-        try await open(text)
+        try await open(text, placeholder: "Search")
         let result = try await CommandRunner.run(
             "'\(try TestHelpers.getSimUsePath())' paste '\(text)' --json --device '\(try E2E.variable("DEVICE_UDID"))' 2>/dev/null",
             allowFailure: true, timeout: 60)

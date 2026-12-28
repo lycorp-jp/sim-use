@@ -80,7 +80,7 @@ struct KeyboardState: SimUseExecutableCommand {
                 imePackage: state.imePackage
             )
         case .iOSDevice:
-            let elements = try await DeviceText.screen(device.resolved, verb: "keyboard-state")
+            let elements = try await DeviceText.screen(device.resolved, verb: "keyboard-state", allElements: true).roots
             let state = SoftKeyboardDetector.classify(elements: elements)
             return ExecutionResult(
                 platform: "ios", visible: state.visible, chromeKeyCount: state.chromeKeyCount,

@@ -44,7 +44,8 @@ public enum OutlineFormatter {
     /// `Button` covers compact date pickers / stepper halves whose
     /// AXValue is the only readable state.
     /// `GenericElement` stays out: it would drag every status-bar
-    /// item's value into the outline.
+    /// item's value into the outline. One that hides a text field in it
+    /// is the exception (`bearsValue`).
     private static let valueBearingTypes: Set<String> = [
         "TextField", "SecureTextField", "Switch", "TextArea", "Slider", "Button",
     ]
@@ -454,6 +455,12 @@ public enum OutlineFormatter {
 
     // MARK: - Per-element rendering helpers
 
+    private static func bearsValue(_ element: AccessibilityElement) -> Bool {
+        guard let type = element.type else { return false }
+        return valueBearingTypes.contains(type)
+            || type == "GenericElement" && element.traits.map { $0.contains("SearchField") || $0.contains("TextEntry") } == true
+    }
+
     private static func stateTags(for element: AccessibilityElement) -> [String] {
         var tags: [String] = []
 
@@ -477,8 +484,7 @@ public enum OutlineFormatter {
         }
 
         if !isSelected, !isUnchecked,
-           let type = element.type,
-           valueBearingTypes.contains(type),
+           bearsValue(element),
            let value = element.normalizedValue,
            !value.isEmpty,
            // A label-less element already surfaces its value in the

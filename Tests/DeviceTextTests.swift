@@ -5,6 +5,16 @@ import Foundation
 import SimUseCore
 import Testing
 
+private extension DeviceTextField {
+    func verify(_ roots: [AccessibilityElement], text: String, paste: Bool) throws -> TextVerification {
+        try verify(DeviceTextScreen(roots: roots), text: text, paste: paste)
+    }
+
+    func prefixCount(_ roots: [AccessibilityElement], text: String) -> Int? {
+        prefixCount(DeviceTextScreen(roots: roots), text: text)
+    }
+}
+
 @Suite("Verify the text of a physical device")
 struct DeviceTextTests {
     private func field(_ value: String? = "", id: String? = "field", pid: Int = 5,
@@ -36,7 +46,7 @@ struct DeviceTextTests {
         } catch let failure as DeviceTextFailure {
             #expect(!failure.localizedDescription.contains("Hello"))
             let hint = try #require(failure.hint)
-            #expect(hint.contains("space between letters and digits"))
+            #expect(hint.contains("insert spaces in the text"))
             #expect(hint.contains("English keyboard") && hint.contains("`paste`"))
             #expect(["8", "9", "6"].allSatisfy { failure.localizedDescription.contains($0) })
         }
@@ -108,7 +118,7 @@ extension DeviceTextTests {
         var sends = 0
         let before = try field(), after = try field(String(text.prefix(65)))
         var reads = 0
-        let input = DeviceText(read: { reads += 1; return reads == 1 ? [before] : [after] }, stage: { _ in Issue.record("Unexpected paste") }, send: { _ in
+        let input = DeviceText(read: { _ in reads += 1; return DeviceTextScreen(roots: reads == 1 ? [before] : [after]) }, stage: { _ in Issue.record("Unexpected paste") }, send: { _ in
             sends += 1
             if sends == 2 { throw CLIError(errorDescription: "lost connection") }
             return nil
@@ -128,7 +138,7 @@ extension DeviceTextTests {
 extension DeviceTextTests {
     @Test("No clipboard access or keys without a focused field")
     func noField() async {
-        let input = DeviceText(read: { [] }, stage: { _ in Issue.record("Wrote the clipboard") }, send: { _ in
+        let input = DeviceText(read: { _ in DeviceTextScreen(roots: []) }, stage: { _ in Issue.record("Wrote the clipboard") }, send: { _ in
             Issue.record("Sent a key"); return nil
         })
         await #expect(throws: DeviceTextFailure.self) { try await input.perform("Hello", paste: true, noWait: true) }
@@ -137,7 +147,7 @@ extension DeviceTextTests {
     @Test("A failed pasteboard check stops Command-V")
     func failedStage() async throws {
         let target = try field()
-        let input = DeviceText(read: { [target] }, stage: { _ in throw CLIError(errorDescription: "copy failed") }, send: { _ in
+        let input = DeviceText(read: { _ in DeviceTextScreen(roots: [target]) }, stage: { _ in throw CLIError(errorDescription: "copy failed") }, send: { _ in
             Issue.record("Sent a key"); return nil
         })
         await #expect(throws: CLIError.self) { try await input.perform("Hello", paste: true, noWait: false) }
@@ -146,7 +156,7 @@ extension DeviceTextTests {
     @Test("The caller can skip only the second read")
     func noWait() async throws {
         var reads = 0, sends = 0
-        let input = DeviceText(read: { reads += 1; return [try field()] }, stage: { _ in }, send: { _ in sends += 1; return nil })
+        let input = DeviceText(read: { _ in reads += 1; return DeviceTextScreen(roots: [try field()]) }, stage: { _ in }, send: { _ in sends += 1; return nil })
         let result = try await input.perform("Hello", paste: false, noWait: true)
         #expect(result.verification == .skipped)
         #expect(reads == 1 && sends == 1)
@@ -154,8 +164,8 @@ extension DeviceTextTests {
 
     @Test("A slow read has a deadline")
     func timeout() async throws {
-        let input = DeviceText(read: { try await Task.sleep(for: .seconds(30)); return [] }, stage: { _ in }, send: { _ in nil })
-        #expect(try await input.readBack(limit: .milliseconds(20)) == nil)
+        let input = DeviceText(read: { _ in try await Task.sleep(for: .seconds(30)); return DeviceTextScreen(roots: []) }, stage: { _ in }, send: { _ in nil })
+        #expect(try await input.readBack(allElements: false, limit: .milliseconds(20)) == nil)
     }
 }
 
@@ -165,5 +175,75 @@ extension DeviceTextTests {
         let button = try JSONDecoder().decode(AccessibilityElement.self, from: Data(#"{"type":"Button","AXLabel":"Allow Paste"}"#.utf8))
         let target = try DeviceTextField([field(), button])
         #expect(try target.verify([field("sample"), button], text: "sample", paste: true) == .matched)
+    }
+}
+
+extension DeviceTextTests {
+    /// A screen on which the device names the field that gets the keys.
+    private func focused(_ value: String?, isEmpty: Bool = false, identity: UInt64 = 1, width: Double = 100,
+                         traits: [String] = ["TextEntry", "IsEditing"], enabled: Bool = true) throws -> DeviceTextScreen {
+        let node: [String: Any] = ["type": "TextField", "pid": 5, "AXValue": value as Any, "enabled": enabled, "traits": traits,
+                                   "frame": ["x": 1, "y": 2, "width": width, "height": 28]]
+        let element = try JSONDecoder().decode(AccessibilityElement.self, from: JSONSerialization.data(withJSONObject: node))
+        return DeviceTextScreen(roots: [], focused: .init(app: 5, element: element, identity: identity, isEmpty: isEmpty))
+    }
+
+    @Test("A placeholder is not a part of the text", arguments: [[], ["WebContent"], ["SecureTextField"]])
+    func placeholder(kind: [String]) throws {
+        let traits = ["TextEntry", "IsEditing"] + kind
+        let target = try focused("Search", isEmpty: true, traits: traits).field()
+        let isSecure = kind == ["SecureTextField"]
+        for text in ["abc", "Search", "Sea"] {
+            let after = try focused(text, traits: traits)
+            #expect(try target.verify(after, text: text, paste: false) == (isSecure ? .secure : .matched))
+        }
+        guard !isSecure else { return }
+        // Nothing arrived, or not all of it.
+        for after in try [focused("Search", isEmpty: true, traits: traits), focused("Sear", traits: traits)] {
+            #expect(throws: DeviceTextFailure.self) { try target.verify(after, text: "Search", paste: false) }
+        }
+        #expect(try target.prefixCount(focused("Search", isEmpty: true, traits: traits), text: "Search it") == 0)
+        #expect(try target.prefixCount(focused("Sear", traits: traits), text: "Search it") == 4)
+    }
+
+    @Test("The old text of the field must still be there")
+    func append() throws {
+        let target = try focused("old").field()
+        #expect(try target.verify(focused("oldnew"), text: "new", paste: false) == .matched)
+        for value in ["new", "old", "oldne"] {
+            #expect(throws: DeviceTextFailure.self) { try target.verify(focused(value), text: "new", paste: false) }
+        }
+    }
+
+    @Test("A field that changes its width for a clear button is the same field")
+    func width() throws {
+        let target = try focused("Search", isEmpty: true, width: 279).field()
+        #expect(try target.verify(focused("a", width: 250), text: "a", paste: false) == .matched)
+    }
+
+    @Test("Another field at the same place is not the same field")
+    func replaced() throws {
+        let target = try focused("old").field()
+        let other = try focused("oldx", identity: 2)
+        #expect { try target.verify(other, text: "x", paste: false) } throws: { ($0 as? DeviceTextFailure)?.code == "outcome_unknown" }
+        #expect(target.prefixCount(other, text: "x") == nil)
+        #expect(try target.prefixCount(focused("oldx"), text: "x") == 1)
+    }
+
+    @Test("The field that the device names must be enabled, and wins over the list")
+    func named() throws {
+        #expect(throws: DeviceTextFailure.self) { try focused("", enabled: false).field() }
+        let screen = try DeviceTextScreen(roots: [field("a"), field("b", id: "second")], focused: focused("old").focused)
+        #expect(try screen.field().verify(focused("oldx"), text: "x", paste: false) == .matched)
+    }
+
+    @Test("Only the read after a paste looks for a permission prompt")
+    func prompts() async throws {
+        for paste in [true, false] {
+            var wanted = [Bool]()
+            let input = DeviceText(read: { wanted.append($0); return try focused(wanted.count == 1 ? "" : "Hello") }, stage: { _ in }, send: { _ in nil })
+            #expect(try await input.perform("Hello", paste: paste, noWait: false).verification == .matched)
+            #expect(wanted == [false, paste])
+        }
     }
 }
