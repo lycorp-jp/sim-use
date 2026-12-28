@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Implemented: `ui`, and `tap` on an element by a real touch. |
+| **Status** | Implemented: `ui`, `tap` and `long-press` on an element by a real touch, `wait`, and the watch after an action. |
 | **Anchor date** | 2026-12-27 |
 | **Related** | [067](../067-device-input-helper/000-plan.md) |
 
@@ -22,7 +22,9 @@ requests that the simulator takes from `AXPTranslator`, for any app.
 - `RemoteServiceDirectory` finds the service. The device has a directory of its
   services on the CoreDevice tunnel. `nettop -p remoted` shows the port of the
   directory, because no public tool gives it. The directory names its device:
-  a read never uses the answers of a different one.
+  a read never uses the answers of a different one. `TranslatorService` keeps the
+  port of the service, because an open directory stops the device for a while, see
+  [002](002-actions.md#the-directory-of-the-services-stops-the-device).
 - `TranslatorSession` sends the requests over DTX, the protocol of the audit
   service. An answer does not name its element. The answers come in the order of
   the requests.
@@ -84,6 +86,8 @@ locked screen or a closed connection, does not cause this: the older service
 finds the element again, and the screen can be different by then. `ui` only
 reads, so it uses the older service also after such a failure. `ios-device tap` always uses the accessibility action.
 
+`tap @N`, `wait` and the watch after an action are in [002](002-actions.md).
+
 ## Limits
 
 - **Web content on iOS 27.2.1.** After a scroll, the elements of a web page are
@@ -94,8 +98,6 @@ reads, so it uses the older service also after such a failure. `ios-device tap` 
   list, see [001](001-web-pages.md).
 - **Elements that an app hides** from accessibility are not found. The search of
   the simulator with many hit tests is not used here.
-- **No `tap @N`.** The outline has numbers, but the device has no stored read
-  for them. Use `#<id>` or a label.
 
 ## Decisions
 

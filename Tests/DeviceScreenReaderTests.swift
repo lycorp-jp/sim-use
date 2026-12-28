@@ -23,6 +23,8 @@ private final class FakeDevice: @unchecked Sendable {
     private let smallRequests = OSAllocatedUnfairLock(initialState: 0)
     /// The requests for one value of an element.
     var smallRequestCount: Int { smallRequests.withLock { $0 } }
+    /// The element that the device gives as the app in front.
+    var front: UInt64 = 1
     /// The app gives no frame and no children to so many first reads of it.
     var emptyReads = 0
     /// The web page has the elements from 100. 9000 is its container in the app.
@@ -105,7 +107,7 @@ private final class FakeDevice: @unchecked Sendable {
             let found = guestAttributes[number]?[request.translation.objectID]?.map(Self.element)
             response.resultData = number == WebPageCorrection.Attribute.container ? found?.first : found as NSArray?
         } else {
-            response.resultData = Self.element(request.requestType == 4 ? 1 : 2)
+            response.resultData = Self.element(request.requestType == 4 ? front : 2)
         }
         guard let inner = try? NSKeyedArchiver.archivedData(withRootObject: response, requiringSecureCoding: false) else { return nil }
         return Self.call("processDataFromRemoteDevice:", [inner], identifier: 1, expectsReply: false)
@@ -142,10 +144,14 @@ struct DeviceScreenReaderTests {
 
     private func read(_ device: FakeDevice, at point: CGPoint? = nil, _ behaviours: FakeDevice.Behaviour...) async throws -> (tree: [String: Any], webPage: DeviceReadReport.WebPage?, reconnected: Bool) {
         var left = behaviours
-        let (reading, reconnected) = try await DeviceScreenReader.tree(point: point, includeRaw: false) {
+        let (reading, reconnected) = try await DeviceScreenReader.tree(point: point, includeRaw: false) { _ in
             try device.connect(left.isEmpty ? .answers : left.removeFirst())
         }
         return (reading.tree, reading.webPage, reconnected)
+    }
+
+    private func screen(_ device: FakeDevice, state given: DeviceState? = nil) throws -> DeviceScreenReader.Screen {
+        try DeviceScreenReader.Screen(state: given ?? state(), connect: { _ in try device.connect() }, currentState: { _ in try state() })
     }
 
     // MARK: The tree
@@ -206,10 +212,7 @@ struct DeviceScreenReaderTests {
         // The display of the iPad is in portrait.
         let state = try state(display: "rot90", device: orientation, isPad: true)
         var found: DeviceState.Orientation?
-        _ = try? await DeviceScreenReader.read(state: state, connect: { try device.connect() }) { snapshot in
-            found = snapshot.orientation
-            return CoordinatePair(x: 1, y: 2)
-        }
+        try await screen(device, state: state).session { found = try await $0.snapshot().orientation }
         #expect(found?.rawValue == reported)
     }
 
@@ -218,7 +221,7 @@ struct DeviceScreenReaderTests {
         let device = FakeDevice()
         device.elements = [1: ("App", [2, 3]), 2: ("2", [3]), 3: ("3", [])]
         func hit(_ choose: (DeviceScreenReader.Snapshot) throws -> CoordinatePair) async throws -> Data? {
-            try await DeviceScreenReader.read(state: state(), connect: { try device.connect() }, choose: choose).hit
+            try await screen(device).session { try await $0.element(at: choose(try await $0.completeSnapshot())) }
         }
         let found = try await hit { snapshot in
             #expect(String(decoding: snapshot.elements, as: UTF8.self).contains("\"AXLabel\":\"3\""))
@@ -389,9 +392,9 @@ struct DeviceScreenReaderTests {
         device.elements[103] = ("Delete", [])
         var offered: [Int] = []
         func choose() async throws {
-            _ = try await DeviceScreenReader.read(state: state(), connect: { try device.connect() }) { snapshot in
+            try await screen(device).session {
+                let snapshot = try await $0.completeSnapshot()
                 offered.append(String(decoding: snapshot.elements, as: UTF8.self).components(separatedBy: "\"Delete\"").count - 1)
-                return CoordinatePair(x: 270, y: 642)
             }
         }
         try await choose()
@@ -480,10 +483,16 @@ struct DeviceScreenReaderTests {
         var ends: [FakeDevice.Behaviour] = [.closesAtFirstRequest, .closesAtFirstRequest]
         await #expect {
             try await DeviceScreenReader.beforeTouch {
-                try await DeviceScreenReader.read(state: state(), connect: { try device.connect(ends.removeFirst()) }) { _ in CoordinatePair(x: 1, y: 1) }
+                try await DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(ends.removeFirst()) }, currentState: { _ in try state() }).session { _ in }
             }
         } throws: { ($0 as? DeviceReadError)?.code == "device_unreadable" }
         #expect(ends.isEmpty)
+        await #expect {
+            try await DeviceScreenReader.beforeTouch { throw DeviceScreenReader.Unavailable(didNotStart: TranslatorSessionError.noAnswer) }
+        } throws: {
+            let error = $0 as? DeviceReadError
+            return error?.code == "device_service_stuck" && error?.hint?.hasPrefix("Open the app that was in front before") == true
+        }
         // A version or a Mac without the read is not a failure of the device.
         await #expect(throws: DeviceScreenReader.Unavailable.self) {
             try await DeviceScreenReader.beforeTouch { try DeviceScreenReader.check(state(version: "18.5"), acceptsAnyVersion: false) }
@@ -520,6 +529,17 @@ struct DeviceScreenReaderTests {
         let time = await ContinuousClock().measure { await session.finish() }
         // The device gets this time to end its work.
         #expect(time >= .milliseconds(200), "\(time)")
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    @Test("the end of a session with a limit has the same limit, and still tells the device", .timeLimit(.minutes(1)))
+    func staysOpenWithLimit() async throws {
+        let device = FakeDevice()
+        let session = try TranslatorSession(
+            descriptor: device.connect(.staysOpen), until: .now + .milliseconds(200), closeTime: .seconds(300))
+        try session.start()
+        let time = await ContinuousClock().measure { await session.finish() }
+        #expect(time < .seconds(30), "\(time)")
         #expect(device.sessions == ["start", "end"])
     }
 
@@ -633,8 +653,8 @@ struct DeviceScreenReaderTests {
           {"type":"Button","AXLabel":"Buy","AXUniqueId":"buy","enabled":true,"frame":{"x":10,"y":200,"width":80,"height":40},"children":[]}]}]
         """.utf8)
         let snapshot = DeviceScreenReader.Snapshot(
-            elements: elements, orientation: .landscapeLeft, report: DeviceReadReport(method: .frames, reconnected: true))
-        let result = try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: false, compactStatusBar: false)
+            elements: elements, orientation: .landscapeLeft, report: DeviceReadReport(method: .frames, reconnected: true), digest: 0)
+        let result = try DescribeUI.physicalExecutionResult(from: PhysicalScreen(snapshot), includeRaw: false)
         #expect(result.kind == "physical")
         #expect(result.appLabel == "Shop")
         #expect(result.orientation == "landscape-left")
@@ -643,7 +663,7 @@ struct DeviceScreenReaderTests {
         #expect(result.outline.contains("@1  Button  \"Buy\"  #buy  (10,200 80x40)"))
         #expect(result.deviceRead?.reconnected == true)
         #expect(result.raw == nil)
-        #expect(try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: true, compactStatusBar: false).raw != nil)
+        #expect(try DescribeUI.physicalExecutionResult(from: PhysicalScreen(snapshot), includeRaw: true).raw != nil)
         #expect(result.commandAdvisory == nil)
     }
 
@@ -651,14 +671,228 @@ struct DeviceScreenReaderTests {
     func webPageAdvisory(isComplete: Bool) throws {
         let snapshot = DeviceScreenReader.Snapshot(
             elements: Data(#"[{"type":"Application","AXLabel":"Shop","children":[]}]"#.utf8), orientation: .portrait,
-            report: DeviceReadReport(method: .frames, webPage: .init(added: 3, removed: 2, isComplete: isComplete)))
-        let result = try DescribeUI.physicalExecutionResult(from: snapshot, includeRaw: false, compactStatusBar: false)
+            report: DeviceReadReport(method: .frames, webPage: .init(added: 3, removed: 2, isComplete: isComplete)), digest: 0)
+        let result = try DescribeUI.physicalExecutionResult(from: PhysicalScreen(snapshot), includeRaw: false)
         #expect(result.commandAdvisory?.kind == (isComplete ? nil : .webPageIncomplete))
         let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(result.deviceRead)) as? [String: Any])
         #expect(json["webPage"] as? NSDictionary == ["added": 3, "removed": 2, "isComplete": isComplete])
     }
 
+    // MARK: After an action
+
+    private func home() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sim-use-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// Stores what `ui` stores, changes the device, and watches it as after an action.
+    private func act(on device: FakeDevice, home: URL, _ change: () -> Void) async throws -> ActionObservation {
+        let screen = try screen(device)
+        let before = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        _ = DescribeUI.writePhysicalAliases(before, udid: "device", home: home)
+        change()
+        return await PhysicalActionSettle(udid: "device", baseline: .read(udid: "device", home: home)).observe(on: screen, home: home)
+    }
+
+    @Test("the last read after an action is complete, and gives the changes and the numbers", .timeLimit(.minutes(1)))
+    func settle() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3]), 2: ("2", []), 3: ("3", [])]
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let result = try await act(on: device, home: home) { device.elements[3] = ("Three", []) }
+        #expect(result.outcome == .changed)
+        #expect(result.lines.contains { $0.contains("Three") })
+        #expect(result.snapshotId != nil)
+        let stored = try OutlineCache.read(udid: "device", home: home)
+        #expect(stored.snapshotId == result.snapshotId)
+        #expect(stored.processID == 7)
+        #expect(stored.entries.map(\.label) == ["2", "Three"])
+    }
+
+    @Test("a web page is watched without a request for all its elements, and keeps the numbers", .timeLimit(.minutes(1)))
+    func settleOnWebPage() async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 790))
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        var requests = 0
+        let result = try await act(on: device, home: home) {
+            requests = device.smallRequestCount
+            device.elements[2] = ("Other title", [])
+        }
+        #expect(device.smallRequestCount == requests)
+        #expect(result.outcome == .noBaseline)
+        #expect(result.incompleteWebPage == true)
+        #expect(result.text.contains("Your earlier @N were not updated: run `sim-use ui`"))
+        #expect(try OutlineCache.read(udid: "device", home: home).entries.contains { $0.label == "Title" })
+    }
+
+    @Test("a read that does not end in time ends the watch, and is not a failure", .timeLimit(.minutes(1)))
+    func settleWithoutAnswer() async throws {
+        let device = FakeDevice()
+        let screen = try DeviceScreenReader.Screen(state: state(), connect: { _ in try device.connect(.isSilent) }, currentState: { _ in try state() })
+        let result = await PhysicalActionSettle(
+            udid: "device", baseline: .init(items: nil, snapshotId: nil, appPackage: nil), limit: 0.3).observe(on: screen)
+        #expect(result.outcome == .notSettled)
+        #expect(result.text.contains("the read of the screen had not ended"))
+        #expect(device.sessions == ["start", "end"])
+    }
+
+    /// A step that does not end in the time of a test.
+    private final class Stuck: @unchecked Sendable {
+        private let gate = DispatchSemaphore(value: 0)
+        func wait() { _ = gate.wait(timeout: .now() + 50) }
+        func open() { for _ in 0..<10 { gate.signal() } }
+    }
+
+    enum SlowStep: CaseIterable { case state, connection, stateOfNewApp }
+
+    @Test("the limit of a watch is also that of the state of the device and of the connection", .timeLimit(.minutes(1)), arguments: SlowStep.allCases)
+    func settleWithSlowStep(_ slow: SlowStep) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", []), 100: ("Other", [2])]
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        let home = try home()
+        let stuck = Stuck()
+        defer {
+            stuck.open()
+            try? FileManager.default.removeItem(at: home)
+        }
+        var isSent = false
+        let screen = try DeviceScreenReader.Screen(state: state(), connect: { _ in
+            if isSent, slow == .connection { stuck.wait() }
+            return try device.connect()
+        }, currentState: { end in
+            try await DeviceScreenReader.withScreen(of: "device", until: end, environment: [:], info: { _ in
+                stuck.wait()
+                return Data()
+            }) { _ in try state() }
+        })
+        let before = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        _ = DescribeUI.writePhysicalAliases(before, udid: "device", home: home)
+        let stored = try OutlineCache.read(udid: "device", home: home)
+        isSent = true
+        device.front = 100
+        let settle = PhysicalActionSettle(udid: "device", baseline: .read(udid: "device", home: home), limit: 0.5)
+        var result: ActionObservation?
+        let time = await ContinuousClock().measure {
+            result = await settle.observe(open: { end, body in
+                guard slow == .state else { return try await body(screen) }
+                return try await DeviceScreenReader.withScreen(of: "device", until: end, environment: [:], info: { _ in
+                    stuck.wait()
+                    return Data()
+                }, body)
+            }, home: home)
+        }
+        #expect(time < .seconds(25), "\(time)")
+        #expect(result?.outcome == .notSettled)
+        #expect(result?.readError == ActionSettle.TimeIsOver().errorDescription)
+        #expect(result?.snapshotId == nil)
+        #expect(try OutlineCache.read(udid: "device", home: home).snapshotId == stored.snapshotId)
+        // Each session that started has its end.
+        #expect(device.sessions.filter { $0 == "start" }.count == device.sessions.filter { $0 == "end" }.count)
+    }
+
+    @Test("another process in front makes every number new", .timeLimit(.minutes(1)))
+    func settleInOtherApp() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        device.frames[1] = CGRect(x: 0, y: 0, width: 430, height: 932)
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let screen = try screen(device)
+        let read = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        let old = OutlineCache.makePayload(outline: read.outline, udid: "device", processID: 6)
+        try OutlineCache.writePayload(old, udid: "device", home: home)
+        let result = await PhysicalActionSettle(udid: "device", baseline: .read(udid: "device", home: home)).observe(on: screen, home: home)
+        #expect(result.appChange == "process 6 -> process 7")
+        #expect(result.screen?.contains("@2") == true)
+    }
+
+    @Test("a fast read and a complete read of the same screen have the same digest", .timeLimit(.minutes(1)))
+    func movement() async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 430, height: 790))
+        let screen = try screen(device)
+        let first = try await screen.session { try await $0.movement() }
+        #expect(first.hasWebPage && first.appLabel == "App")
+        #expect(try await screen.session { try await $0.snapshot() }.digest == first.digest)
+        device.frames[2] = CGRect(x: 0, y: 61, width: 100, height: 20)
+        #expect(try await screen.session { try await $0.movement() }.digest != first.digest)
+    }
+
+    @Test("a wait goes on after a read that stops, and the errors of the state stay", .timeLimit(.minutes(1)))
+    func retry() async throws {
+        var reads = 0
+        func run(_ code: String, for time: Duration) async throws -> Int {
+            reads = 0
+            return try await PhysicalScreen.retrying(until: .now + time, pause: .milliseconds(1)) {
+                reads += 1
+                if reads < 3 { throw DeviceReadError(code: code, errorDescription: nil, hint: nil) }
+                return reads
+            }
+        }
+        #expect(try await run("device_read_failed", for: .seconds(20)) == 3)
+        await #expect(throws: DeviceReadError.self) { try await run("device_locked", for: .seconds(20)) }
+        #expect(reads == 1)
+        await #expect(throws: DeviceReadError.self) { try await run("device_read_failed", for: .zero) }
+        #expect(reads == 1)
+    }
+
     // MARK: The way to the service
+
+    @Test("the directory is opened only when the port of the service is not known")
+    func knownPort() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("sim-use-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        var (port, opened, owner): (UInt16, Int, String) = (7, 0, "A")
+        func service(at address: String = "fd30::1") -> TranslatorService {
+            TranslatorService(udid: "A", address: address, home: home, directory: { _ in
+                opened += 1
+                return (owner, port, -1)
+            }, dial: { _, wanted in
+                guard wanted == port else { throw RemoteServiceDirectory.Failure("refused") }
+                return Int32(wanted)
+            })
+        }
+        let first = service()
+        #expect(try (first.connect(), first.connect(), service().connect()) == (7, 7, 7))
+        #expect(opened == 1)
+        // A new tunnel.
+        #expect(try service(at: "fd31::1").connect() == 7)
+        #expect(opened == 2)
+        port = 8
+        #expect(try service(at: "fd31::1").connect() == 8)
+        #expect(opened == 3)
+        // Another service has the port now, and closes the connection.
+        let last = service(at: "fd31::1")
+        #expect(try (last.connect(), last.connect(isRetry: true), last.connect(isRetry: true)) == (8, 8, 8))
+        #expect(opened == 4)
+        service(at: "fd31::1").forget()
+        owner = "B"
+        #expect(throws: RemoteServiceDirectory.Failure.self) { try service(at: "fd31::1").connect() }
+        #expect(throws: RemoteServiceDirectory.Failure.self) { try service(at: "fd31::1").connect() }
+        #expect(opened == 6)
+    }
+
+    @Test("a read starts again at the present port when the known one belongs to another service")
+    func oldPort() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("sim-use-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        func service(_ port: UInt16) -> TranslatorService {
+            TranslatorService(udid: "A", address: "fd30::1", home: home, directory: { _ in ("A", port, -1) }, dial: { _, wanted in
+                try device.connect(wanted == 8 ? .answers : .closesAtFirstRequest)
+            })
+        }
+        _ = try service(7).connect()
+        let present = service(8)
+        let (reading, reconnected) = try await DeviceScreenReader.tree(point: nil, includeRaw: false) { try present.connect(isRetry: $0) }
+        #expect(reading.tree["AXLabel"] as? String == "App")
+        #expect(reconnected)
+    }
 
     @Test("the port of the directory comes from the connection of remoted to this device")
     func directoryPort() {

@@ -195,5 +195,9 @@ struct IOSDeviceReadE2ETests {
     func systemApp() async throws {
         try await E2E.open("com.apple.Preferences")
         try await E2E.waitUntil("Settings is on the screen") { try await read().entries.count > 5 }
+        // The device still reads Settings by itself. If iOS suspends Settings
+        // before the end, the service hangs, and with it all tests after this one.
+        // See "The service of the device can stop to answer" in docs/ai/070-device-ui-with-frames/002-actions.md
+        try await Task.sleep(for: .seconds(5))
     }
 }

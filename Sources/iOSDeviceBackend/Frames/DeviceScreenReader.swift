@@ -2,6 +2,7 @@
 import AccessibilityPlatformTranslation
 import DeviceInputProtocol
 import Foundation
+import os
 import SimUseCore
 
 public struct DeviceReadError: LocalizedError, HintProviding, CodeProviding {
@@ -17,13 +18,41 @@ public enum DeviceScreenReader {
         public let elements: Data
         public let orientation: DeviceState.Orientation?
         public let report: DeviceReadReport
+        /// Equal to that of a `Movement` when the screen did not change between them.
+        public let digest: Int
+
+        /// False when visible elements of a web page can be missing.
+        public var isComplete: Bool { report.webPage?.isComplete != false }
+    }
+
+    /// A fast read that only shows whether the screen moves.
+    public struct Movement: Sendable {
+        /// Of the place, name, value and state of each element that the device lists.
+        public let digest: Int
+        public let hasWebPage: Bool
+        public let appLabel: String
+        public let count: Int
     }
 
     /// The read with positions is not possible here. The older read can be.
     public struct Unavailable: Error {
         public let reason: String
         /// The device or its connection failed. The read can be possible the next time.
-        var isFault = false
+        public internal(set) var isFault = false
+        /// The service took the connection, but does not answer: it can wait
+        /// without end for an app that iOS suspended.
+        /// See "The service of the device can stop to answer" in docs/ai/070-device-ui-with-frames/002-actions.md
+        public internal(set) var isServiceStuck = false
+
+        public var failure: DeviceReadError {
+            DeviceReadError(code: isServiceStuck ? "device_service_stuck" : "device_unreadable", errorDescription: "\(reason).", hint: hint)
+        }
+
+        public var hint: String {
+            isServiceStuck
+                ? "Open the app that was in front before this one for 10 seconds, so that the service can go on. Then open the app that you want again, and look at its `ui` before you repeat an action. If this does not help, see \"Positions in ui\" in the README."
+                : "Run the command again."
+        }
     }
 
     /// The versions of iOS on which the positions were compared with those in the app.
@@ -31,12 +60,15 @@ public enum DeviceScreenReader {
     /// `frames` also reads a version that was not verified; `audit` uses the older read.
     static let methodVariable = "SIM_USE_DEVICE_READ"
 
+    /// A read did not end in the time that the caller gave.
+    public struct TimeIsOver: Error {}
+
     /// Reads all elements, or with `point` only the element there.
     public static func read(
         udid: String, point: CoordinatePair?, includeRaw: Bool,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws -> Snapshot {
-        let state = try await readableState(of: udid, environment: environment)
+        let state = try await readableState(environment: environment) { try Devicectl.info($0, udid: udid) }
         let target = try point.map { try portraitPoint($0, on: state.screen) }
         return try await withService(of: udid, state: state) { connect in
             let (reading, reconnected) = try await tree(point: target, includeRaw: includeRaw, connect: connect)
@@ -44,56 +76,118 @@ public enum DeviceScreenReader {
         }
     }
 
-    /// Reads all elements, and then asks which element is at the point that
-    /// `choose` takes from them. Both belong to the same screen.
-    public static func read(
-        udid: String, environment: [String: String] = ProcessInfo.processInfo.environment,
-        choose: (Snapshot) throws -> CoordinatePair
-    ) async throws -> (snapshot: Snapshot, hit: Data?) {
-        try await beforeTouch {
-            let state = try await readableState(of: udid, environment: environment)
-            return try await withService(of: udid, state: state) { try await read(state: state, connect: $0, choose: choose) }
+    /// Gives `body` the screen of the device, to read it as often as it needs.
+    /// Throws `TimeIsOver` when the state of the device is not known at `end`.
+    public static func withScreen<T>(
+        of udid: String, until end: ContinuousClock.Instant? = nil, environment: [String: String] = ProcessInfo.processInfo.environment,
+        _ body: (Screen) async throws -> T
+    ) async throws -> T {
+        try await withScreen(of: udid, until: end, environment: environment, info: { try Devicectl.info($0, udid: udid) }, body)
+    }
+
+    static func withScreen<T>(
+        of udid: String, until end: ContinuousClock.Instant?, environment: [String: String], info: @escaping Info, _ body: (Screen) async throws -> T
+    ) async throws -> T {
+        let state = try await readableState(until: end, environment: environment, info: info)
+        return try await withService(of: udid, state: state) { connect in
+            try await body(Screen(state: state, connect: connect) { try await readableState(until: $0, environment: environment, info: info) })
         }
     }
 
-    /// `ui` can use the older channel after each failure. An action cannot: that
-    /// channel finds the element again, on a screen that nobody compared.
-    static func beforeTouch<T>(_ read: () async throws -> T) async throws -> T {
-        do { return try await read() } catch let unavailable as Unavailable where unavailable.isFault {
-            throw DeviceReadError(
-                code: "device_unreadable", errorDescription: "\(unavailable.reason). Nothing was sent.",
-                hint: "Run the command again. `sim-use ios-device tap` does not need this read, but it sends an accessibility action and not a touch.")
+    /// The screen of one device, for a command that reads it more than one time.
+    public final class Screen {
+        private var state: DeviceState
+        private let connect: TranslatorService.Connect
+        private let currentState: (_ end: ContinuousClock.Instant?) async throws -> DeviceState
+        private var lastApp: pid_t?
+
+        init(
+            state: DeviceState, connect: @escaping TranslatorService.Connect,
+            currentState: @escaping (_ end: ContinuousClock.Instant?) async throws -> DeviceState
+        ) {
+            (self.state, self.connect, self.currentState) = (state, connect, currentState)
+        }
+
+        /// All requests of `body` go to the app that is in front at the start.
+        /// A new session for each read is faster: after 0.75 seconds the device
+        /// starts to send the whole tree by itself, and this slows its answers.
+        /// Throws `TimeIsOver` at `end`, or a moment later because the device
+        /// must know that the session ends.
+        public func session<T>(until end: ContinuousClock.Instant? = nil, _ body: (Session) async throws -> T) async throws -> T {
+            try await withSession(connect: connect, until: end, first: { try await $0.frontmostApplication() }, body: { translator, app, reconnected in
+                // Also the lock screen is another app, and the state is from the time before it.
+                if let lastApp, lastApp != app?.pid { state = try await currentState(end) }
+                lastApp = app?.pid
+                return try await body(Session(translator: translator, app: app, state: state, reconnected: reconnected))
+            }).0
         }
     }
 
-    static func read(
-        state: DeviceState, connect: () throws -> Int32, choose: (Snapshot) throws -> CoordinatePair
-    ) async throws -> (snapshot: Snapshot, hit: Data?) {
-        try await withSession(connect: connect, first: { try await $0.frontmostApplication() }, body: { session, root, reconnected in
-            let reader = FrameTreeReader(session: session, includeRaw: false)
-            let snapshot = try Snapshot(
-                try await tree(from: root, isPoint: false, reader: reader), state: state, reconnected: reconnected)
-            // A missing element can have the name of the target, and the hit test cannot tell that.
-            guard snapshot.report.webPage?.isComplete != false else {
+    /// One session with the device.
+    public struct Session {
+        let translator: TranslatorSession
+        let app: AXPTranslationObject?
+        let state: DeviceState
+        let reconnected: Bool
+
+
+        /// The process of the app in front.
+        public var appPID: Int? { app.map { Int($0.pid) } }
+
+        private var reader: FrameTreeReader { FrameTreeReader(session: translator, includeRaw: false) }
+
+        public func snapshot() async throws -> Snapshot {
+            try Snapshot(try await tree(from: app, isPoint: false, reader: reader), state: state, reconnected: reconnected)
+        }
+
+        public func movement() async throws -> Movement {
+            try await read(app, isPoint: false) { try await reader.movement(from: $0) }
+        }
+
+        /// A read to choose a target from. A missing element can have the name of
+        /// the target, and a hit test cannot tell that.
+        public func completeSnapshot() async throws -> Snapshot {
+            let snapshot = try await snapshot()
+            guard snapshot.isComplete else {
                 throw DeviceReadError(
                     code: "web_page_incomplete",
                     errorDescription: "Not all elements of the web page could be checked, so the target can be a different one than you mean. Nothing was sent.",
                     hint: "Run the command again. If it fails again, take the point from `sim-use screenshot` and use `sim-use tap --point`.")
             }
-            let point = try portraitPoint(try choose(snapshot), on: state.screen)
+            return snapshot
+        }
+
+        /// The element that gets a touch at `point`, without its children.
+        public func element(at point: CoordinatePair) async throws -> Data? {
+            let point = try portraitPoint(point, on: state.screen)
             let hit = try await readFully { () -> [String: Any]? in
-                guard let element = try await session.hitTest(point) else { return nil }
+                guard let element = try await translator.hitTest(point) else { return nil }
                 return try await reader.element(element)
             }
-            return (snapshot, try hit.map(json))
-        }).0
+            return try hit.map(json)
+        }
     }
 
-    private static func readableState(of udid: String, environment: [String: String]) async throws -> DeviceState {
+    /// `ui` can use the older channel after each failure. An action cannot: that
+    /// channel finds the element again, on a screen that nobody compared.
+    public static func beforeTouch<T>(_ read: () async throws -> T) async throws -> T {
+        do { return try await read() } catch let unavailable as Unavailable where unavailable.isFault {
+            throw DeviceReadError(
+                code: unavailable.failure.code, errorDescription: "\(unavailable.reason). Nothing was sent.",
+                hint: "\(unavailable.hint) `sim-use ios-device tap` does not need this read, but it sends an accessibility action and not a touch.")
+        }
+    }
+
+    /// Gives one of the answers of `devicectl` about a device.
+    typealias Info = (_ name: String) throws -> Data
+
+    private static func readableState(
+        until end: ContinuousClock.Instant? = nil, environment: [String: String], info: @escaping Info
+    ) async throws -> DeviceState {
         let method = environment[methodVariable].flatMap(DeviceReadReport.Method.init)
         guard method != .audit else { throw Unavailable(reason: "\(methodVariable) is audit") }
         guard TranslatorArchive.isAvailable else { throw Unavailable(reason: "This version of macOS cannot read the positions") }
-        let state = try await state(of: udid)
+        let state = try await state(until: end, info: info)
         try check(state, acceptsAnyVersion: method == .frames)
         return state
     }
@@ -130,12 +224,14 @@ public enum DeviceScreenReader {
         return CGPoint(x: portrait.x, y: portrait.y)
     }
 
-    private static func state(of udid: String) async throws -> DeviceState {
+    private static func state(until end: ContinuousClock.Instant?, info: @escaping Info) async throws -> DeviceState {
         do {
-            async let details = info("details", udid)
-            async let displays = info("displays", udid)
-            async let lock = info("lockState", udid)
+            async let details = blocking(until: end) { try info("details") }
+            async let displays = blocking(until: end) { try info("displays") }
+            async let lock = blocking(until: end) { try info("lockState") }
             return try await DeviceState(details: details, displays: displays, lockState: lock)
+        } catch let error as TimeIsOver {
+            throw error
         } catch let failure as DeviceInputFailure {
             throw Unavailable(reason: failure.message, isFault: true)
         } catch {
@@ -143,32 +239,57 @@ public enum DeviceScreenReader {
         }
     }
 
-    private static func info(_ name: String, _ udid: String) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async { continuation.resume(with: Result { try Devicectl.info(name, udid: udid) }) }
+    /// Runs `work`, which stops its thread, and throws `TimeIsOver` when it has
+    /// not ended at `end`. It then goes on, and `late` gets its result.
+    private static func blocking<T>(
+        until end: ContinuousClock.Instant?, late: @escaping (T) -> Void = { _ in }, _ work: @escaping () throws -> T
+    ) async throws -> T {
+        try checkTime(end)
+        return try await withCheckedThrowingContinuation { continuation in
+            let isOpen = OSAllocatedUnfairLock(initialState: true)
+            func close() -> Bool {
+                isOpen.withLock { isOpen in
+                    defer { isOpen = false }
+                    return isOpen
+                }
+            }
+            DispatchQueue.global().async {
+                let result = Result { try work() }
+                if close() { return continuation.resume(with: result) }
+                if case .success(let value) = result { late(value) }
+            }
+            guard let end else { return }
+            DispatchQueue.global().asyncAfter(deadline: .now() + (end - .now) / .seconds(1)) {
+                if close() { continuation.resume(throwing: TimeIsOver()) }
+            }
         }
+    }
+
+    private static func checkTime(_ end: ContinuousClock.Instant?) throws {
+        if let end, end <= .now { throw TimeIsOver() }
     }
 
     /// Gives `body` a way to connect to the service.
     private static func withService<T>(
-        of udid: String, state: DeviceState, _ body: (() throws -> Int32) async throws -> T
+        of udid: String, state: DeviceState, _ body: (@escaping TranslatorService.Connect) async throws -> T
     ) async throws -> T {
+        guard let address = state.connection.tunnelAddress else {
+            throw Unavailable(reason: "The read with positions did not start: the device has no tunnel address", isFault: true)
+        }
+        let service = TranslatorService(udid: udid, address: address)
         do {
-            guard let address = state.connection.tunnelAddress else { throw RemoteServiceDirectory.Failure("the device has no tunnel address") }
-            let (directory, descriptor) = try RemoteServiceDirectory.open(address: address)
-            defer { close(descriptor) }
-            guard directory.udid == udid else { throw RemoteServiceDirectory.Failure("the tunnel goes to a different device") }
-            guard let port = try? directory.port(of: TranslatorSession.serviceName) else {
-                throw Unavailable(reason: "The device does not offer the service that gives the positions")
-            }
-            return try await body { try RemoteServiceDirectory.connect(address: address, port: port) }
+            return try await body { try service.connect(isRetry: $0) }
         } catch let error where error is RemoteServiceDirectory.Failure || error is DTXError {
-            throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
+            service.forget()
+            throw Unavailable(didNotStart: error)
+        } catch let unavailable as Unavailable where unavailable.isFault {
+            service.forget()
+            throw unavailable
         }
     }
 
     static func tree(
-        point: CGPoint?, includeRaw: Bool, connect: () throws -> Int32
+        point: CGPoint?, includeRaw: Bool, connect: @escaping TranslatorService.Connect
     ) async throws -> (reading: FrameTreeReader.Reading, reconnected: Bool) {
         try await withSession(connect: connect, first: {
             if let point { try await $0.hitTest(point) } else { try await $0.frontmostApplication() }
@@ -180,23 +301,26 @@ public enum DeviceScreenReader {
     /// The device sometimes closes a new connection before it answers `first`.
     /// Nothing was read then, so one more try is safe.
     private static func withSession<T>(
-        connect: () throws -> Int32, first: (TranslatorSession) async throws -> AXPTranslationObject?,
+        connect: @escaping TranslatorService.Connect, until end: ContinuousClock.Instant? = nil, first: (TranslatorSession) async throws -> AXPTranslationObject?,
         body: (TranslatorSession, AXPTranslationObject?, _ reconnected: Bool) async throws -> T
     ) async throws -> (T, reconnected: Bool) {
         var reconnected = false
         while true {
-            let session = try TranslatorSession(descriptor: connect())
+            let isRetry = reconnected
+            let descriptor = try await blocking(until: end, late: { close($0) }) { try connect(isRetry) }
+            let session = try TranslatorSession(descriptor: descriptor, until: end)
             let root: AXPTranslationObject?
             do {
                 try session.start()
                 root = try await first(session)
             } catch {
                 await session.finish()
+                if case TranslatorSessionError.timeIsOver = error { throw TimeIsOver() }
                 if case DTXError.connectionClosed = error, !reconnected {
                     reconnected = true
                     continue
                 }
-                throw Unavailable(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
+                throw Unavailable(didNotStart: error)
             }
             do {
                 let result = try await body(session, root, reconnected)
@@ -212,12 +336,18 @@ public enum DeviceScreenReader {
     private static func tree(
         from root: AXPTranslationObject?, isPoint: Bool, reader: FrameTreeReader
     ) async throws -> FrameTreeReader.Reading {
+        try await read(root, isPoint: isPoint) { try await reader.tree(from: $0, isApp: !isPoint) }
+    }
+
+    private static func read<T>(
+        _ root: AXPTranslationObject?, isPoint: Bool, _ body: (AXPTranslationObject) async throws -> T?
+    ) async throws -> T {
         guard let root else {
             throw DeviceReadError(
                 code: "nothing_to_read", errorDescription: isPoint ? "There is no element at this point." : "The device reports no app on the screen.",
                 hint: "Look at the screen with `sim-use screenshot`.")
         }
-        guard let reading = try await readFully({ try await reader.tree(from: root, isApp: !isPoint) }) else {
+        guard let reading = try await readFully({ try await body(root) }) else {
             throw DeviceReadError(
                 code: "device_read_failed", errorDescription: "The element went away during the read.", hint: "Run the command again.")
         }
@@ -225,7 +355,9 @@ public enum DeviceScreenReader {
     }
 
     private static func readFully<T>(_ read: () async throws -> T) async throws -> T {
-        do { return try await read() } catch {
+        do { return try await read() } catch TranslatorSessionError.timeIsOver {
+            throw TimeIsOver()
+        } catch {
             throw DeviceReadError(
                 code: "device_read_failed", errorDescription: "The read of the screen stopped before its end: \(error.localizedDescription).",
                 hint: "Run the command again.")
@@ -247,6 +379,14 @@ private extension DeviceScreenReader.Snapshot {
             elements: Data("[".utf8) + (try DeviceScreenReader.json(reading.tree)) + Data("]".utf8),
             // The device reports two opposite orientations, and nothing tells which one is right.
             orientation: state.screen.flatMap { $0.isStale ? nil : $0.orientation },
-            report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil, webPage: reading.webPage))
+            report: DeviceReadReport(method: .frames, reconnected: reconnected ? true : nil, webPage: reading.webPage),
+            digest: reading.digest)
+    }
+}
+
+extension DeviceScreenReader.Unavailable {
+    init(didNotStart error: Error) {
+        self.init(reason: "The read with positions did not start: \(error.localizedDescription)", isFault: true)
+        if case TranslatorSessionError.noAnswer = error { isServiceStuck = true }
     }
 }

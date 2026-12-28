@@ -53,6 +53,7 @@ public struct ActionExpectation: Sendable, Equatable {
 /// Compares each read after the action with the expectation.
 public final class ExpectationWatch {
     let expectation: ActionExpectation
+    public var timeout: TimeInterval { expectation.timeout }
     private let before: WaitSnapshot
     private let leaving: Outline.Entry?
     /// The element that must go away is, or is also, in the deeper tree. Only
@@ -93,6 +94,8 @@ public final class ExpectationWatch {
             } else if snapshot.missesDeepElements, needsDeeperTree {
                 // Not a sign that it came back: the next read decides.
                 unclearLeaving = "the last read did not get the deeper tree, so \(target.option) can still be there"
+            } else if snapshot.isIncomplete {
+                unclearLeaving = "the last read did not get all elements of the web page, so \(target.option) can still be there"
             } else if gone == nil, isInTime {
                 gone = ExpectationResult.Element(role: leaving.role, label: leaving.label, frame: nil, after: seconds)
             }

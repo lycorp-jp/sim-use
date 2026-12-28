@@ -31,7 +31,7 @@ struct PhysicalDeviceRoutingTests {
             "scroll down --until Privacy",
             "keyboard-state",
             "launch com.example.app",
-            "long-press '#send'",
+            "long-press '#send' --duration 5",
             "long-press -x 10 -y 10 --duration 5",
             "long-press -x 10 -y 10 --coordinate-space native",
             "long-press -x 10 -y 10 --fingers 2",
@@ -101,14 +101,7 @@ struct PhysicalDeviceRoutingTests {
         _ argv: [String]
     ) throws -> TargetCapabilityError? {
         let tap = try Tap.parse(argv + ["--device", Self.physical])
-        return Tap.physicalFormRejection(
-            alias: tap.alias,
-            targeting: tap.targeting,
-            duration: tap.duration,
-            timing: tap.timing,
-            multiTouch: tap.multiTouch,
-            expectation: tap.expect.expectation
-        )
+        return Tap.physicalFormRejection(targeting: tap.targeting, duration: tap.duration, multiTouch: tap.multiTouch)
     }
 
     @Test("tap rejects the forms that a physical device cannot honour")
@@ -117,16 +110,9 @@ struct PhysicalDeviceRoutingTests {
         let rejected: [([String], String)] = [
             (["--point", "10,10", "--fingers", "2"], "--fingers"),
             (["--point", "10,10", "--duration", "5"], "--duration"),
-            (["--point", "10,10", "--expect", "Sent"], "--expect"),
             (["--point", "10,10", "--coordinate-space", "native"], "--coordinate-space native"),
-            (["@3"], "@N"),
-            (["#3"], "#N"),
-            (["#2@2"], "#N"),
-            (["--label", "Send", "--duration", "0.5"], "--duration"),
-            (["--label", "Send", "--wait-timeout", "5"], "--wait-timeout"),
+            (["--label", "Send", "--duration", "5"], "--duration"),
             (["--label", "Send", "--fingers", "2"], "--fingers"),
-            (["--label", "Send", "--expect", "Sent"], "--expect"),
-            (["#send", "--expect-gone", "Draft"], "--expect"),
         ]
         for (argv, fragment) in rejected {
             let error = try rejection(argv)
@@ -149,6 +135,9 @@ struct PhysicalDeviceRoutingTests {
             ["-x", "10", "-y", "10"],
             ["-x", "10", "-y", "10", "--coordinate-space", "ui"],
             ["--point", "10,10", "--duration", "4.9"],
+            ["@3"], ["#3"], ["#2@2"],
+            ["--label", "Send", "--duration", "0.5", "--wait-timeout", "5"],
+            ["--label", "Send", "--expect", "Sent"],
             // Plain waits are honoured, not rejected.
             ["--label", "Send", "--pre-delay", "0.2", "--post-delay", "0.2"],
         ]
@@ -159,14 +148,34 @@ struct PhysicalDeviceRoutingTests {
 
     @Test("the accessibility action finds an element only by its identifier or label")
     func activationSelector() throws {
-        #expect(try Tap.activationSelector(.id("send"), hasFrame: false, reason: "").identifier == "send")
-        #expect(try Tap.activationSelector(.label("Send"), hasFrame: false, reason: "").label == "Send")
-        #expect(try Tap.activationSelector(.labelContains("Se"), hasFrame: false, reason: "").labelContains == "Se")
+        #expect(try PhysicalTap.activationSelector(.id("send"), hasFrame: false, reason: "").identifier == "send")
+        #expect(try PhysicalTap.activationSelector(.label("Send"), hasFrame: false, reason: "").label == "Send")
+        #expect(try PhysicalTap.activationSelector(.labelContains("Se"), hasFrame: false, reason: "").labelContains == "Se")
         for (query, hasFrame) in [(AccessibilityQuery.value("on"), false), (.labelRegex(pattern: "^S"), false), (.id("send"), true)] {
-            #expect { _ = try Tap.activationSelector(query, hasFrame: hasFrame, reason: "No tunnel.") } throws: {
+            #expect { _ = try PhysicalTap.activationSelector(query, hasFrame: hasFrame, reason: "No tunnel.") } throws: {
                 ($0 as? TargetCapabilityError)?.reason.contains("No tunnel.") == true
             }
         }
+    }
+
+    @Test("what needs the positions says so where they are not available", arguments: [
+        "long-press '#send'", "tap '#send' --duration 0.5", "tap '#send' --expect Sent", "tap '#send' --wait-timeout 1",
+        "tap -x 1 -y 1 --expect Sent", "wait --stable", "wait --label Sent --absent",
+    ])
+    func needsPositions(invocation: String) async throws {
+        let result = try await TestHelpers.runSimUseCommandAllowFailure(
+            "\(invocation) --device \(Self.physical)", environment: ["SIM_USE_DEVICE_READ": "audit"])
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("not supported on physical iOS devices"), "\(result.output)")
+        #expect(result.output.contains("SIM_USE_DEVICE_READ is audit"), "\(result.output)")
+        #expect(result.output.contains("Hint:"), "\(result.output)")
+    }
+
+    @Test("a number without an earlier read is refused before the device is asked")
+    func numberWithoutRead() async throws {
+        let result = try await TestHelpers.runSimUseCommandAllowFailure("tap @3 --device \(Self.physical)")
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("Run `sim-use describe-ui"), "\(result.output)")
     }
 
     @Test("a #id alias containing @ stays a literal identifier, matching the simulator grammar")
@@ -175,6 +184,34 @@ struct PhysicalDeviceRoutingTests {
     }
 
     // MARK: - Result shapes
+
+    private struct AuditFailure: Error {}
+
+    private func error(_ unavailable: DeviceScreenReader.Unavailable, point: CoordinatePair? = nil) async -> Error? {
+        await #expect(throws: (any Error).self) {
+            try await DescribeUI.withoutPositions(unavailable, point: point, udid: Self.physical) { throw AuditFailure() }
+        }
+    }
+
+    @Test("ui keeps the way to recover when no other read gives a result")
+    func describeUIServiceStuck() async throws {
+        let stuck = DeviceScreenReader.Unavailable(didNotStart: TranslatorSessionError.noAnswer)
+        for point in [nil, CoordinatePair(x: 10, y: 20)] {
+            let failure = await error(stuck, point: point) as? DeviceReadError
+            #expect(failure?.code == "device_service_stuck")
+            #expect(failure?.hint?.contains("look at its `ui` before you repeat an action") == true)
+        }
+        // Another fault of the device is no missing capability.
+        let fault = DeviceScreenReader.Unavailable(reason: "The connection ended", isFault: true)
+        #expect((await error(fault, point: .init(x: 10, y: 20)) as? DeviceReadError)?.code == "device_unreadable")
+        #expect(await error(fault) is AuditFailure)
+        // A version of iOS without the read is one.
+        #expect(await error(.init(reason: "iOS 18"), point: .init(x: 10, y: 20)) is TargetCapabilityError)
+
+        let audit = IOSDeviceCommand.UI.ExecutionResult(outline: "", rows: [], elements: 0, nodes: 0, elapsedMs: 1)
+        let result = try await DescribeUI.withoutPositions(stuck, point: nil, udid: Self.physical) { audit }
+        #expect(result.commandAdvisory?.message.contains(stuck.hint) == true)
+    }
 
     @Test("the physical describe-ui envelope states its restricted shape")
     func describeUIPhysicalShape() throws {

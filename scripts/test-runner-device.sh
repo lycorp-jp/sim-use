@@ -38,7 +38,7 @@ print_error()   { echo -e "${RED}❌ $1${NC}" >&2; }
 
 # Not the identifier of the usual Playground: this script removes the app.
 BUNDLE_ID="com.cameroncooke.SimUsePlayground.device-e2e"
-SUITES="IOSDeviceInputE2ETests|IOSDeviceReadE2ETests|IOSDeviceTapE2ETests"
+SUITES="IOSDeviceInputE2ETests|IOSDeviceReadE2ETests|IOSDeviceTapE2ETests|IOSDeviceActionE2ETests"
 MANUAL=0
 RESTART=0
 FILTER=""

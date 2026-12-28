@@ -96,6 +96,7 @@ struct Swipe: SimUseExecutableCommand {
     private func executeIOSDevice() async throws -> ExecutionResult {
         if let rejection = physicalFormRejection() { throw rejection }
         let points = try coordinates.resolve()
+        let watch = PhysicalActionSettle.begin(udid: device.resolved, options: settle)
         if let preDelay, preDelay > 0 {
             try await HostWait.pause(for: .seconds(preDelay))
         }
@@ -107,7 +108,9 @@ struct Swipe: SimUseExecutableCommand {
         if let postDelay, postDelay > 0 {
             try await HostWait.pause(for: .seconds(postDelay))
         }
-        return ExecutionResult(coordinates: points, commandAdvisory: advisory)
+        var execution = ExecutionResult(coordinates: points, commandAdvisory: advisory)
+        execution.settle = await watch?.observe()
+        return execution
     }
 
     func physicalFormRejection() -> TargetCapabilityError? {

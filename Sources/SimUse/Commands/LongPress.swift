@@ -82,25 +82,19 @@ struct LongPress: SimUseExecutableCommand {
         case .android:
             return try await executeAndroid()
         case .iOSDevice:
-            guard let point = try TapCoordinateResolver.resolve(x: targeting.pointX, y: targeting.pointY, point: targeting.point) else {
-                throw TargetCapabilityError.physicalIOS(
-                    verb: "long-press with an element",
-                    reason: "the audit channel's only exposed action is Activate — there is no press-duration control.",
-                    alternative: "Give the point with -x and -y. Find it in a screenshot: point = pixel / scale."
-                )
-            }
             if let rejection = Tap.physicalFormRejection(
-                verb: "long-press", alias: alias, targeting: targeting, duration: duration, timing: timing, multiTouch: multiTouch
+                verb: "long-press", targeting: targeting, duration: duration, multiTouch: multiTouch
             ) { throw rejection }
-            return try await Tap.tapOnIOSDevice(point, hold: duration, timing: timing, udid: device.resolved)
+            return try await PhysicalTap(
+                verb: "long-press", udid: device.resolved, alias: alias, targeting: targeting, timing: timing, hold: duration,
+                touch: .center, settle: settle, expectation: nil).run()
         case .iOSSim, .none:
             return try await executeIOSSim()
         }
     }
 
     func format(_ result: ExecutionResult) -> CommandOutput {
-        // x/y are always present here: on physical iOS, long-press takes
-        // only a point.
+        // x/y are always present here: without a touch, a long press is refused.
         guard let x = result.x, let y = result.y else {
             return .line(result.outputText)
         }

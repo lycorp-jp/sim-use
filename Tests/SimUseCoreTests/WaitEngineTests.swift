@@ -57,6 +57,41 @@ private func entry(
     )
 }
 
+@Suite("Reads without all elements, or with a digest only")
+struct WaitIncompleteReadTests {
+    private func wait(_ request: WaitRequest, _ read: @escaping (Int) -> WaitSnapshot) async throws -> WaitResult {
+        var time = 0.0, reads = 0
+        return try await WaitEngine.run(request, now: { time }, sleep: { time += $0 }, fetch: {
+            reads += 1
+            time += 0.1
+            return read(reads)
+        })
+    }
+
+    @Test("an incomplete read shows that an element is there, but not that it is gone")
+    func absent() async throws {
+        let incomplete = WaitSnapshot(appLabel: "Fixture", entries: [entry("Buy")], isIncomplete: true)
+        let gone = WaitRequest(selector: WaitSelector(label: "Sell"), absent: true, stable: false, quiet: 0.3, timeout: 1, pollInterval: 0.2)
+        await #expect(throws: WaitError.absenceUnproven(selector: "--label 'Sell'", timeout: 1, reads: 4)) { try await wait(gone) { _ in incomplete } }
+        #expect(try await wait(gone) { $0 < 3 ? incomplete : WaitSnapshot(appLabel: "Fixture", entries: []) }.reads == 3)
+        let there = WaitRequest(selector: WaitSelector(label: "Buy"), absent: false, stable: false, quiet: 0.3, timeout: 1, pollInterval: 0.2)
+        #expect(try await wait(there) { _ in incomplete }.reads == 1)
+    }
+
+    @Test("equal digests are a stable screen, and a change starts the quiet time again")
+    func digest() async throws {
+        let stable = WaitRequest(selector: nil, absent: false, stable: true, quiet: 0.25, timeout: 3, pollInterval: 0.2)
+        let result = try await wait(stable) { WaitSnapshot(appLabel: "Fixture", digest: min($0, 3), elementCount: 5, isFinal: true) }
+        #expect(result.changes == 2)
+        #expect(result.reads == 4)
+        await #expect(throws: WaitError.notStable(timeout: 1, quiet: 0.25, reads: 4, changes: 3, appLabel: "Fixture", entryCount: 5)) {
+            var stable = stable
+            stable.timeout = 1
+            return try await wait(stable) { WaitSnapshot(appLabel: "Fixture", digest: $0, elementCount: 5, isFinal: true) }
+        }
+    }
+}
+
 private func request(
     _ selector: WaitSelector? = nil,
     absent: Bool = false,

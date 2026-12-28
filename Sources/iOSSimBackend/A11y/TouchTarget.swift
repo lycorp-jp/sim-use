@@ -10,16 +10,61 @@ public struct TouchTarget {
     public let advisory: CommandAdvisory?
     private let isChosenByValue: Bool
 
-    public init(roots: [AccessibilityElement], query: AccessibilityQuery, targeting: TapTargetingOptions) throws {
+    /// `touch` says where a finger goes: a tap to the switch of a row, a long
+    /// press to the middle.
+    public init(
+        roots: [AccessibilityElement], query: AccessibilityQuery, targeting: TapTargetingOptions,
+        touch: AccessibilityTargetResolver.TouchPolicy = .activation
+    ) throws {
         let found = try AccessibilityTargetResolver.resolveTarget(
             roots: roots, query: query, elementType: targeting.elementType,
-            frameFilter: IOSSimTapCommand.frameFilter(from: targeting), touch: .activation)
+            frameFilter: IOSSimTapCommand.frameFilter(from: targeting), touch: touch)
         if let place = OffScreenTarget(
             point: (found.x, found.y), frame: found.frame.rounded, screen: OutlineFormatter.screenFrame(of: roots)) {
             throw ElementResolutionError.offScreen(query, place)
         }
         (element, point, advisory) = (found.element, CoordinatePair(x: found.x, y: found.y), found.advisory)
         if case .value = query { isChosenByValue = true } else { isChosenByValue = false }
+    }
+
+    private init(_ element: AccessibilityElement, at point: CoordinatePair) {
+        (self.element, self.point, advisory, isChosenByValue) = (element, point, nil, false)
+    }
+
+    private init(_ element: AccessibilityElement, touch: AccessibilityTargetResolver.TouchPolicy) throws {
+        guard let frame = element.frame else { throw AliasVerification.Failure("control has no place") }
+        self.element = element
+        point = (touch == .activation ? element.activationInFrame : nil).map { CoordinatePair(x: $0.x, y: $0.y) }
+            ?? CoordinatePair(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+        (advisory, isChosenByValue) = (nil, false)
+    }
+
+    /// The element that had a number in the last read. `hitTest` gives the
+    /// element that the device finds at a point, and `read` a complete read.
+    public static func numbered(
+        _ entry: OutlineCache.Payload.Entry, in cached: OutlineCache.Payload, touch: AccessibilityTargetResolver.TouchPolicy,
+        hitTest: (CoordinatePair) async throws -> AccessibilityElement?, read: () async throws -> [AccessibilityElement]
+    ) async throws -> (target: TouchTarget, advisory: CommandAdvisory?) {
+        let verification = AliasVerification(target: entry, cached: cached, touchesActivationPoint: touch == .activation)
+        func payload(_ roots: [AccessibilityElement]) -> OutlineCache.Payload {
+            OutlineCache.makePayload(outline: OutlineFormatter.render(tree: roots), udid: cached.udid, processID: roots.first?.pid)
+        }
+        // The element did not move and nothing is in front of it: no read of all elements.
+        let centre = CoordinatePair(x: Double(entry.x), y: Double(entry.y))
+        if verification.shouldProbe, (try? OffScreenTargetError.check(entry, point: (entry.x, entry.y), screen: cached.screen)) != nil,
+           let hit = try? await hitTest(centre), verification.matchesPoint(payload([hit])), hit.takesTouch(at: centre, touch) {
+            return (TouchTarget(hit, at: centre), nil)
+        }
+        let roots = try await read()
+        let live = payload(roots)
+        let match = try verification.resolve(in: live)
+        // A parent can have the same role, name and frame.
+        guard let element = match.sourceIndex.flatMap({ OutlineFormatter.element(at: $0, in: roots) }) else {
+            throw AliasVerification.Failure("control changed or ambiguous")
+        }
+        let target = try TouchTarget(element, touch: touch)
+        try OffScreenTargetError.check(match, point: (Int(target.point.x.rounded()), Int(target.point.y.rounded())), screen: live.screen)
+        return (target, try target.check(hit: try await hitTest(target.point)))
     }
 
     /// Throws when a touch at `point` goes to something else than the element
@@ -89,6 +134,19 @@ struct TouchTargetError: LocalizedError, HintProviding, CodeProviding {
 
     var hint: String? {
         isChanged ? "Run `sim-use ui`, and tap again if the element still needs it." : "Close or scroll away what is in front, then run `sim-use ui` and tap again. If a screenshot shows the target there, use `sim-use tap --point`."
+    }
+}
+
+private extension AccessibilityElement {
+    /// Whether the answer of a hit test at the centre is enough for a touch
+    /// there. The activation point can be somewhere else since the last read,
+    /// and nobody asked who is there. A web page can have more elements with
+    /// this name now, and only a complete read finds them.
+    func takesTouch(at centre: CoordinatePair, _ touch: AccessibilityTargetResolver.TouchPolicy) -> Bool {
+        guard traits?.contains("WebContent") != true else { return false }
+        guard touch == .activation, let point = activationInFrame else { return true }
+        // The centre comes from a rounded frame.
+        return abs(point.x.rounded() - centre.x) <= 1 && abs(point.y.rounded() - centre.y) <= 1
     }
 }
 

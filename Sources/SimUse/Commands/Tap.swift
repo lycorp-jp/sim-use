@@ -213,109 +213,15 @@ struct Tap: SimUseExecutableCommand {
     /// waits and are honoured like on the other platforms.
     private func executeIOSDevice() async throws -> ExecutionResult {
         if let rejection = Self.physicalFormRejection(
-            alias: alias,
             targeting: targeting,
             duration: duration,
-            timing: timing,
-            multiTouch: multiTouch,
-            expectation: expect.expectation
+            multiTouch: multiTouch
         ) {
             throw rejection
         }
-        if let point = try TapCoordinateResolver.resolve(x: targeting.pointX, y: targeting.pointY, point: targeting.point) {
-            return try await Self.tapOnIOSDevice(point, hold: duration, timing: timing, udid: device.resolved)
-        }
-        let query: AccessibilityQuery
-        if let alias {
-            guard case .id(let value) = OutlineAliasResolver.parse(alias) else {
-                // The reject table already caught @N / #N / #N@M; what
-                // remains is a token parse() cannot read at all.
-                throw CLIError(errorDescription: "Positional target '\(alias)' is not a valid alias. On physical iOS devices use the literal `#<id>` shown in `sim-use ui`, or --label / --label-contains.")
-            }
-            query = .id(value)
-        } else if let named = AccessibilityQuery(targeting) {
-            query = named
-        } else {
-            throw CLIError(errorDescription: "Unexpected state: no coordinates and no element query.")
-        }
-        if let preDelay = timing.preDelay, preDelay > 0 {
-            try await HostWait.pause(for: .seconds(preDelay))
-        }
-        let result = try await Self.tapOnIOSDevice(query, targeting: targeting, udid: device.resolved)
-        if let postDelay = timing.postDelay, postDelay > 0 {
-            try await HostWait.pause(for: .seconds(postDelay))
-        }
-        return result
-    }
-
-    /// Sends a touch to the element, after the device confirms that the
-    /// element is at the touch point. Where the positions or the input are not
-    /// available, the element gets the accessibility action instead.
-    private static func tapOnIOSDevice(
-        _ query: AccessibilityQuery, targeting: TapTargetingOptions, udid: String
-    ) async throws -> ExecutionResult {
-        do {
-            var chosen: TouchTarget?
-            let (_, hit) = try await DeviceScreenReader.read(udid: udid) { snapshot in
-                let target = try TouchTarget(
-                    roots: JSONDecoder().decode([AccessibilityElement].self, from: snapshot.elements), query: query, targeting: targeting)
-                chosen = target
-                return target.point
-            }
-            guard let target = chosen else { throw CLIError(errorDescription: "Unexpected state: no element was chosen.") }
-            let found = try target.check(hit: hit.map { try JSONDecoder().decode(AccessibilityElement.self, from: $0) })
-            let sent = try await IOSDeviceInput.send(.tap(DevicePoint(x: target.point.x, y: target.point.y), hold: nil), udid: udid)
-            return ExecutionResult(
-                x: target.point.x, y: target.point.y, element: target.element,
-                commandAdvisory: CommandAdvisory.merged([found, sent].compactMap { $0 }))
-        } catch let unavailable as DeviceScreenReader.Unavailable {
-            return try await activateOnIOSDevice(query, targeting: targeting, udid: udid, reason: unavailable.reason)
-        } catch let error as IOSDeviceInputError where error.isHostUnable {
-            return try await activateOnIOSDevice(query, targeting: targeting, udid: udid, reason: error.localizedDescription)
-        }
-    }
-
-    private static func activateOnIOSDevice(
-        _ query: AccessibilityQuery, targeting: TapTargetingOptions, udid: String, reason: String
-    ) async throws -> ExecutionResult {
-        let selector = try activationSelector(query, hasFrame: !targeting.frameSpecs.isEmpty, reason: reason)
-        let result = try await IOSDeviceCommand.Tap.performTap(
-            udid: udid, identifier: selector.identifier, label: selector.label, labelContains: selector.labelContains,
-            elementType: targeting.elementType)
-        var execution = ExecutionResult(
-            action: result.action, role: result.role, label: result.label, identifier: result.identifier)
-        execution.commandAdvisory = CommandAdvisory(
-            kind: .activatedWithoutTouch, message: "The element got an accessibility action and not a touch. \(reason)")
-        return execution
-    }
-
-    /// What the accessibility action can find: an identifier or a label.
-    static func activationSelector(
-        _ query: AccessibilityQuery, hasFrame: Bool, reason: String
-    ) throws -> (identifier: String?, label: String?, labelContains: String?) {
-        switch query {
-        case .id(let value) where !hasFrame: return (value, nil, nil)
-        case .label(let value) where !hasFrame: return (nil, value, nil)
-        case .labelContains(let value) where !hasFrame: return (nil, nil, value)
-        default:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "tap --value/--label-regex/--frame",
-                reason: "it needs a read with positions and a touch, which are not available. \(reason)",
-                alternative: "Use `#<id>`, --label, or --label-contains without --frame.")
-        }
-    }
-
-    static func tapOnIOSDevice(
-        _ point: CoordinatePair, hold: Double?, timing: TapTimingOptions, udid: String
-    ) async throws -> ExecutionResult {
-        if let preDelay = timing.preDelay, preDelay > 0 {
-            try await HostWait.pause(for: .seconds(preDelay))
-        }
-        let advisory = try await IOSDeviceInput.send(.tap(DevicePoint(x: point.x, y: point.y), hold: hold), udid: udid)
-        if let postDelay = timing.postDelay, postDelay > 0 {
-            try await HostWait.pause(for: .seconds(postDelay))
-        }
-        return ExecutionResult(x: point.x, y: point.y, kind: "physical", commandAdvisory: advisory)
+        return try await PhysicalTap(
+            verb: "tap", udid: device.resolved, alias: alias, targeting: targeting, timing: timing, hold: duration,
+            touch: .activation, settle: settle, expectation: expect.expectation).run()
     }
 
     static func nativeSpaceRejection(verb: String) -> TargetCapabilityError {
@@ -326,19 +232,13 @@ struct Tap: SimUseExecutableCommand {
         )
     }
 
-    /// The decision table for tap forms on physical iOS: a point with an
-    /// optional --duration, `#<id>` (positional or --id), --label /
-    /// --label-contains, and --element-type route; every other form promises
-    /// cache or resolver semantics the audit channel cannot provide.
-    /// Static and pure so tests pin the whole table without a device.
+    /// The forms of `tap` and `long-press` that a physical device cannot
+    /// honour. Static and pure so tests pin the whole table without a device.
     static func physicalFormRejection(
         verb: String = "tap",
-        alias: String?,
         targeting: TapTargetingOptions,
         duration: Double?,
-        timing: TapTimingOptions,
-        multiTouch: MultiTouchOptions,
-        expectation: ActionExpectation? = nil
+        multiTouch: MultiTouchOptions
     ) -> TargetCapabilityError? {
         if targeting.coordinateSpace == .native { return Self.nativeSpaceRejection(verb: verb) }
         if multiTouch.fingers > 1 || multiTouch.x2 != nil || multiTouch.y2 != nil {
@@ -348,46 +248,7 @@ struct Tap: SimUseExecutableCommand {
                 alternative: "Give one point with `-x`/`-y`."
             )
         }
-        if let duration {
-            if !targeting.hasExplicitCoordinates {
-                return .physicalIOS(
-                    verb: "\(verb) --duration with an element",
-                    reason: "the audit channel's only exposed action is Activate — there is no press-duration control.",
-                    alternative: "Give the point: `sim-use long-press -x <x> -y <y>`. Find it in a screenshot: point = pixel / scale."
-                )
-            }
-            if let rejection = Self.durationRejection(verb: verb, duration) { return rejection }
-        }
-        if timing.waitTimeout > 0 {
-            return .physicalIOS(
-                verb: "\(verb) --wait-timeout",
-                reason: "element polling would re-read the multi-second device tree on every tick.",
-                alternative: "Re-run the tap after the UI settles (a full tree read costs seconds on this channel)."
-            )
-        }
-        if expectation != nil {
-            return .physicalIOS(
-                verb: "\(verb) --expect",
-                reason: "one read of the device tree takes seconds on this channel, too long to watch for the result of a tap.",
-                alternative: "Run the tap without --expect options, then read the screen with `sim-use ui`."
-            )
-        }
-        switch alias.flatMap(OutlineAliasResolver.parse) {
-        case .at:
-            return .physicalIOS(
-                verb: "\(verb) @N",
-                reason: "element handles expire between processes on this channel, so cached outline aliases cannot be replayed.",
-                alternative: "Use the stable `#<id>` shown in `sim-use ui`, or --label."
-            )
-        case .list:
-            return .physicalIOS(
-                verb: "\(verb) #N / #N@M",
-                reason: "list-cell aliases come from the frame-based list detector, and the accessibility audit channel exposes no frames.",
-                alternative: "Use the literal `#<id>` shown in `sim-use ui`, or --label / --label-contains."
-            )
-        case .id, .none:
-            return nil
-        }
+        return Self.durationRejection(verb: verb, duration)
     }
 
     static func durationRejection(verb: String, _ duration: Double?) -> TargetCapabilityError? {
