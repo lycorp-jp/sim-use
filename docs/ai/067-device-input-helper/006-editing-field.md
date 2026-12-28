@@ -49,8 +49,9 @@ Measured on iPadOS 26.7.4 and iOS 27.
 - An empty field counts as `""`, not as its placeholder. The check stays
   "old text + input". It is not enough that the new value is equal to the
   input: the old text could be lost.
-- Before and after the input, the same `objectID` is the same field. Without
-  it, the rules of 004 (identifier, label, position and width) apply.
+- When both reads have an `objectID`, only an equal one is the same field.
+  Another field at the same place gives `outcome_unknown`. When a read has
+  none, the rules of 004 (identifier, label, position and width) apply.
 - `ui` prints the value of a `GenericElement` that has the trait `SearchField`
   or `TextEntry`. Without it, the text in case 1 is only in the JSON. Other
   generic elements stay without a value, because of the status bar.

@@ -219,10 +219,15 @@ extension DeviceTextTests {
     func width() throws {
         let target = try focused("Search", isEmpty: true, width: 279).field()
         #expect(try target.verify(focused("a", width: 250), text: "a", paste: false) == .matched)
-        do {
-            _ = try target.verify(focused("a", identity: 2, width: 250), text: "a", paste: false)
-            Issue.record("Another field was used")
-        } catch let failure as DeviceTextFailure { #expect(failure.code == "outcome_unknown") }
+    }
+
+    @Test("Another field at the same place is not the same field")
+    func replaced() throws {
+        let target = try focused("old").field()
+        let other = try focused("oldx", identity: 2)
+        #expect { try target.verify(other, text: "x", paste: false) } throws: { ($0 as? DeviceTextFailure)?.code == "outcome_unknown" }
+        #expect(target.prefixCount(other, text: "x") == nil)
+        #expect(try target.prefixCount(focused("oldx"), text: "x") == 1)
     }
 
     @Test("The field that the device names must be enabled, and wins over the list")

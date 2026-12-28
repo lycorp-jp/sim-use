@@ -102,7 +102,7 @@ struct DeviceTextField {
         guard app != nil, app == other.app, field.pid != nil, field.pid == other.field.pid,
               field.type == other.field.type, secure == other.secure else { return false }
         // A field can get narrower when its clear button appears.
-        if let identity, identity == other.identity { return true }
+        if let identity, let other = other.identity { return identity == other }
         guard field.normalizedUniqueId == other.field.normalizedUniqueId,
               let a = field.frame, let b = other.field.frame else { return false }
         // Identifiers can be absent on the web or shared by a whole SwiftUI screen.
