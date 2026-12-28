@@ -157,28 +157,53 @@ struct DescribeUI: SimUseExecutableCommand {
         do {
             let snapshot = try await DeviceScreenReader.read(
                 udid: device.resolved, point: point, includeRaw: jsonOutput && !noRaw)
-            return try Self.physicalExecutionResult(
-                from: snapshot, includeRaw: jsonOutput && !noRaw, compactStatusBar: !jsonOutput && point == nil)
+            let screen = try PhysicalScreen(snapshot, compactStatusBar: !jsonOutput && point == nil)
+            // One element must not replace the numbers of the whole screen.
+            let snapshotId = point == nil ? Self.writePhysicalAliases(screen, udid: device.resolved) : nil
+            return try Self.physicalExecutionResult(from: screen, includeRaw: jsonOutput && !noRaw, snapshotId: snapshotId)
         } catch let unavailable as DeviceScreenReader.Unavailable {
-            guard point == nil else {
-                throw TargetCapabilityError.physicalIOS(
-                    verb: "describe-ui --point",
-                    reason: "it needs the positions of the elements. \(unavailable.reason).",
-                    alternative: "Run `sim-use ui --device \(device.resolved)` and read the full outline; elements are addressed by `#<id>` or label."
-                )
+            return try await Self.withoutPositions(unavailable, point: point, udid: device.resolved) {
+                try await IOSDeviceCommand.UI.performUI(udid: device.resolved)
             }
-            return Self.physicalExecutionResult(
-                from: try await IOSDeviceCommand.UI.performUI(udid: device.resolved), reason: unavailable.reason)
         }
     }
 
-    static func physicalExecutionResult(
-        from snapshot: DeviceScreenReader.Snapshot, includeRaw: Bool, compactStatusBar: Bool
-    ) throws -> ExecutionResult {
-        let outline = OutlineFormatter.render(
-            tree: try JSONDecoder().decode([AccessibilityElement].self, from: snapshot.elements),
-            orientationTag: snapshot.orientation.flatMap { $0 == .portrait ? nil : $0.rawValue },
-            compactStatusBar: compactStatusBar)
+    /// The result of the older reader, or the reason that also tells how to recover.
+    static func withoutPositions(
+        _ unavailable: DeviceScreenReader.Unavailable, point: CoordinatePair?, udid: String,
+        audit: () async throws -> IOSDeviceCommand.UI.ExecutionResult
+    ) async throws -> ExecutionResult {
+        guard point == nil else {
+            if unavailable.isFault { throw unavailable.failure }
+            throw TargetCapabilityError.physicalIOS(
+                verb: "describe-ui --point",
+                reason: "it needs the positions of the elements. \(unavailable.reason).",
+                alternative: "Run `sim-use ui --device \(udid)` and read the full outline; elements are addressed by `#<id>` or label."
+            )
+        }
+        do {
+            return physicalExecutionResult(
+                from: try await audit(), reason: unavailable.reason, hint: unavailable.isServiceStuck ? unavailable.hint : nil)
+        } catch where unavailable.isServiceStuck {
+            throw unavailable.failure
+        }
+    }
+
+    /// The id of the stored table. A failure must not hide the outline, but it
+    /// leaves no table with other numbers than the printed ones.
+    static func writePhysicalAliases(_ screen: PhysicalScreen, udid: String, home: URL = OutlineCache.homeDirectory) -> String? {
+        let payload = screen.payload(udid: udid)
+        do {
+            try OutlineCache.writePayload(payload, udid: udid, home: home)
+            return payload.snapshotId
+        } catch {
+            OutlineCache.invalidate(udid: udid, home: home)
+            return nil
+        }
+    }
+
+    static func physicalExecutionResult(from screen: PhysicalScreen, includeRaw: Bool, snapshotId: String? = nil) throws -> ExecutionResult {
+        let (snapshot, outline) = (screen.snapshot, screen.outline)
         return ExecutionResult(
             platform: "ios",
             kind: "physical",
@@ -189,6 +214,7 @@ struct DescribeUI: SimUseExecutableCommand {
             screen: outline.screen,
             appLabel: outline.appLabel,
             appPackage: "",
+            snapshotId: snapshotId,
             orientation: snapshot.orientation?.rawValue,
             deviceRead: snapshot.report,
             commandAdvisory: snapshot.report.webPage?.isComplete == false
@@ -203,7 +229,7 @@ struct DescribeUI: SimUseExecutableCommand {
     /// exposes no frames, so there is nothing to alias or sort), no `screen`.
     /// The outline text, with its summary line, is byte-identical to
     /// `ios-device ui`; elements are addressed by the `#id`s it renders.
-    static func physicalExecutionResult(from result: IOSDeviceCommand.UI.ExecutionResult, reason: String) -> ExecutionResult {
+    static func physicalExecutionResult(from result: IOSDeviceCommand.UI.ExecutionResult, reason: String, hint: String? = nil) -> ExecutionResult {
         ExecutionResult(
             platform: "ios",
             kind: "physical",
@@ -216,7 +242,7 @@ struct DescribeUI: SimUseExecutableCommand {
             appPackage: "",
             deviceRead: DeviceReadReport(method: .audit, reason: reason),
             commandAdvisory: CommandAdvisory(
-                kind: .devicePositionsUnavailable, message: "This read has no positions and only shows apps that are signed for development. \(reason).")
+                kind: .devicePositionsUnavailable, message: "This read has no positions and only shows apps that are signed for development. \(reason).\(hint.map { " \($0)" } ?? "")")
         )
     }
 

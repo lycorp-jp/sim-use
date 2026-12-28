@@ -99,8 +99,6 @@ public enum OutlineFormatter {
         compactStatusBar: Bool
     ) -> Outline {
         let root = pickRoot(tree)
-        let isApplicationRoot = root?.type == "Application"
-
         let screen = screenFrame(of: tree, screenSize: screenSize)
         let fallbackLabel = root?.normalizedLabel ?? root?.type ?? "App"
         let appLabel = ForegroundLabel.reconcile(
@@ -109,22 +107,7 @@ public enum OutlineFormatter {
             fallback: fallbackLabel
         )
 
-        var collected: [Collected] = []
-        if let root {
-            if isApplicationRoot {
-                // The Application itself is represented by the header
-                // line; only its descendants become outline entries.
-                for child in root.children ?? [] {
-                    walk(element: child, declaredRegion: nil, depth: 1, screen: screen, contentPanes: [], collected: &collected)
-                }
-            } else {
-                // Subtree / --point mode: the root is an actual element
-                // the caller wants to inspect, so include it.
-                walk(element: root, declaredRegion: nil, depth: 0, screen: screen, contentPanes: [], collected: &collected)
-            }
-        }
-
-        let rounded = collected.compactMap(roundAndFilter(inside: screen))
+        let rounded = collect(tree, screen: screen).compactMap(roundAndFilter(inside: screen))
         let deduped = deduplicate(rounded)
         // Reading-order sort uses the frame's vertical center rather than
         // its top edge. Two elements that visually share a row often have
@@ -214,7 +197,7 @@ public enum OutlineFormatter {
         let headerTag = [orientationTag, displayTag].compactMap { $0 }.joined(separator: ", ")
         // Only change the lines we print. The cache and live verification
         // need the same entries and source indices as a full JSON read.
-        let status = compactStatusBar && isApplicationRoot
+        let status = compactStatusBar && root?.type == "Application"
             ? StatusLine(entries: entries, screen: screen, element: { ordered[$0].item.collected.element })
             : nil
         let text = renderText(
@@ -300,6 +283,30 @@ public enum OutlineFormatter {
             return app
         }
         return tree.first
+    }
+
+    /// All elements in the order of the tree, also those that `render` leaves out.
+    private static func collect(_ tree: [AccessibilityElement], screen: Outline.Frame) -> [Collected] {
+        var collected: [Collected] = []
+        guard let root = pickRoot(tree) else { return [] }
+        if root.type == "Application" {
+            // The Application itself is represented by the header
+            // line; only its descendants become outline entries.
+            for child in root.children ?? [] {
+                walk(element: child, declaredRegion: nil, depth: 1, screen: screen, contentPanes: [], collected: &collected)
+            }
+        } else {
+            // Subtree / --point mode: the root is an actual element
+            // the caller wants to inspect, so include it.
+            walk(element: root, declaredRegion: nil, depth: 0, screen: screen, contentPanes: [], collected: &collected)
+        }
+        return collected
+    }
+
+    /// The element of the entry with this `sourceIndex` in the outline of the same tree.
+    package static func element(at sourceIndex: Int, in tree: [AccessibilityElement]) -> AccessibilityElement? {
+        let collected = collect(tree, screen: screenFrame(of: tree))
+        return collected.indices.contains(sourceIndex) ? collected[sourceIndex].element : nil
     }
 
     private static func walk(

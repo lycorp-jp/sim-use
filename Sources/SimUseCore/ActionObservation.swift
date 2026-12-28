@@ -46,7 +46,8 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     /// elements have new ones; with `screen` all numbers are new.
     public var aliasesUsable: Bool
     public let elementCount: Int?
-    /// Why the read after the action failed, for `unknown`.
+    /// Why the read after the action failed, for `unknown`, or did not end
+    /// in time, for `not_settled`.
     public let readError: String?
     /// The read this observation was compared with, and the read it
     /// ended on. The second is set only when that read became the alias
@@ -64,6 +65,10 @@ public struct ActionObservation: Codable, Equatable, Sendable {
     /// and showed nothing new until the limit: probably the screen between
     /// two screens, as when an app starts. The numbers are not offered.
     public var emptied: Bool? = nil
+    /// True when the screen of a physical device has a web page: the reads
+    /// show whether it moves, but not each of its elements, so they are not
+    /// compared with the last read, and the numbers stay those of that read.
+    public var incompleteWebPage: Bool? = nil
 
     public init(
         outcome: Outcome,
@@ -139,9 +144,14 @@ public struct ActionObservation: Codable, Equatable, Sendable {
             let explains = advice && (screen == nil || appChange != nil)
             out.append("sent, no change compared with your last read, settled after \(after)s"
                 + (explains ? ". This does not prove that the action had no effect." + waitAdvice : advice ? "." : ""))
+        case .noBaseline where incompleteWebPage == true:
+            out.append("sent, settled after \(after)s. What changed is not known, because the screen has a web page. "
+                + "Your earlier @N were not updated: run `sim-use ui` before you use one.")
         case .noBaseline:
             out.append("sent, settled after \(after)s with \(elementCount ?? 0) elements."
                 + (screen == nil ? " There was no earlier read to compare with: run `sim-use ui` to see the screen." : ""))
+        case .notSettled where readError != nil:
+            out.append("sent, not known to be settled: after \(after)s \(readError ?? "")" + (advice ? "." : "") + waitAdvice)
         case .notSettled:
             out.append("sent, not settled: the screen was still changing after \(after)s"
                 + (counts.isEmpty ? "" : " (\(counts) so far)")
@@ -217,6 +227,13 @@ public enum ActionSettle {
             self.withholdText = withholdText
             self.wholeScreen = wholeScreen
         }
+    }
+
+    /// `fetch` throws this when a read does not end before the limit. The
+    /// action then ends as `notSettled` and not as a failed read.
+    public struct TimeIsOver: LocalizedError {
+        public init() {}
+        public var errorDescription: String? { "the read of the screen had not ended" }
     }
 
     /// The observation, and the read to store as the new alias table when
@@ -297,7 +314,7 @@ public enum ActionSettle {
         // A snapshot must be complete to end the watch. The second read is
         // the last one when the screen does not move. After a movement,
         // two equal reads come before the next complete one.
-        var previous: [WaitSnapshot.Signature]?
+        var previous: WaitSnapshot.Signature?
         var isAtRest = false
         func read() async throws -> WaitSnapshot {
             reads += 1
@@ -319,7 +336,7 @@ public enum ActionSettle {
             // Look once more when the idle time is over, and follow the
             // screen from there if it moved.
             let first = last
-            let unchanged = baseline.map { OutlineDiff.between(old: $0, new: first.entries.map(OutlineDiff.Item.init)).isEmpty } ?? true
+            let unchanged = (first.isIncomplete ? nil : baseline).map { OutlineDiff.between(old: $0, new: first.entries.map(OutlineDiff.Item.init)).isEmpty } ?? true
             let remaining = settings.idle - (now() - start)
             if settled, unchanged, remaining > 0 {
                 try await sleep(remaining)
@@ -338,7 +355,7 @@ public enum ActionSettle {
             // nothing new: the screen between two screens, as when an app
             // starts. Watch until the next one comes or the limit is over.
             // The next one can be such a screen too, so judge it again.
-            while settled, let baseline, Self.emptied(from: baseline, to: last) {
+            while settled, !last.isIncomplete, let baseline, Self.emptied(from: baseline, to: last) {
                 let hollow = last
                 var moved = false
                 while !moved {
@@ -397,6 +414,12 @@ public enum ActionSettle {
                     }
                 }
             }
+        } catch let error as TimeIsOver where expecting?.isMet != false {
+            return Result(
+                observation: ActionObservation(
+                    outcome: .notSettled, seconds: now() - start, reads: reads, readError: error.errorDescription),
+                settled: nil
+            )
         } catch {
             // Also a read that fails after a first quiet screen: what the
             // screen shows now is not known.
@@ -410,12 +433,15 @@ public enum ActionSettle {
         }
         let seconds = end - start
 
-        guard let baseline else {
+        guard let baseline, !last.isIncomplete else {
+            var observation = ActionObservation(
+                outcome: settled ? .noBaseline : .notSettled, seconds: seconds, reads: reads,
+                aliasesUsable: false, elementCount: last.elementCount
+            )
+            // A screen that still moves was not read completely, web page or not.
+            if settled, last.isIncomplete { observation.incompleteWebPage = true }
             return Result(
-                observation: ActionObservation(
-                    outcome: settled ? .noBaseline : .notSettled, seconds: seconds, reads: reads,
-                    aliasesUsable: false, elementCount: last.entries.count
-                ),
+                observation: observation,
                 // Without a baseline nothing is printed that carries a
                 // number, so the caller's table stays as it is.
                 settled: nil
@@ -512,6 +538,8 @@ extension ActionSettle {
         public let items: [OutlineDiff.Item]?
         public let snapshotId: String?
         public let appPackage: String?
+        /// On a physical device, which does not name the app.
+        public let processID: Int?
         /// The row aliases of the last read by `@N`.
         public let rows: [Int: Outline.ListAlias]
         /// The highest `@N` given since the last `ui`.
@@ -520,12 +548,13 @@ extension ActionSettle {
         public let deepRead: DeepReadMode?
 
         public init(
-            items: [OutlineDiff.Item]?, snapshotId: String?, appPackage: String?,
+            items: [OutlineDiff.Item]?, snapshotId: String?, appPackage: String?, processID: Int? = nil,
             rows: [Int: Outline.ListAlias] = [:], highest: Int = 0, deepRead: DeepReadMode? = nil
         ) {
             self.items = items
             self.snapshotId = snapshotId
             self.appPackage = appPackage
+            self.processID = processID
             self.rows = rows
             self.highest = highest
             self.deepRead = deepRead
@@ -539,6 +568,7 @@ extension ActionSettle {
                 items: payload.entries.map(OutlineDiff.Item.init),
                 snapshotId: payload.snapshotId,
                 appPackage: payload.appPackage,
+                processID: payload.processID,
                 rows: payload.rows,
                 highest: max(payload.highestNumber ?? 0, payload.entries.map(\.aliases.at).max() ?? 0),
                 deepRead: payload.deepRead
@@ -561,6 +591,14 @@ extension ActionSettle {
         publish(result, baseline: baseline, payload: payload, screen: screen, udid: udid, home: home).observation
     }
 
+    private static func appChange(from old: Baseline, to new: OutlineCache.Payload) -> String? {
+        if let old = old.appPackage, let new = new.appPackage {
+            return old.isEmpty || new.isEmpty || old == new ? nil : "\(old) -> \(new)"
+        }
+        guard old.appPackage == nil, new.appPackage == nil, let old = old.processID, let new = new.processID, old != new else { return nil }
+        return "process \(old) -> process \(new)"
+    }
+
     static func publish(
         _ result: Result, baseline: Baseline, payload: OutlineCache.Payload?, screen: String?, udid: String, home: URL
     ) -> (observation: ActionObservation, numbers: [Int: Int]?) {
@@ -571,8 +609,8 @@ extension ActionSettle {
 
         var whole = result.whole
         var numbers = result.numbers
-        if let old = baseline.appPackage, let new = payload?.appPackage, !old.isEmpty, !new.isEmpty, old != new {
-            result.observation.appChange = "\(old) -> \(new)"
+        if let change = payload.flatMap({ Self.appChange(from: baseline, to: $0) }) {
+            result.observation.appChange = change
             // Nothing of another app's screen is an element of the last
             // read: every number is new.
             whole = true

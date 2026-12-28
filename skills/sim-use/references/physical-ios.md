@@ -1,6 +1,6 @@
 # Physical iOS devices (experimental)
 
-The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` (an element or a point), `long-press`, `swipe`, `button home`, `type`, `paste`, `keyboard-state` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (`@N`/`#N` aliases, scroll/gesture/multi-touch, recording, `--wait-timeout`) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
+The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` and `long-press` (an element or a point), `swipe`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (scroll/gesture/multi-touch, two fingers, recording) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
 
 **Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. All these verbs work with every app, system apps included. Touches and keys also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
 
@@ -10,8 +10,12 @@ sim-use devices
 
 # Observe → act → verify, same loop and verbs as the simulator
 sim-use ui --device <UDID>
+sim-use tap @5 --device <UDID>          # prints what changed, with new numbers
 sim-use tap --label "Friends" --element-type Button --device <UDID>
-sim-use ui --device <UDID>
+
+# One tap that confirms its result, and a wait for a late one
+sim-use tap @7 --expect "Order placed" --device <UDID>
+sim-use wait --label "Loading…" --absent --device <UDID>
 
 # For dynamic labels
 sim-use tap --label-contains "Reply" --element-type Button --device <UDID>
@@ -43,8 +47,9 @@ Check `sim-use type --help` for physical device support first. Tap the field and
 Use it when `ui` does not list the element. The positions of `ui` are points of the present orientation: use them directly. The points about refusals below also apply to `tap` on an element.
 
 - **Points, not pixels.** Prefer the position from `ui`. A screenshot of a physical device has pixels. Divide its coordinates by the scale of the screen: 2 on an iPad, 3 on most iPhones. Pixel (1200, 900) on an iPhone is `--point 400,300`. Use the size of the original PNG, not that of a smaller preview.
-- **Look after each input.** Take a new screenshot. A tap at a point takes about 2 s, and a tap on an element about 3 s.
+- **Look after each input.** Read what the command prints about the screen, or take a new screenshot.
 - **A refusal sends nothing.** With `--json`, `code` has the reason. `device_locked` and `device_not_wired` need a person: tell the user. `stale_orientation` (iPad): ask the user to turn it by 90 degrees and back. `point_off_screen`: you probably gave pixels. `unsupported_host`: this Mac cannot do it; do not retry.
+- **`device_service_stuck`:** the device reads nothing until its accessibility service answers again. Open the app that was in front before, with `xcrun devicectl device process launch --device <id> <bundle-id>`, and wait 10 seconds. Do not repeat the action there: that app can have an element with the same name. Open the app that you want again, run `ui`, and decide then. If this does not help, tell the user.
 - **`target_not_at_point`:** a different element is at the touch point, for example a bar above the target. The message names it. Read `ui` again and handle that element first. The area around a floating bar, such as the search bar of Settings, also takes touches and is not reported: scroll the target away from the bar before you tap it.
 - **`outcome_unknown` is different:** the input was possibly sent. Take a screenshot before you send it again.
 - **Advisory `input_service_worn`:** the input service of the device will soon lose short taps, although the commands succeed. Do not restart the service on your own: that interrupts other programs that use it, such as Device Hub. Tell the user, show the command from the advisory, and run it only after they agree. Until then, look after each input as usual.
@@ -52,9 +57,11 @@ Use it when `ui` does not list the element. The positions of `ui` are points of 
 Rules for this experimental surface:
 
 1. **Read the advisory of `ui`.** `device_positions_unavailable` means that this read has no positions and used the older channel, which needs a development-signed app; the message has the reason. Then take a point from a screenshot. `web_page_incomplete` means that some visible elements of a web page can be missing: compare with a screenshot before you say that an element is not there. `tap` on an element fails with the same `code` and sends nothing, because the missing element can have the same name: tap again, or use `tap --point`. `activated_without_touch` on a `tap` means that the element got an accessibility action and not a touch: look if the app reacted. On iOS 27.2.1, a web page that was scrolled is reported 0.7 to 1.5 points too low: tap near the middle of an element, not at its edge.
-2. **Tap by `#id` or label, not `@N`.** `ui` shows `@N` numbers, but `tap` on a device cannot use them. Use the `#id` shown in the outline (positional `#<id>` or `--id`) — it is stable and the best choice when a label is dynamic — or a label, with `--element-type` or `--frame` to disambiguate. The navigation-bar back button appears as a normal `Button "<previous screen title>" #BackButton`; go back by tapping `#BackButton` (or the shown label) like any other element — no special "back" verb.
-3. **Always verify.** A successful tap means that the touch was sent. Re-run `sim-use ui` and confirm the expected state before continuing.
-4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; check `kind` in `devices` for the target type.
-5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements; do not poll in a tight loop.
+2. **Prefer `@N` from the last output.** It is the fastest form, and it is refused when the element is gone or is a different one now, or when the app started again. The `#id` shown in the outline (positional `#<id>` or `--id`) also works without a new `ui`, and is the best choice when a label is dynamic. Or use a label, with `--element-type` or `--frame` to disambiguate. The navigation-bar back button appears as a normal `Button "<previous screen title>" #BackButton`; go back by tapping `#BackButton` (or the shown label) like any other element — no special "back" verb.
+3. **Always verify.** A successful tap means that the touch was sent. The lines below it tell what changed on the screen; use them instead of another `ui`. Two results need more:
+   - *"not known to be settled"* or *"not settled"*: the watch ended after 3 s. Use `sim-use wait` for the element that you expect, then `ui`.
+   - *"the screen has a web page"*: the changes are not compared and the numbers are not updated. Run `sim-use ui` before you use a number. On a very long page add `--no-wait` to the action, because the watch costs 3 s and tells nothing.
+4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; physical results carry `"kind":"physical"`.
+5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements. Do not poll with `ui`: use `wait`, `--wait-timeout` or `--expect`.
 
 If `ui` succeeds with zero elements or `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.

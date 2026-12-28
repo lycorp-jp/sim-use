@@ -7,7 +7,7 @@ import iOSSimBackend
 
 /// Top-level cross-platform `wait` verb. Owns the flag surface, resolves
 /// the target platform, then delegates to `IOSSimWaitCommand` for
-/// simulator UDIDs and `AndroidWaitCommand.performWait` for adb serials.
+/// simulator UDIDs, `PhysicalWait` for physical iOS devices and `AndroidWaitCommand.performWait` for adb serials.
 struct Wait: SimUseExecutableCommand {
     typealias ExecutionResult = WaitResult
 
@@ -47,11 +47,7 @@ struct Wait: SimUseExecutableCommand {
                 request: wait.request(defaultQuiet: AndroidWaitCommand.defaultQuiet)
             )
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "wait",
-                reason: "waiting is implemented for simulators and Android only.",
-                alternative: "Re-run `sim-use ui` until the outline shows the state you expect."
-            )
+            return try await PhysicalWait.run(wait.request(defaultQuiet: IOSSimWaitCommand.defaultQuiet), udid: device.resolved)
         case .iOSSim, .none:
             return try await makeIOSSubcommand().execute()
         }

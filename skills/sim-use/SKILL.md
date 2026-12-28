@@ -5,7 +5,7 @@ description: Drive iOS Simulator, Android emulator/device, and physical iPhone/i
 
 Start at once with `sim-use ui --device <UDID>`. If it fails, run `python3 scripts/preflight.py --device <UDID>` (install, version, device, daemon). `sim-use devices` lists targets; `--device` is optional when only one is running. Android needs `sim-use android init --device <serial>` once.
 
-Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `button home`, `type`, `paste`, `keyboard-state` and `screenshot` work, and `tap` cannot use the `@N` numbers of `ui`. Read `references/physical-ios.md` first.
+Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` work. Read `references/physical-ios.md` first.
 
 ## Loop: observe, act, verify
 

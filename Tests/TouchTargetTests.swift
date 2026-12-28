@@ -56,6 +56,91 @@ struct TouchTargetTests {
         #expect(throws: TouchTargetError.self) { try target(.label("Info")).check(hit: element("Row")) }
     }
 
+    // MARK: Numbers of the last read
+
+    private func roots(_ tree: String) throws -> [AccessibilityElement] {
+        try JSONDecoder().decode([AccessibilityElement].self, from: Data(tree.utf8))
+    }
+
+    /// Finds `label` of the last read on the screen `now`. `hit` is the label
+    /// of what the device finds at each point; nil is the same label.
+    private func numbered(
+        _ label: String, now: String = tree, hit: String? = nil, touch: AccessibilityTargetResolver.TouchPolicy = .activation
+    ) async throws -> (point: CoordinatePair, reads: Int) {
+        let cached = OutlineCache.makePayload(outline: OutlineFormatter.render(tree: try roots(Self.tree)), udid: "device", processID: 100)
+        let entry = try #require(cached.entries.first { $0.label == label })
+        var reads = 0
+        let (target, _) = try await TouchTarget.numbered(
+            entry, in: cached, touch: touch,
+            hitTest: { _ in try roots(now).flatMap { $0.flattened() }.first { $0.AXLabel == hit ?? label } },
+            read: { reads += 1; return try roots(now) })
+        return (target.point, reads)
+    }
+
+    @Test("an element that is still at its place needs no read of the screen")
+    func numberAtItsPlace() async throws {
+        let found = try await numbered("Buy")
+        #expect(found.point == CoordinatePair(x: 50, y: 220))
+        #expect(found.reads == 0)
+    }
+
+    @Test("an element that moved is followed, and one with a switch is touched there only by a tap")
+    func numberMoved() async throws {
+        let moved = Self.tree.replacingOccurrences(of: #""x":10,"y":200"#, with: #""x":10,"y":500"#)
+        let found = try await numbered("Buy", now: moved)
+        #expect(found.point == CoordinatePair(x: 50, y: 520))
+        #expect(found.reads == 1)
+        #expect(try await numbered("Gift").point == CoordinatePair(x: 370, y: 430))
+        #expect(try await numbered("Gift", touch: .center).point == CoordinatePair(x: 200, y: 430))
+    }
+
+    @Test("a touch point that moved inside the element, or a web page, needs a read of the screen")
+    func numberNotProved() async throws {
+        let place = #""AXUniqueId":"buy","enabled":true,"#
+        let moved = Self.tree.replacingOccurrences(of: place, with: place + #""activation_point":{"x":80,"y":220},"#)
+        let found = try await numbered("Buy", now: moved)
+        #expect(found.point == CoordinatePair(x: 80, y: 220))
+        #expect(found.reads == 1)
+        #expect(try await numbered("Buy", now: moved, touch: .center).reads == 0)
+        let web = Self.tree.replacingOccurrences(of: place, with: place + #""traits":["Button","WebContent"],"#)
+        #expect(try await numbered("Buy", now: web).reads == 1)
+    }
+
+    @Test("an element is not mistaken for its parent with the same role, name and frame")
+    func numberInsideEqualParent() async throws {
+        func tree(y: Int) -> String {
+            func button(_ id: String, x: Int, _ children: String) -> String {
+                """
+                {"pid":100,"type":"Button","AXLabel":"Pay","AXUniqueId":"\(id)","enabled":true,
+                 "frame":{"x":0,"y":\(y),"width":300,"height":60},"activation_point":{"x":\(x),"y":\(y + 30)},"children":[\(children)]}
+                """
+            }
+            return """
+            [{"pid":100,"type":"Application","AXLabel":"Shop","frame":{"x":0,"y":0,"width":400,"height":800},"children":[
+              \(button("outer", x: 40, button("inner", x: 260, "")))]}]
+            """
+        }
+        let cached = OutlineCache.makePayload(outline: OutlineFormatter.render(tree: try roots(tree(y: 100))), udid: "device", processID: 100)
+        let entry = try #require(cached.entries.first { $0.uniqueId == "inner" })
+        let now = try roots(tree(y: 200))
+        let (target, advisory) = try await TouchTarget.numbered(
+            entry, in: cached, touch: .activation,
+            hitTest: { _ in now.flatMap { $0.flattened() }.first { $0.AXUniqueId == "inner" } }, read: { now })
+        #expect(target.element.AXUniqueId == "inner")
+        #expect(target.point == CoordinatePair(x: 260, y: 230))
+        #expect(advisory == nil)
+    }
+
+    @Test("nothing is touched when the element or the app is another one")
+    func numberRefused() async throws {
+        let renamed = Self.tree.replacingOccurrences(of: #""AXLabel":"Buy""#, with: #""AXLabel":"Sold""#)
+        await #expect(throws: AliasVerification.Failure.self) { try await numbered("Buy", now: renamed) }
+        let restarted = Self.tree.replacingOccurrences(of: "\"pid\":100", with: "\"pid\":101")
+        await #expect(throws: AliasVerification.Failure.self) { try await numbered("Buy", now: restarted) }
+        await #expect(throws: TouchTargetError.self) { try await numbered("Buy", hit: "Gift") }
+        await #expect(throws: OffScreenTargetError.self) { try await numbered("Last") }
+    }
+
     @Test("an equal element of a different process is not the target")
     func process() throws {
         let other = Self.tree.replacingOccurrences(of: "\"pid\":100", with: "\"pid\":101")

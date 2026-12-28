@@ -25,7 +25,7 @@ package enum ElementValues {
         // The element that holds the content of another process is a group, whatever its role.
         let type = isRemote ? "Group" : (values[.role] as? NSNumber).flatMap { roles[$0.intValue] }
         let role = type.map { "AX\($0)" }
-        let label = (values[.label] as? NSAttributedString)?.string ?? values[.label]
+        let label = label(in: values) ?? values[.label]
         var result: [String: Any] = [
             "AXFrame": NSStringFromRect(frame),
             "AXLabel": json(label),
@@ -57,6 +57,10 @@ package enum ElementValues {
     /// True for an element of a web page. `AXExtractTraits` calls this trait `WebContent`.
     package static func isWebContent(_ values: Values) -> Bool {
         (values[.traits] as? NSNumber).map { $0.uint64Value & (1 << 17) != 0 } ?? false
+    }
+
+    package static func label(in values: Values) -> String? {
+        (values[.label] as? NSAttributedString)?.string ?? values[.label] as? String
     }
 
     /// Zero for an element without a place, such as `CGRect.null`. JSON has no infinite numbers.

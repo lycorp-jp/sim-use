@@ -72,7 +72,10 @@ struct Button: SimUseExecutableCommand {
                     alternative: "Use `sim-use button home`, or press the button on the device."
                 )
             }
-            return ExecutionResult(commandAdvisory: try await IOSDeviceInput.send(.home, udid: device.resolved))
+            let watch = PhysicalActionSettle.begin(udid: device.resolved, options: settle)
+            var execution = ExecutionResult(commandAdvisory: try await IOSDeviceInput.send(.home, udid: device.resolved))
+            execution.settle = await watch?.observe()
+            return execution
         case .iOSSim, .none:
             return try await executeIOSSim()
         }
