@@ -99,6 +99,9 @@ public struct IOSSimTouchCommand: SimUseExecutableCommand {
         delay: Double?,
         coordinateSpace: CoordinateSpace = .ui
     ) throws {
+        guard pointX.isFinite, pointY.isFinite else {
+            throw ValidationError("Coordinates must be finite numbers.")
+        }
         guard pointX >= 0, pointY >= 0 else {
             throw ValidationError("Coordinates must be non-negative values.")
         }
@@ -112,7 +115,7 @@ public struct IOSSimTouchCommand: SimUseExecutableCommand {
                 throw ValidationError("Delay must be non-negative.")
             }
             guard delay <= 10.0 else {
-                throw ValidationError("Delay must not exceed 10 seconds.")
+                throw ValidationError("Delay must not exceed 10 seconds, and must be shorter than 5 seconds on a physical iOS device.")
             }
             guard touchDown && touchUp else {
                 throw ValidationError("Delay can only be used when both --down and --up are specified.")

@@ -276,14 +276,14 @@ A lock screen notice adds `"keyguard":true` to the JSON envelope. `keyguardAt` i
 
 When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>:<port>`), sim-use reaches the bridge on that host, since that is where `adb forward` listens; `SIM_USE_BRIDGE_HOST` overrides the host.
 
-**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. Use `install`, `launch`, `terminate` and `app-state` for apps that Xcode can manage. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
+**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `touch --down --up`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. Use `install`, `launch`, `terminate` and `app-state` for apps that Xcode can manage. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
 
 
 ## Commands
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `key`, `key-combo`, `key-sequence`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`) only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `key`, `key-combo`, `key-sequence`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `touch --down --up`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`) only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS Simulator commands. `batch`, `rotate` and `fold` are only available here.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -961,6 +961,7 @@ sim-use tap --point 200,400 --device $UDID          # or -x 200 -y 400
 sim-use tap --point 200,400 --duration 2 --device $UDID
 sim-use long-press --point 200,400 --device $UDID
 sim-use swipe --from 100,600 --to 260,300 --duration 0.6 --device $UDID
+sim-use touch -x 200 -y 400 --down --up --delay 1.5 --device $UDID
 sim-use button home --device $UDID
 ```
 
@@ -973,6 +974,8 @@ These work in every app and on the Home Screen. They need:
 Coordinates are **points** of the screen in its present orientation, with the origin at the top left. A screenshot of a physical device has pixels, so **divide its coordinates by the scale of the screen**: 2 on an iPad, 3 on most iPhones. For example, pixel (1200, 900) of an iPhone screenshot is point (400, 300). A point outside the screen is refused, and the hint has the scale.
 
 A tap takes about 2 s. An input must be shorter than 5 s. The position was measured on iOS 26 and 27; on other versions the command works but gives a warning.
+
+`touch` needs `--down` and `--up` in one command, as on Android, and `--delay` must be shorter than 5 s (10 s on a simulator). An input is sent as a whole, so a touch cannot stay down between two commands.
 
 The first input starts a helper process for the device. It stays for the next inputs, and ends after 10 minutes without one. `sim-use daemon status` and `sim-use daemon stop` include it. With `SIM_USE_NO_DAEMON=1` each input has a helper of its own.
 
@@ -1028,7 +1031,8 @@ By default, the command reads the field again. With `--json`, `data.verification
 | `screenshot` | ✅ | ✅ | ✅ any screen (CoreDevice) |
 | `scroll` | ✅ | ✅ | ✅ any app |
 | `gesture` | ✅ | ✅ | ✅ `pinch-*`, `scroll-*` and the edge swipes, less than 5 s. ❌ `rotate-*` |
-| `touch`, `multi-touch` | ✅ | ✅ | ❌ use `swipe` or `gesture` |
+| `touch` | ✅ | ✅ `--down --up` in one command | ✅ `--down --up` in one command, less than 5 s |
+| `multi-touch` | ✅ | ✅ | ❌ use `swipe` or `gesture` |
 | `type` | ✅ | ✅ | ✅ printable US ASCII |
 | `paste` | ✅ | ❌ use `type` for Unicode | ✅ focused field only |
 | `wait` | ✅ | ✅ | ✅ any app |
