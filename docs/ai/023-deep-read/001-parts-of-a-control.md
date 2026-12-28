@@ -29,10 +29,11 @@ of its child, so they do not change.
 | The owner is in the normal tree | below the owner |
 | The owner is also a new element | below that element |
 | The owner is not in the result, for example because it has no name | below the root |
+| Two controls can be the owner: same name, more than half of the area shared, and no identifier tells them apart | below the root |
 | No control has the element | below the root, as before |
 
-When the owner is not there, no control farther up is used. The checks would
-trust it, although nobody knows that it cannot be in front.
+When the owner is not there or not clear, no other control is used. The checks
+would trust it, although nobody knows that it cannot be in front.
 
 | Other option | Why not |
 | --- | --- |

@@ -184,8 +184,8 @@ enum DeepRead {
 
     /// Puts each new element below its owner. A hit-test of another client than a test client can
     /// return the owner, and the checks for covered elements must see that the owner is not another
-    /// control in front. When the owner is not in the tree, the element goes below the root and not
-    /// below a control farther up, because the checks then trust that control too.
+    /// control in front. When the tree does not have exactly one such control, the element goes below
+    /// the root and not below another control, because the checks then trust that control too.
     static func append(_ added: [Node], to tree: [[String: Any]]) -> [[String: Any]] {
         let known = flatten(tree)
         guard !tree.isEmpty else { return tree }
@@ -197,10 +197,16 @@ enum DeepRead {
             raw["deep"] = true
             // The owner can be one of the new elements. It comes before its parts in `added`.
             let owner = node.owner.flatMap { flatten([$0]).first }
-            let parent = owner.flatMap { owner in flatten(result).last { $0.isInteractive && isSame($0, owner) }?.index }
-            result = insert(raw, below: parent ?? 0, in: result)
+            let parents = owner.map { owner in flatten(result).filter { $0.isInteractive && canBeOwner($0, owner) } } ?? []
+            result = insert(raw, below: parents.count == 1 ? parents[0].index : 0, in: result)
         }
         return result
+    }
+
+    /// Two controls with the same name can overlap, and only the identifier tells them apart.
+    private static func canBeOwner(_ node: Node, _ owner: Node) -> Bool {
+        isSame(node, owner)
+            && (node.identifier.isEmpty || owner.identifier.isEmpty || node.identifier == owner.identifier)
     }
 
     /// `parent` is the index of an element in `flatten(tree)`.

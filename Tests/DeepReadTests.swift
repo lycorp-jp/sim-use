@@ -42,9 +42,10 @@ struct DeepReadTests {
     private func open(_ page: String, udid: String) async throws {
         if page == "com.apple.Maps" {
             // On a new simulator, permission prompts and a page about notifications cover the map.
-            // The page comes only when Maps starts for the first time.
+            // The page comes only when Maps starts for the first time. With the location, the dot
+            // of the user is one more sign, and it comes only after some time.
             for service in ["location", "contacts"] {
-                _ = try await CommandRunner.run("xcrun simctl privacy \(udid) grant \(service) \(page)")
+                _ = try await CommandRunner.run("xcrun simctl privacy \(udid) revoke \(service) \(page)")
             }
             try await start(page, udid: udid)
         }

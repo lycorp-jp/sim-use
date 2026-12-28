@@ -223,6 +223,24 @@ struct DeepReadMergeTests {
         #expect(parent(of: "Next Month", in: tree) == "Month")
     }
 
+    // The control in front has the name of the owner, and the hit-test returns it.
+    @Test("of two overlapping controls with one name, only the identifier shows the owner", arguments: [true, false])
+    func twoOwners(haveIdentifiers: Bool) async {
+        func month(_ x: Double, _ id: String) -> [String: Any] {
+            var raw = node("AXButton", "Month", x, 100, 300, 40)
+            if haveIdentifiers { raw["AXUniqueId"] = id }
+            return raw
+        }
+        let back = month(10, "back"), front = month(60, "front"), next = node("AXButton", "Next", 200, 100, 40, 40)
+        for controls in [[back, front], [front, back]] {
+            let (tree, _) = await merge(app(controls), app([with([next], in: back), front]), screen: [back, next, front])
+            let nodes = DeepRead.flatten(tree)
+            let parent = nodes.first { $0.label == "Next" }?.parent.map { nodes[$0] }
+            #expect(parent?.label == (haveIdentifiers ? "Month" : "App"))
+            #expect(parent?.identifier == (haveIdentifiers ? "back" : ""))
+        }
+    }
+
     @Test("a part goes below its owner when both are new")
     func ownerIsNew() async {
         let title = node("AXStaticText", "Title", 20, 20, 100, 20)

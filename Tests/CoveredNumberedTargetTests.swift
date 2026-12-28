@@ -91,6 +91,15 @@ struct CoveredNumberedTargetTests {
         await #expect(throws: CoveredTargetError.self) { try await tap("Next Month", in: [month, tabBar], hit: hoard) }
     }
 
+    @Test("A button in a control is refused behind another control with the name of that control", arguments: [true, false])
+    func partBehindSameName(isBelowOwner: Bool) async {
+        let next = Node(type: "Button", label: "Next", frame: (200, 100, 40, 40))
+        let back = Node(type: "Button", label: "Month", id: "back", frame: (10, 100, 300, 40), children: isBelowOwner ? [next] : [])
+        let front = Node(type: "Button", label: "Month", id: "front", frame: (60, 100, 300, 40))
+        let screen = [back, front] + (isBelowOwner ? [] : [next])
+        await #expect(throws: CoveredTargetError.self) { try await tap("Next", in: screen, hit: front) }
+    }
+
     @Test("A field behind an input suggestion is refused")
     func suggestionOverField() async {
         let suggestion = Node(type: "Button", label: "demo.invalid", id: "demo.invalid", frame: (120, 457, 270.5, 41))
