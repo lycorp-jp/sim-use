@@ -26,6 +26,9 @@ struct KeyboardState: SimUseExecutableCommand {
         software-keyboard buttons. Use this for keyboard-dependent UI checks.
         On iOS Simulator, Paste works in either keyboard mode and needs no visibility probe.
 
+        On a physical device, hidden means no software keyboard was detected.
+        Device Hub can hide it. This does not say whether a field has focus.
+
         Text output:
           soft     # software keyboard visible
           hidden   # no software keyboard detected
@@ -77,11 +80,11 @@ struct KeyboardState: SimUseExecutableCommand {
                 imePackage: state.imePackage
             )
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "keyboard-state",
-                reason: "the accessibility audit channel does not report keyboard visibility.",
-                alternative: "Re-run `sim-use ui` and inspect the outline for the state change you expect instead."
-            )
+            let elements = try await DeviceText.screen(device.resolved, verb: "keyboard-state")
+            let state = SoftKeyboardDetector.classify(elements: elements)
+            return ExecutionResult(
+                platform: "ios", visible: state.visible, chromeKeyCount: state.chromeKeyCount,
+                letterKeyCount: state.letterKeyCount, idChromeCount: state.idChromeCount, globeSeen: state.globeSeen)
         case .iOSSim, .none:
             let sub = makeIOSSubcommand()
             return try await sub.execute()

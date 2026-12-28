@@ -11,6 +11,7 @@ public struct DeviceInputRequest: Codable, Equatable, Sendable {
         /// and ends at `radius * scale`.
         case pinch(center: DevicePoint, radius: Double, scale: Double, duration: Double)
         case home
+        case keyboard(DeviceKeyboard)
     }
 
     public let udid: String
@@ -27,7 +28,7 @@ public struct DeviceInputRequest: Codable, Equatable, Sendable {
         case .swipe(let start, let end, _, _): [start, end]
         case .pinch(let center, let radius, let scale, _):
             [center.x - radius * max(1, scale), center.x + radius * max(1, scale)].map { DevicePoint(x: $0, y: center.y) }
-        case .home: []
+        case .home, .keyboard: []
         }
     }
 }

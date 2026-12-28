@@ -1,5 +1,5 @@
 diff --git a/FBDeviceHID/DeviceHIDCommands.swift b/FBDeviceHID/DeviceHIDCommands.swift
-index 0c84bd90f..2978d22c5 100644
+index 0c84bd90f..037ffd33f 100644
 --- a/FBDeviceHID/DeviceHIDCommands.swift
 +++ b/FBDeviceHID/DeviceHIDCommands.swift
 @@ -14,6 +14,7 @@ internal import IDBConcurrency
@@ -10,7 +10,7 @@ index 0c84bd90f..2978d22c5 100644
      var operationID: UUID?
      var operation: DeviceHIDOperation?
      var cancelled = false
-@@ -46,8 +47,17 @@ public final class DeviceHIDCommands: Sendable {
+@@ -46,8 +47,22 @@ public final class DeviceHIDCommands: Sendable {
    private let orientationTool: DeviceOrientationTool
    private let prepareLive: @Sendable (String) async throws -> DeviceHIDLivePreparation
  
@@ -20,7 +20,12 @@ index 0c84bd90f..2978d22c5 100644
 +    self.init(
 +      device: nil, udid: udid,
 +      prepareTouch: { try await DeviceHIDPreparation.prepare(udid: $0, sequence: $1, review: review) },
-+      prepareButton: { try await DeviceHIDPreparation.prepare(udid: $0, button: $1, duration: $2, review: review) })
++      prepareButton: { try await DeviceHIDPreparation.prepare(udid: $0, button: $1, duration: $2, review: review) },
++      prepareKeyboard: { udid, sequence in
++        let identifier = try await DeviceHIDPreparation.prepareIdentity(
++          udid: udid, on: HostSubprocessLauncher(), queryTimeout: 10, temporaryRoot: FileManager.default.temporaryDirectory, review: review)
++        return DeviceHIDPreparedKeyboard(deviceIdentifier: identifier, sequence: sequence)
++      })
 +  }
 +
    init(
@@ -29,7 +34,7 @@ index 0c84bd90f..2978d22c5 100644
      checkRuntime: @escaping @Sendable () async throws -> Void = { try await DeviceHIDRuntime.checkAsync() },
      checkKeyboardRuntime: @escaping @Sendable () async throws -> Void = { try await DeviceHIDRuntime.checkAsync(work: { try DeviceHIDRuntime.check(keyboard: true) }) },
      makeTransport: @escaping @Sendable (UUID) -> DeviceHIDTransport = { DeviceHIDTransport(deviceIdentifier: $0) },
-@@ -62,8 +72,8 @@ public final class DeviceHIDCommands: Sendable {
+@@ -62,8 +77,8 @@ public final class DeviceHIDCommands: Sendable {
      orientationTool: DeviceOrientationTool = DeviceOrientationTool(),
      prepareLive: @escaping @Sendable (String) async throws -> DeviceHIDLivePreparation = { try await DeviceHIDPreparation.prepareLive(udid: $0) }
    ) {
@@ -40,7 +45,7 @@ index 0c84bd90f..2978d22c5 100644
      self.checkRuntime = checkRuntime
      self.checkKeyboardRuntime = checkKeyboardRuntime
      self.makeTransport = makeTransport
-@@ -228,23 +238,23 @@ public final class DeviceHIDCommands: Sendable {
+@@ -228,23 +243,23 @@ public final class DeviceHIDCommands: Sendable {
  
    private func admit() throws -> (UUID, String) {
      let id = UUID()
@@ -70,7 +75,7 @@ index 0c84bd90f..2978d22c5 100644
    }
  
    private func retire(_ id: UUID) {
-@@ -299,6 +309,8 @@ public final class DeviceHIDCommands: Sendable {
+@@ -299,6 +314,8 @@ public final class DeviceHIDCommands: Sendable {
        let operation = DeviceHIDOperation(
          transport: transport,
          input: prepared,
@@ -133,7 +138,7 @@ index af33bdce7..53a93753d 100644
      advance()
    }
 diff --git a/FBDeviceHID/DeviceHIDPreparation.swift b/FBDeviceHID/DeviceHIDPreparation.swift
-index a4b5b17ad..8c3183c8b 100644
+index a4b5b17ad..907df67ca 100644
 --- a/FBDeviceHID/DeviceHIDPreparation.swift
 +++ b/FBDeviceHID/DeviceHIDPreparation.swift
 @@ -17,21 +17,27 @@ struct DeviceHIDPreparedTap: Sendable {
@@ -166,7 +171,18 @@ index a4b5b17ad..8c3183c8b 100644
      let prepared = try decodeButton(details: snapshot.details, udid: udid, button: button, duration: duration)
      try Task.checkCancellation()
      return prepared
-@@ -205,6 +211,7 @@ enum DeviceHIDPreparation {
+@@ -46,8 +52,9 @@ enum DeviceHIDPreparation {
+     return DeviceHIDPreparedButton(deviceIdentifier: identifier, button: button, duration: duration)
+   }
+ 
+-  static func prepareIdentity(udid: String, on launcher: any SubprocessLauncher, queryTimeout: TimeInterval, temporaryRoot: URL) async throws -> UUID {
++  static func prepareIdentity(udid: String, on launcher: any SubprocessLauncher, queryTimeout: TimeInterval, temporaryRoot: URL, review: DeviceHIDReview? = nil) async throws -> UUID {
+     let snapshot = try await snapshot(udid: udid, on: launcher, queryTimeout: queryTimeout, temporaryRoot: temporaryRoot, includeDisplays: false)
++    try await review?(snapshot.details, snapshot.displays)
+     let details = try JSONDecoder().decode(Details.self, from: snapshot.details)
+     let identifier = try validate(details: details, udid: udid)
+     try Task.checkCancellation()
+@@ -205,6 +212,7 @@ enum DeviceHIDPreparation {
      let height: Double
      let scale: Double
      let rotation: DeviceHIDDisplaySnapshot.Rotation
@@ -174,7 +190,7 @@ index a4b5b17ad..8c3183c8b 100644
  
      func normalize(_ point: CGPoint) throws -> CGPoint {
        let x = Double(point.x)
-@@ -214,6 +221,17 @@ enum DeviceHIDPreparation {
+@@ -214,6 +222,17 @@ enum DeviceHIDPreparation {
        guard x.isFinite, y.isFinite, x >= 0, y >= 0, x <= pointWidth, y <= pointHeight else {
          throw DeviceHIDError.preparationFailed("Touch coordinates must be inside the oriented display's point bounds")
        }
@@ -192,7 +208,7 @@ index a4b5b17ad..8c3183c8b 100644
        switch rotation {
        case .upright: return CGPoint(x: x * scale / width, y: y * scale / height)
        case .upsideDown: return CGPoint(x: 1 - x * scale / width, y: 1 - y * scale / height)
-@@ -247,7 +265,11 @@ enum DeviceHIDPreparation {
+@@ -247,7 +266,11 @@ enum DeviceHIDPreparation {
        orientation: displayOrientation(displays.result.orientation.currentDeviceOrientation),
        nonFlatOrientation: displayOrientation(displays.result.orientation.currentDeviceNonFlatOrientation))
      let primary = try snapshot.primaryDisplay()
@@ -205,7 +221,7 @@ index a4b5b17ad..8c3183c8b 100644
    }
  
    private static func displayOrientation(_ value: String) -> DeviceHIDDisplaySnapshot.Orientation {
-@@ -269,8 +291,8 @@ enum DeviceHIDPreparation {
+@@ -269,8 +292,8 @@ enum DeviceHIDPreparation {
      let identifier = details.result.identifier
      try details.info.validate(command: "details", udid: udid, identifier: identifier)
      let hardware = details.result.properties.hardware

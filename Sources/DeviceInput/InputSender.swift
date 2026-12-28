@@ -65,6 +65,15 @@ struct InputSender {
                 start.x, yStart: start.y, xEnd: end.x, yEnd: end.y, delta: max(delta, distance / 125), duration: duration))
         case .pinch(let center, let radius, let scale, let duration):
             try await hid.touch(.pinch(x: center.x, y: center.y, scale: scale, duration: duration, radius: radius))
+        case .keyboard(let keyboard):
+            let events = keyboard.events.map { event -> DeviceHIDKeyEvent in
+                switch event {
+                case .down(let key): .down(key)
+                case .up(let key): .up(key)
+                case .delay(let milliseconds): .delay(Double(milliseconds) / 1000)
+                }
+            }
+            try await hid.keys(DeviceHIDKeySequence(events))
         case .home:
             try await hid.button(.home)
         }

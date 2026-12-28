@@ -89,6 +89,11 @@ struct E2EChangedPlanTests {
             android: "nothing to run"
         ),
         (
+            files: "Sources/SimUse/Commands/DeviceText.swift Tests/IOSDeviceTextE2ETests.swift Playgrounds/iOS/SimUsePlayground/Views/DeviceTextView.swift",
+            ios: "nothing to run",
+            android: "nothing to run"
+        ),
+        (
             files: "Sources/NewModule/Unknown.swift",
             ios: "full run",
             android: "full run"

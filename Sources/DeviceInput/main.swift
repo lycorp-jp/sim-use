@@ -9,7 +9,7 @@
 //
 //    version          Confirm that both programs come from the same build.
 //    check            Report if this Mac can send input to a physical device.
-//    send <request>   Send the input of one DeviceInputRequest, as JSON.
+//    send -           Read one DeviceInputRequest as JSON from stdin.
 //    serve <udid> <identity>
 //                     Stay, and send the inputs that sim-use gives over the
 //                     socket of a DaemonServer. See InputServer.swift.
@@ -41,7 +41,7 @@ func fail(_ code: DeviceInputFailure.Code, _ message: String) -> Never {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-let usage = "Usage: sim-use-device-input <sim-use version> <version|check|send <request>|serve <udid> <identity>>"
+let usage = "Usage: sim-use-device-input <sim-use version> <version|check|send -|serve <udid> <identity>>"
 guard arguments.count >= 2 else { fail(.usage, usage) }
 // Before anything else: a different version can have a different request format.
 guard arguments[0] == DeviceInputProtocol.version else {
@@ -73,7 +73,8 @@ case ("check", 2):
         finish(DeviceInputReply(failure: error, coreDevice: coreDeviceVersion()))
     }
 case ("send", 3):
-    guard let request = try? JSONDecoder().decode(DeviceInputRequest.self, from: Data(arguments[2].utf8)) else {
+    guard arguments[2] == "-", let input = try? FileHandle.standardInput.readToEnd(),
+          let request = try? JSONDecoder().decode(DeviceInputRequest.self, from: input) else {
         fail(.usage, "The request is not a DeviceInputRequest.")
     }
     do {

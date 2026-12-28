@@ -274,6 +274,17 @@ struct IOSDeviceManualE2ETests {
         #expect(try await E2E.refusal("tap -x 200 -y 400").code == "device_locked")
         #expect(try await E2E.refusal("tap '#record-me'").code == "device_locked")
         #expect(try await E2E.refusal("button home").code == "device_locked")
+        #expect(try await E2E.refusal("type Hello123").code == "device_locked")
+        // The top-level command refuses at the screen read. Check the
+        // independent gate in idb, too, without going through that read.
+        let helper = URL(fileURLWithPath: try TestHelpers.getSimUsePath())
+            .deletingLastPathComponent().appendingPathComponent("sim-use-device-input")
+        let request = DeviceInputRequest(udid: try E2E.variable("DEVICE_UDID"), input: .keyboard(.type([.init(usage: 27, shift: false)])))
+        let payload = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+        let result = try await CommandRunner.run(
+            "printf '%s' '\(payload)' | '\(helper.path)' '\(DeviceInputProtocol.version)' send - 2>/dev/null", allowFailure: true)
+        #expect(result.exitCode != 0)
+        #expect(try JSONDecoder().decode(DeviceInputReply.self, from: Data(result.output.utf8)).failure?.code == .deviceLocked)
         try ask("Unlock the device, and leave the Playground in front.")
         try await E2E.waitUntil("the device is unlocked", timeout: 60) { try await !isLocked() }
         try await Task.sleep(for: .seconds(3))

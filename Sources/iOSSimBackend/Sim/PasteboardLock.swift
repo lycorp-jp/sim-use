@@ -5,12 +5,12 @@ import SimUseCore
 
 /// Per-host cooperation across per-device daemons. Other applications can still
 /// change the shared clipboard; exact readback is checked again before Paste.
-final class PasteboardLock: Sendable {
+package final class PasteboardLock: Sendable {
     private let fd: Int32
     private init(fd: Int32) { self.fd = fd }
     deinit { Darwin.close(fd) }
 
-    static func acquire(directory: URL? = nil, timeout: TimeInterval = 30) async throws -> PasteboardLock {
+    package static func acquire(directory: URL? = nil, timeout: TimeInterval = 30) async throws -> PasteboardLock {
         let paths = DaemonPaths(udid: "pasteboard", baseDirectory: directory)
         try paths.ensureBaseDirectory()
         let path = paths.baseDirectory.appendingPathComponent("pasteboard.lock").path
