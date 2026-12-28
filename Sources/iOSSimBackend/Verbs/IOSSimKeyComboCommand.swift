@@ -33,7 +33,11 @@ public struct IOSSimKeyComboCommand: SimUseExecutableCommand {
         """
     )
 
-    @OptionGroup package var keys: KeyComboOptions
+    @Option(name: .customLong("modifiers"), help: "Comma-separated list of modifier keycodes to hold (0-255).")
+    public var modifiersString: String
+
+    @Option(name: .customLong("key"), help: "The HID keycode to press while modifiers are held (0-255).")
+    public var key: Int
 
     @OptionGroup public var device: DeviceOptions
 
@@ -57,12 +61,20 @@ public struct IOSSimKeyComboCommand: SimUseExecutableCommand {
 
     public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
 
+    var action: HIDKeyAction {
+        get throws { try KeyComboOptions.makeAction(modifiersString: modifiersString, key: key) }
+    }
+
+    public static func validateOptions(modifiersString: String, key: Int) throws {
+        try SimulatorKeyboard.validate(KeyComboOptions.makeAction(modifiersString: modifiersString, key: key))
+    }
+
     public func validate() throws {
-        try SimulatorKeyboard.validate(keys.action)
+        try SimulatorKeyboard.validate(action)
     }
 
     public func execute() async throws -> ExecutionResult {
-        try await SimulatorKeyboard.perform(keys.action, udid: device.resolved)
+        try await SimulatorKeyboard.perform(action, udid: device.resolved)
         return ExecutionResult()
     }
 }

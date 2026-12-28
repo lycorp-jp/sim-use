@@ -28,7 +28,11 @@ public struct IOSSimKeyCommand: SimUseExecutableCommand {
         """
     )
 
-    @OptionGroup package var keys: KeyOptions
+    @Argument(help: "The HID keycode to press (0-255).")
+    public var keycode: Int
+
+    @Option(name: .customLong("duration"), help: "Duration to hold the key in seconds (optional).")
+    public var duration: Double?
 
     @OptionGroup public var device: DeviceOptions
 
@@ -55,12 +59,20 @@ public struct IOSSimKeyCommand: SimUseExecutableCommand {
 
     public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
 
+    var action: HIDKeyAction {
+        get throws { try KeyOptions.makeAction(keycode: keycode, duration: duration) }
+    }
+
+    public static func validateOptions(keycode: Int, duration: Double?) throws {
+        try SimulatorKeyboard.validate(KeyOptions.makeAction(keycode: keycode, duration: duration))
+    }
+
     public func validate() throws {
-        try SimulatorKeyboard.validate(keys.action)
+        try SimulatorKeyboard.validate(action)
     }
 
     public func execute() async throws -> ExecutionResult {
-        try await SimulatorKeyboard.perform(keys.action, udid: device.resolved)
+        try await SimulatorKeyboard.perform(action, udid: device.resolved)
         return ExecutionResult()
     }
 }

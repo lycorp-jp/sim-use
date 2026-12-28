@@ -20,7 +20,11 @@ public struct IOSSimKeySequenceCommand: SimUseExecutableCommand {
         """
     )
 
-    @OptionGroup package var keys: KeySequenceOptions
+    @Option(name: .customLong("keycodes"), help: "Comma-separated list of HID keycodes to press in sequence.")
+    public var keycodesString: String
+
+    @Option(name: .customLong("delay"), help: "Delay between key presses in seconds (default: 0.1).")
+    public var delay: Double?
 
     @OptionGroup public var device: DeviceOptions
 
@@ -44,12 +48,20 @@ public struct IOSSimKeySequenceCommand: SimUseExecutableCommand {
 
     public func format(_ result: ExecutionResult) -> CommandOutput { .empty }
 
+    var action: HIDKeyAction {
+        get throws { try KeySequenceOptions.makeAction(keycodesString: keycodesString, delay: delay) }
+    }
+
+    public static func validateOptions(keycodesString: String, delay: Double?) throws {
+        try SimulatorKeyboard.validate(KeySequenceOptions.makeAction(keycodesString: keycodesString, delay: delay))
+    }
+
     public func validate() throws {
-        try SimulatorKeyboard.validate(keys.action)
+        try SimulatorKeyboard.validate(action)
     }
 
     public func execute() async throws -> ExecutionResult {
-        try await SimulatorKeyboard.perform(keys.action, udid: device.resolved)
+        try await SimulatorKeyboard.perform(action, udid: device.resolved)
         return ExecutionResult()
     }
 }

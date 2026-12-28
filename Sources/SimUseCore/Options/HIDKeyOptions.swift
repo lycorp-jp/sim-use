@@ -28,13 +28,15 @@ package struct KeyOptions: HIDKeyOptions {
     package init() {}
 
     package var action: HIDKeyAction {
-        get throws {
-            guard (0...255).contains(keycode) else { throw ValidationError("Keycode must be between 0 and 255.") }
-            if let duration, !duration.isFinite || duration <= 0 {
-                throw ValidationError("Duration must be greater than 0 and finite.")
-            }
-            return .key(keycode, duration: duration)
+        get throws { try Self.makeAction(keycode: keycode, duration: duration) }
+    }
+
+    package static func makeAction(keycode: Int, duration: Double?) throws -> HIDKeyAction {
+        guard (0...255).contains(keycode) else { throw ValidationError("Keycode must be between 0 and 255.") }
+        if let duration, !duration.isFinite || duration <= 0 {
+            throw ValidationError("Duration must be greater than 0 and finite.")
         }
+        return .key(keycode, duration: duration)
     }
 }
 
@@ -51,11 +53,13 @@ package struct KeyComboOptions: HIDKeyOptions {
     package init() {}
 
     package var action: HIDKeyAction {
-        get throws {
-            let modifiers = try parseKeycodes(modifiersString, fieldName: "modifier keycodes")
-            guard (0...255).contains(key) else { throw ValidationError("Key must be between 0 and 255.") }
-            return .combo(modifiers: modifiers, key: key)
-        }
+        get throws { try Self.makeAction(modifiersString: modifiersString, key: key) }
+    }
+
+    package static func makeAction(modifiersString: String, key: Int) throws -> HIDKeyAction {
+        let modifiers = try parseKeycodes(modifiersString, fieldName: "modifier keycodes")
+        guard (0...255).contains(key) else { throw ValidationError("Key must be between 0 and 255.") }
+        return .combo(modifiers: modifiers, key: key)
     }
 }
 
@@ -72,12 +76,14 @@ package struct KeySequenceOptions: HIDKeyOptions {
     package init() {}
 
     package var action: HIDKeyAction {
-        get throws {
-            let codes = try parseKeycodes(keycodesString, fieldName: "keycodes")
-            let seconds = delay ?? 0.1
-            guard seconds.isFinite, seconds >= 0 else { throw ValidationError("Delay must be non-negative and finite.") }
-            return .sequence(codes, delay: seconds)
-        }
+        get throws { try Self.makeAction(keycodesString: keycodesString, delay: delay) }
+    }
+
+    package static func makeAction(keycodesString: String, delay: Double?) throws -> HIDKeyAction {
+        let codes = try parseKeycodes(keycodesString, fieldName: "keycodes")
+        let seconds = delay ?? 0.1
+        guard seconds.isFinite, seconds >= 0 else { throw ValidationError("Delay must be non-negative and finite.") }
+        return .sequence(codes, delay: seconds)
     }
 }
 
