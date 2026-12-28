@@ -23,9 +23,30 @@ public enum IOSDeviceInput {
         let helper = Bundle.main.executableURL?.resolvingSymlinksInPath()
             .deletingLastPathComponent().appendingPathComponent("sim-use-device-input")
         let isResident = ProcessInfo.processInfo.environment["SIM_USE_NO_DAEMON"] != "1"
-        return try await send(
-            DeviceInputRequest(udid: udid, input: input), helper: helper,
-            residentDirectory: isResident ? DaemonPaths.defaultBaseDirectory : nil)
+        return try await confirmed(DeviceInputRequest(udid: udid, input: input), appSize: {
+            try await DeviceScreenReader.frontAppSize(of: udid)
+        }, send: {
+            try await send($0, helper: helper, residentDirectory: isResident ? DaemonPaths.defaultBaseDirectory : nil)
+        })
+    }
+
+    /// The helper cannot read the app in front, and only an uncertain orientation needs it.
+    static func confirmed(
+        _ request: DeviceInputRequest, appSize: () async throws -> DeviceSize,
+        send: (DeviceInputRequest) async throws -> CommandAdvisory?
+    ) async throws -> CommandAdvisory? {
+        do {
+            return try await send(request)
+        } catch let error as IOSDeviceInputError where error.failure.code == .orientationUnconfirmed {
+            var request = request
+            do {
+                request.frontAppSize = try await appSize()
+            } catch {
+                throw IOSDeviceInputError(.staleOrientation(
+                    "The reported orientation of the screen can be old, and the size of the app in front could not be read"))
+            }
+            return try await send(request)
+        }
     }
 
     /// - Parameter residentDirectory: The place of the socket of the helper that

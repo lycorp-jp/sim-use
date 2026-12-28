@@ -644,6 +644,25 @@ struct DeviceScreenReaderTests {
         }
         #expect(try code(CoordinatePair(x: 431, y: 1), state().screen) == "point_off_screen")
         #expect(try code(CoordinatePair(x: 1, y: 1), state(display: "rot270", device: "portrait", isPad: true).screen) == "stale_orientation")
+        #expect(try code(CoordinatePair(x: 1, y: 1), state(display: "rot180", device: "portraitUpsideDown", isPad: true).screen) == "stale_orientation")
+    }
+
+    @Test("an orientation that the app in front does not have is not used and not told", .timeLimit(.minutes(1)), arguments: [false, true])
+    func oldOrientation(isOld: Bool) async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2]), 2: ("Buy", [])]
+        device.frames = [1: isOld ? CGRect(x: 0, y: 0, width: 834, height: 1194) : CGRect(x: 0, y: 0, width: 1194, height: 834)]
+        let screen = try screen(device, state: state(display: "rot180", device: "portraitUpsideDown", isPad: true))
+        try await screen.session { session in
+            #expect(try await session.snapshot().orientation == (isOld ? nil : .landscapeLeft))
+            if isOld {
+                await #expect { _ = try await session.element(at: CoordinatePair(x: 1, y: 1)) } throws: {
+                    ($0 as? DeviceReadError)?.code == "stale_orientation"
+                }
+            } else {
+                _ = try await session.element(at: CoordinatePair(x: 1, y: 1))
+            }
+        }
     }
 
     @Test("the result has the same shape as that of a simulator")

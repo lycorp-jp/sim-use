@@ -959,7 +959,7 @@ If a check fails before the first input, the command sends no keys or touches. W
 |---|---|
 | `device_locked` | The device is locked. |
 | `device_not_wired` | The device is not connected by cable. |
-| `stale_orientation` | An iPad reports two opposite orientations, which can occur after a turn by 180 degrees. The input could go to the opposite point. Turn the device by 90 degrees and back. |
+| `stale_orientation` | The device reports an orientation of its screen that does not agree with the device or with the app in front. This can occur on an iPad after a turn by 180 degrees, or after fast turns. The input could go to a wrong point. The `hint` says how to recover. |
 | `point_off_screen` | A point is outside the screen. |
 | `target_not_at_point` | A different element is at the touch point of the element. |
 | `web_page_incomplete` | Not all elements of a web page could be checked, so `tap` on an element could choose the wrong one of two with the same name. Tap again, or use `tap --point`. |

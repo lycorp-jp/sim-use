@@ -87,6 +87,32 @@ struct IOSDeviceInputTests {
         #expect(json == #"{"code":"\#(code)","error":"M","hint":"H","ok":false}"#)
     }
 
+    @Test("only an uncertain orientation needs the size of the app, and nothing is sent without it")
+    func confirmation() async throws {
+        struct Gone: Error {}
+        let tap = DeviceInputRequest(udid: "u", input: .tap(DevicePoint(x: 1, y: 2), hold: nil))
+        let size = DeviceSize(width: 834, height: 1194)
+        /// Returns the requests to the helper, and the code of the error.
+        func run(_ first: DeviceInputFailure.Code?, appSize: @escaping () throws -> DeviceSize) async -> ([DeviceInputRequest], String?) {
+            var sent: [DeviceInputRequest] = []
+            do {
+                _ = try await IOSDeviceInput.confirmed(tap, appSize: { try appSize() }, send: {
+                    sent.append($0)
+                    if let first, sent.count == 1 { throw IOSDeviceInputError(DeviceInputFailure(first, "M")) }
+                    return nil
+                })
+                return (sent, nil)
+            } catch {
+                return (sent, (error as? IOSDeviceInputError)?.code)
+            }
+        }
+        func noRead() throws -> DeviceSize { Issue.record("The app was read."); throw Gone() }
+        #expect(await run(nil, appSize: noRead) == ([tap], nil))
+        #expect(await run(.outcomeUnknown, appSize: noRead) == ([tap], "outcome_unknown"))
+        #expect(await run(.orientationUnconfirmed) { size } == ([tap, DeviceInputRequest(udid: "u", input: tap.input, frontAppSize: size)], nil))
+        #expect(await run(.orientationUnconfirmed) { throw Gone() } == ([tap], "stale_orientation"))
+    }
+
     @Test("a mixed installation tells how to repair it")
     func mismatch() async throws {
         let error = try #require(await failure(

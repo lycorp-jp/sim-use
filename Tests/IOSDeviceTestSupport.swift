@@ -238,6 +238,18 @@ enum IOSDeviceE2E {
         }
         // The end of the rotation animation.
         try await Task.sleep(for: .seconds(1))
+        guard !atOnce, try await !hasCorrectDisplay() else { return }
+        // The display stayed behind, and each point would be refused.
+        try await devicectl("device orientation set faceUp")
+        try await waitUntil("the display follows the Playground") { try await hasCorrectDisplay() }
+    }
+
+    /// Compares the size of the display with that of the Playground.
+    static func hasCorrectDisplay() async throws -> Bool {
+        func info(_ name: String) async throws -> Data { Data(try await devicectl("device info \(name) --json-output -").utf8) }
+        let state = try await DeviceState(details: info("details"), displays: info("displays"), lockState: info("lockState"))
+        let size = try await interface().size
+        return state.screen?.isCertain(appSize: DeviceSize(width: size[0], height: size[1])) == true
     }
 
     // MARK: Waiting

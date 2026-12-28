@@ -38,11 +38,9 @@ read. A refusal sends nothing. Each has its own `code`:
 | --- | --- |
 | `device_locked` | CoreDevice accepts input for a locked device and reports success. |
 | `device_not_wired` | CoreDevice changes to Wi-Fi without a message. When the cable was removed, 2 of 24 taps got lost and all were reported as sent. |
-| `stale_orientation` | After a turn by 180 degrees with `devicectl device orientation set`, an iPad often keeps the old orientation of its display. idb then sends the touch to the opposite point. The orientation of the device was always correct, so the two are compared. |
+| `stale_orientation` | An iPad can report an old orientation of its display after a turn. idb then sends the touch to another point. See [005-stale-orientation.md](005-stale-orientation.md). |
 | `point_off_screen` | A pixel position is the usual mistake. The hint has the scale. |
 
-- The orientation check is only for an iPad. An iPhone that was turned by hand
-  was always correct, and with the rotation lock on, a difference is normal.
 - After an input, the helper reads the connection again. If it changed, the
   result is `outcome_unknown`.
 - The helper stays for 0.5 s after an input. CoreDevice drops an input that is
@@ -132,7 +130,7 @@ the orientation.
 The Playground scene `baseline-touch-record` records the touches that UIKit
 receives. The tests compare these with the points that were sent, and never
 trust sim-use for the result. They cover the four orientations of an iPad, the
-hold time, a swipe, Home, a point from a screenshot, and half turns, where a
+hold time, a swipe, Home, a point from a screenshot, and fast turns, where a
 tap must arrive at its point or be refused.
 
 `make e2e-device ARGS=--manual` adds the cases that need a person: lock, a turn
