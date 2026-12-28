@@ -6,7 +6,7 @@ import SimUseCore
 /// asked who is at that point before the touch is sent.
 public struct TouchTarget {
     public let element: AccessibilityElement
-    public let point: CoordinatePair
+    public private(set) var point: CoordinatePair
     public let advisory: CommandAdvisory?
     private let isChosenByValue: Bool
 
@@ -64,7 +64,66 @@ public struct TouchTarget {
         }
         let target = try TouchTarget(element, touch: touch)
         try OffScreenTargetError.check(match, point: (Int(target.point.x.rounded()), Int(target.point.y.rounded())), screen: live.screen)
-        return (target, try target.check(hit: try await hitTest(target.point)))
+        return try await target.confirmed(hitTest: hitTest)
+    }
+
+    /// The target with a point where a touch goes to the element. Throws when
+    /// there is none.
+    public func confirmed(
+        hitTest: (CoordinatePair) async throws -> AccessibilityElement?
+    ) async throws -> (target: TouchTarget, advisory: CommandAdvisory?) {
+        let hit = try await hitTest(point)
+        do {
+            return (self, try check(hit: hit))
+        } catch {
+            if let box = webBox, let hit = try await hitTest(box.point), Self.isSame(hit, element) {
+                return (box, try box.check(hit: hit))
+            }
+            guard let hit else { throw error }
+            if isTextOfWebBox(hit) { return (self, advisory) }
+            guard isInSearchBar(hit) else { throw error }
+            return (self, CommandAdvisory.merged([
+                advisory,
+                CommandAdvisory(
+                    kind: .outerControlAtPoint,
+                    message: "At the touch point of \(CoveredTarget.describe(element)) the device names only \(CoveredTarget.describe(hit)) around it. Check the result."),
+            ].compactMap { $0 }))
+        }
+    }
+
+    /// The frame of a web checkbox also has its text, and there can be a link
+    /// in the middle of that. The box itself is at the start.
+    private var webBox: TouchTarget? {
+        guard isWebBox, let frame = element.frame else { return nil }
+        var box = self
+        box.point = CoordinatePair(x: frame.x + min(frame.width, frame.height) / 2, y: point.y)
+        return box
+    }
+
+    private var isWebBox: Bool {
+        ["CheckBox", "RadioButton"].contains(element.type) && element.traits?.contains("WebContent") == true
+    }
+
+    /// A page can hide the box and draw its own. A touch on the text does the same.
+    private func isTextOfWebBox(_ hit: AccessibilityElement) -> Bool {
+        guard isWebBox, hit.type == "StaticText", hit.pid == element.pid, let text = hit.normalizedLabel else { return false }
+        // WebKit rounds the two frames in different ways.
+        return element.normalizedLabel?.contains(text) == true && Self.contains(element, hit, tolerance: 1)
+    }
+
+    /// Where a search bar hides its field, a hit test ends at the bar and does
+    /// not name the button in it. Do not accept other elements: the frames do
+    /// not tell a button in an element from one behind it.
+    private func isInSearchBar(_ hit: AccessibilityElement) -> Bool {
+        element.type == "Button" && hit.pid == element.pid && Self.contains(hit, element)
+            && hit.traits.map { $0.contains("SearchField") || $0.contains("TextEntry") } == true
+    }
+
+    private static func contains(_ outer: AccessibilityElement, _ inner: AccessibilityElement, tolerance: Double = 0) -> Bool {
+        guard let outer = outer.frame, let inner = inner.frame else { return false }
+        return inner.x >= outer.x - tolerance && inner.y >= outer.y - tolerance
+            && inner.x + inner.width <= outer.x + outer.width + tolerance
+            && inner.y + inner.height <= outer.y + outer.height + tolerance
     }
 
     /// Throws when a touch at `point` goes to something else than the element
