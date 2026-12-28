@@ -134,7 +134,8 @@ struct PhysicalTap {
         switch target {
         case .query(let query):
             let found = try TouchTarget(roots: await read(), query: query, targeting: targeting, touch: touch)
-            return Choice(target: found, advisory: try found.check(hit: try await hitTest(found.point)), before: before)
+            let (target, advisory) = try await found.confirmed(hitTest: hitTest)
+            return Choice(target: target, advisory: advisory, before: before)
         case .numbered(let entry, let cached):
             if expectation != nil { _ = try await read() }
             let (found, advisory) = try await TouchTarget.numbered(entry, in: cached, touch: touch, hitTest: hitTest, read: read)

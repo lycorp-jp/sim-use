@@ -95,7 +95,8 @@ lists them.
    It also changed when a sheet, or a new element at the centre of one of the
    elements to add, is in the new tree.
 5. Do the normal hit-tests on the tree of step 4.
-6. Add the elements of step 3 that step 5 did not find.
+6. Add the elements of step 3 that step 5 did not find. Each one goes below the
+   nearest control that has it in the deeper tree ([001](001-parts-of-a-control.md)).
 
 | Decision | Options considered | Chosen because |
 | --- | --- | --- |

@@ -542,7 +542,7 @@ public enum DaemonClient {
         // Daemon stderr (incl. SimUseLogger output + SIM_USE_PERF timings) goes
         // into a per-UDID log file so users can inspect post-mortem.
         if !FileManager.default.fileExists(atPath: paths.logfileURL.path) {
-            FileManager.default.createFile(atPath: paths.logfileURL.path, contents: nil)
+            _ = FileManager.default.createFile(atPath: paths.logfileURL.path, contents: nil)
         }
         if let logHandle = try? FileHandle(forWritingTo: paths.logfileURL) {
             logHandle.seekToEndOfFile()

@@ -929,7 +929,7 @@ A device is addressed by UDID or ECID, and `--device` is optional only when exac
 
   * **`@N` names an element of the last `ui`, not a place.** When the element is still at its place, one question to the device is enough, so this form is the fastest. When it moved, the touch follows it. When it is gone, has another name, or the app started again, nothing is sent.
 
-  * **When another element is at the point**, for example a bar above the target, nothing is sent and the command fails with the `code` `target_not_at_point` and the name of that element. A cover that accessibility does not know, such as a plain dimmed view or the area around a floating bar, cannot be noticed: the touch goes to the cover.
+  * **When another element is at the point**, for example a bar above the target, nothing is sent and the command fails with the `code` `target_not_at_point` and the name of that element. A cover that accessibility does not know, such as a plain dimmed view or the area around a floating bar, cannot be noticed: the touch goes to the cover. For a button in a search bar, the device can name only the bar. The touch is sent, and the advisory `outer_control_at_point` says so.
   * **When the positions or the input are not available**, for example on an Intel Mac or on a version of iOS that was not verified, the element gets the accessibility action *Activate* and not a touch. The output then says so and gives the reason (advisory `activated_without_touch`). That action needs a development-signed app, and finds an element only by `#<id>`, `--label` or `--label-contains`. `sim-use ios-device tap` always uses it. `@N`, `--duration`, `--wait-timeout` and `--expect` need the positions, so they fail there. When the device fails during the read, for example because its connection closes, the command fails and sends nothing.
 
 ### After an action
@@ -999,7 +999,7 @@ If a check fails before the first input, the command sends no keys or touches. W
 
 ### Text on a physical device
 
-Tap the field first. The reader with positions must find **one enabled, focused text entry**. This also works in web pages that expose their fields. Keep the app and focus unchanged until the command ends. Do not run other input commands at the same time.
+Tap the field first. The app must have **one enabled, focused text entry**. `ui` does not always list it: some apps hide the field in another element, such as a search bar. Fields in web pages work too. Keep the app and focus unchanged until the command ends. Do not run other input commands at the same time.
 
 ```bash
 sim-use type 'Hello123!' --device "$UDID"
@@ -1007,12 +1007,12 @@ printf '%s' 'こんにちは 🌱' | sim-use paste --stdin --device "$UDID"
 sim-use keyboard-state --device "$UDID"  # soft or hidden
 ```
 
-* `type` accepts up to 1024 printable US ASCII characters. Each sequence holds 62 characters, with a character that needs Shift counting twice. The command validates the whole input first. If a sequence fails, it stops, checks how much arrived if possible and exits with an error. It never switches the device keyboard. Some non-English keyboards insert a space between letters and digits. Switch to an English keyboard on the device or use `paste`.
+* `type` accepts up to 1024 printable US ASCII characters. Each sequence holds 62 characters, with a character that needs Shift counting twice. The command validates the whole input first. If a sequence fails, it stops, checks how much arrived if possible and exits with an error. It never switches the device keyboard. Some non-English keyboards, such as Pinyin, insert spaces in the text. Switch to an English keyboard on the device or use `paste`.
 * `paste` writes UTF-8 text to the **device clipboard** and sends Command-V once. The clipboard can sync to your Mac and other devices. The old content is not restored, even on failure. Use the `devicectl` of Xcode 27 with pasteboard support. There is no `--replace`, menu or explicit target on a device. Both commands accept an argument, `--file` or `--stdin`.
 * If `paste_permission` reports a prompt, **Command-V has already been sent**. Check the prompt with `ui`. If you intend to allow it, `tap` the Allow Paste button, then read the field. Do not repeat `paste`.
 * `keyboard-state` detects software keys. Device Hub can hide them even when a field has focus.
 
-By default, the command reads the field again. With `--json`, `data.verification` is `matched` only for a complete insertion. A selection replacement, a placeholder, or an app that formats its value can prevent an exact comparison. `text_focus` means no keys were sent. For `text_mismatch` or `outcome_unknown`, inspect the field before any further input. Do not assume that a failure means nothing arrived.
+By default, the command reads the field again. With `--json`, `data.verification` is `matched` only for a complete insertion. A selection replacement or an app that formats its value can prevent an exact comparison. `text_focus` means no keys were sent. For `text_mismatch` or `outcome_unknown`, inspect the field before any further input. Do not assume that a failure means nothing arrived.
 
 `secure` (password), `unreadable_web` (missing value before or after input), `timeout` (the second read took over 5 seconds) and `skipped` (`--no-wait`) mean **sent, not verified**. They exit with success. Check the result yourself, including any paste prompt. The output does not include the text.
 
