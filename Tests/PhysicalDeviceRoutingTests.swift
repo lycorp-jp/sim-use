@@ -73,6 +73,18 @@ struct PhysicalDeviceRoutingTests {
         #expect(short.physicalFormRejection() == nil)
     }
 
+    @Test("a hold above the limit of the simulator also gives the limit of a physical device")
+    func touchDelayAboveEveryLimit() async throws {
+        let result = try await TestHelpers.runSimUseCommandAllowFailure("touch -x 1 -y 1 --down --up --delay 11 --device \(Self.physical)")
+        #expect(result.exitCode != 0)
+        #expect(result.output.contains("shorter than 5 seconds on a physical iOS device"), "\(result.output)")
+    }
+
+    @Test("the refusal of a split touch takes any coordinate", arguments: [(100.5, "101"), (1e20, "100000000000000000000")])
+    func splitTouchCoordinate(x: Double, text: String) {
+        #expect(SplitTouchRedirect.message(target: "Android", x: x, y: 1, udid: "U").contains("--x \(text) --y 1 "))
+    }
+
     @Test("touch refuses a split touch with the same text as on Android", arguments: ["--down", "--up"])
     func splitTouch(half: String) async throws {
         for (udid, target) in [(Self.physical, "physical iOS devices"), ("emulator-5554", "Android")] {
