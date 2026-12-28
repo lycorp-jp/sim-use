@@ -86,6 +86,7 @@ these steps:
 3. Accept only the element, or a part of it, in the same process. If the point
    has a different element, send nothing (`target_not_at_point`). An element
    that `--value` selected must still have the value (`target_changed`).
+   Two cases are below, under "Parts that a hit test does not name".
 4. End the session, and send the touch with the input helper of
    [067](../067-device-input-helper/002-coordinate-input.md).
 
@@ -97,6 +98,29 @@ finds the element again, and the screen can be different by then. `ui` only
 reads, so it uses the older service also after such a failure. `ios-device tap` always uses the accessibility action.
 
 `tap @N`, `wait` and the watch after an action are in [002](002-actions.md).
+
+### Parts that a hit test does not name
+
+Step 3 refused two controls that a person can tap. Measured on iPadOS 26.7.4
+and iOS 27.
+
+- **A button in a search bar.** When the bar is one element and its clear
+  button another one, `ui` lists both, but a hit test on the button gives the
+  bar. No attribute tells that they belong together. Accept a hit on an element
+  with the trait `SearchField` or `TextEntry` for a `Button` that is completely
+  in its frame, in the same process. The advisory `outer_control_at_point` names
+  the element that the device gave. Other elements stay refused: the frames do
+  not tell a button in an element from one behind it. If a button of a list is
+  behind a search bar, the touch opens the keyboard and does nothing else.
+- **A web checkbox or radio button.** Its frame includes its text, so its middle
+  is on that text, or on a link in it. Try the start of the frame, where the box
+  is, and touch there if the hit test gives the control. A page can hide the box
+  and draw its own. Then accept a hit on text that is a part of the name and in
+  the frame of the control. A link stays refused.
+
+A hit test on a web page does not notice the empty part of a cover: it gives
+what is behind it. This is the same for all elements of a page. When text of the
+cover is at the touch point, the tap is refused.
 
 ## Limits
 

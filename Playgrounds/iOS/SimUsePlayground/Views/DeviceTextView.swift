@@ -42,26 +42,30 @@ struct DeviceTextView: View {
 }
 
 /// A search bar that hides its text field: assistive technology sees one
-/// element with the text of the field. The field gets narrower when the clear
-/// button appears.
+/// element with the text of the field, and the clear button in front of it. The
+/// field gets narrower when the button appears.
 private struct HiddenField: UIViewRepresentable {
     let placeholder: String
     @Binding var text: String
 
-    func makeUIView(context: Context) -> SearchBar {
+    func makeUIView(context: Context) -> UIView {
         let bar = SearchBar()
         bar.field.placeholder = placeholder
         bar.field.text = text
         bar.onChange = { text = $0 }
-        return bar
+        let parent = UIView()
+        bar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        parent.addSubview(bar)
+        parent.accessibilityElements = [bar, bar.clear]
+        return parent
     }
 
-    func updateUIView(_ bar: SearchBar, context: Context) {}
+    func updateUIView(_ view: UIView, context: Context) {}
 
     final class SearchBar: UIView {
         let field = UITextField()
         var onChange: (String) -> Void = { _ in }
-        private let clear = UIButton(type: .close)
+        let clear = UIButton(type: .close)
 
         init() {
             super.init(frame: .zero)
@@ -70,6 +74,7 @@ private struct HiddenField: UIViewRepresentable {
             field.autocapitalizationType = .none
             field.keyboardType = .asciiCapable
             field.addAction(UIAction { [weak self] _ in self?.changed() }, for: .editingChanged)
+            clear.accessibilityLabel = "Clear"
             clear.addAction(UIAction { [weak self] _ in
                 self?.field.text = ""
                 self?.changed()

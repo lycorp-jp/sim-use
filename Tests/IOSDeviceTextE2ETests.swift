@@ -47,6 +47,15 @@ struct IOSDeviceTextE2ETests {
         #expect(try await E2E.run("ui").contains(#"\#(hidden ? "value=" : "")"\#(initial)abcdef""#))
     }
 
+    @Test("The clear button in a search bar gets the tap by its number")
+    func clearButton() async throws {
+        try await open("", initial: "abc", hidden: true)
+        #expect(try await !matches())
+        let line = try #require(try await E2E.run("ui").split(separator: "\n").first { $0.contains(#"Button  "Clear""#) })
+        #expect(try await E2E.run("tap '\(try #require(line.split(separator: " ").first))' --json").contains("outer_control_at_point"))
+        #expect(try await matches())
+    }
+
     @Test("--no-wait skips verification but the app still receives the input")
     func noWait() async throws {
         try await open("Hello123!")

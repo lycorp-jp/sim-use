@@ -56,6 +56,72 @@ struct TouchTargetTests {
         #expect(throws: TouchTargetError.self) { try target(.label("Info")).check(hit: element("Row")) }
     }
 
+    // MARK: Parts that the device does not name
+
+    /// Touches `name` where the device finds the first of `front` that is at the point.
+    private func touched(_ name: String, in children: String, front: [String]) async throws -> (point: CoordinatePair, advisory: CommandAdvisory?) {
+        let tree = #"[{"pid":100,"type":"Application","AXLabel":"Shop","frame":{"x":0,"y":0,"width":400,"height":800},"children":["# + children + "]}]"
+        let all = try roots(tree).flatMap { $0.flattened() }
+        let found = try TouchTarget(roots: roots(tree), query: .id(name), targeting: TapTargetingOptions.parse([]))
+        let (target, advisory) = try await found.confirmed { point in
+            front.lazy.compactMap { id in all.first { $0.AXUniqueId == id } }.first {
+                guard let frame = $0.frame else { return false }
+                return point.x >= frame.x && point.x <= frame.x + frame.width && point.y >= frame.y && point.y <= frame.y + frame.height
+            }
+        }
+        return (target.point, advisory)
+    }
+
+    private func node(_ id: String, _ type: String, _ traits: [String], label: String? = nil, _ frame: [Int], pid: Int = 100) -> String {
+        """
+        {"pid":\(pid),"type":"\(type)","AXUniqueId":"\(id)","AXLabel":"\(label ?? id)","enabled":true,"children":[],"traits":\(traits),
+         "frame":{"x":\(frame[0]),"y":\(frame[1]),"width":\(frame[2]),"height":\(frame[3])}}
+        """
+    }
+
+    @Test("a button in a search bar is touched, and one behind another large element is not")
+    func searchBar() async throws {
+        let button = node("clear", "Button", ["Button"], [348, 71, 20, 20])
+        for trait in ["SearchField", "TextEntry"] {
+            let bar = node("bar", "GenericElement", [trait], [47, 62, 331, 39])
+            let (point, advisory) = try await touched("clear", in: "\(bar),\(button)", front: ["bar", "clear"])
+            #expect(point == CoordinatePair(x: 358, y: 81))
+            #expect(advisory?.kind == .outerControlAtPoint)
+            #expect(advisory?.message.contains(#"GenericElement "bar""#) == true)
+        }
+        for front in [
+            node("bar", "GenericElement", ["Button"], [47, 62, 331, 39]),
+            node("bar", "GenericElement", ["SearchField"], [47, 75, 331, 39]),
+            node("bar", "GenericElement", ["SearchField"], [47, 62, 331, 39], pid: 101),
+        ] {
+            await #expect(throws: TouchTargetError.self) { try await touched("clear", in: "\(front),\(button)", front: ["bar", "clear"]) }
+        }
+        let text = node("clear", "StaticText", ["StaticText"], [348, 71, 20, 20])
+        let bar = node("bar", "GenericElement", ["SearchField"], [47, 62, 331, 39])
+        await #expect(throws: TouchTargetError.self) { try await touched("clear", in: "\(bar),\(text)", front: ["bar", "clear"]) }
+    }
+
+    @Test("a web checkbox is touched on its box, or on its own text", arguments: ["CheckBox", "RadioButton"])
+    func webCheckbox(type: String) async throws {
+        let web = "WebContent"
+        let box = node("box", type, [web], label: "I agree to the terms now", [28, 206, 222, 19])
+        let text = node("text", "StaticText", [web], label: "I agree to the", [48, 206, 172, 19])
+        let link = node("link", "Link", [web], label: "terms", [48, 206, 172, 19])
+        for (part, id) in [(text, "text"), (link, "link")] {
+            #expect(try await touched("box", in: "\(box),\(part)", front: [id, "box"]).point == CoordinatePair(x: 37.5, y: 215.5))
+        }
+        // A page can hide the box and draw its own.
+        let all = node("text", "StaticText", [web], label: "I agree to the terms now", [28, 206, 223, 19])
+        #expect(try await touched("box", in: "\(box),\(all)", front: ["text", "box"]).point == CoordinatePair(x: 139, y: 215.5))
+        for front in [
+            node("text", "StaticText", [web], label: "Cookies", [28, 206, 222, 19]),
+            node("text", "StaticText", [web], label: "I agree to the terms now", [0, 200, 400, 60]),
+            node("text", "Link", [web], label: "terms", [28, 206, 222, 19]),
+        ] {
+            await #expect(throws: TouchTargetError.self) { try await touched("box", in: "\(box),\(front)", front: ["text", "box"]) }
+        }
+    }
+
     // MARK: Numbers of the last read
 
     private func roots(_ tree: String) throws -> [AccessibilityElement] {
