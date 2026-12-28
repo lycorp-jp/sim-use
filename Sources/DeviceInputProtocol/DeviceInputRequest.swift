@@ -16,10 +16,13 @@ public struct DeviceInputRequest: Codable, Equatable, Sendable {
 
     public let udid: String
     public let input: Input
+    /// The size of the app in front, for a device whose orientation is not certain.
+    public var frontAppSize: DeviceSize?
 
-    public init(udid: String, input: Input) {
+    public init(udid: String, input: Input, frontAppSize: DeviceSize? = nil) {
         self.udid = udid
         self.input = input
+        self.frontAppSize = frontAppSize
     }
 
     public var points: [DevicePoint] {
@@ -40,6 +43,17 @@ public struct DevicePoint: Codable, Equatable, Sendable {
     public init(x: Double, y: Double) {
         self.x = x
         self.y = y
+    }
+}
+
+/// In points.
+public struct DeviceSize: Codable, Equatable, Sendable {
+    public let width: Double
+    public let height: Double
+
+    public init(width: Double, height: Double) {
+        self.width = width
+        self.height = height
     }
 }
 
@@ -75,9 +89,13 @@ public struct DeviceInputFailure: Error, Codable, Equatable, Sendable {
         case unsupportedHost = "unsupported_host"
         case helperMissing = "helper_missing"
         case deviceUnreadable = "device_unreadable"
+        case serviceStuck = "device_service_stuck"
         case deviceLocked = "device_locked"
         case notWired = "device_not_wired"
         case staleOrientation = "stale_orientation"
+        /// Only between the two programs: nothing was sent, and the caller must
+        /// give the size of the app in front.
+        case orientationUnconfirmed = "orientation_unconfirmed"
         case pointOffScreen = "point_off_screen"
         case inputFailed = "input_failed"
         /// Only between the two programs: this helper process cannot reach the
@@ -95,6 +113,12 @@ public struct DeviceInputFailure: Error, Codable, Equatable, Sendable {
         self.code = code
         self.message = message
         self.hint = hint
+    }
+
+    /// To report an iPad as flat repairs its display, and the app does not turn.
+    public static func staleOrientation(_ doubt: String) -> Self {
+        Self(.staleOrientation, "\(doubt), so the place of a point is not known. No input was sent.",
+             hint: "On an iPad, run `xcrun devicectl device orientation set faceUp --device <UDID>` and wait 2 seconds, or turn the device by 90 degrees and back. Then run the command again.")
     }
 
     public static func outcomeUnknown(_ reason: String) -> Self {

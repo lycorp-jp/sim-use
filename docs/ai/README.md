@@ -96,7 +96,7 @@ docs/ai/NNN-<slug>/
 | 063 | [side-toolbar-taps](063-side-toolbar-taps/000-investigation.md) | 2026-12-26 | Report an uncertain web tap when the address bar opens beside a vertical toolbar. |
 | 065 | [ios-more-below](065-ios-more-below/000-plan.md) | 2026-12-26 | Say at the end of `ui` on an iOS Simulator that a list goes on below the screen. |
 | 066 | [json-usage-errors](066-json-usage-errors/000-plan.md) | 2026-12-26 | Give a wrong command line a `--json` envelope too (#125). |
-| 067 | [device-input-helper](067-device-input-helper/000-plan.md) | 2026-12-26 | Build and install a separate program that sends touch and button input to a physical iPhone or iPad. [Input at a point](067-device-input-helper/002-coordinate-input.md) · [Helper that stays](067-device-input-helper/003-resident-helper.md) |
+| 067 | [device-input-helper](067-device-input-helper/000-plan.md) | 2026-12-26 | Build and install a separate program that sends touch and button input to a physical iPhone or iPad. [Input at a point](067-device-input-helper/002-coordinate-input.md) · [Helper that stays](067-device-input-helper/003-resident-helper.md) · [Old orientation](067-device-input-helper/005-stale-orientation.md) |
 | 068 | [web-link-placement](068-web-link-placement/000-plan.md) | 2026-12-26 | Check the position of a web link after a scroll before sending a tap. |
 | 069 | [web-link-interior](069-web-link-interior/000-plan.md) | 2026-12-27 | Verify a reachable point inside a web link when its centre has no hit. |
 | 070 | [device-ui-with-frames](070-device-ui-with-frames/000-plan.md) | 2026-12-27 | Read the elements of any app on a physical device with their positions. |

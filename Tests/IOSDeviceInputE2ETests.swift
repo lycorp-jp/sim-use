@@ -32,13 +32,19 @@ struct IOSDeviceInputE2ETests {
     }
 
     private func tapAndCheck() async throws {
+        try await E2E.openAgainWithoutTouches()
         let targets = points(in: try await E2E.interface().size)
-        for target in targets { try await E2E.run("tap -x \(target.x) -y \(target.y)") }
+        var outputs: [String] = []
+        for target in targets { outputs.append(try await E2E.run("tap -x \(target.x) -y \(target.y)")) }
 
         let touches = try await E2E.touches()
+        // A touch that another app got, such as an alert of iOS, is not in the record.
+        let screen = touches.count < 2 * targets.count ? try await E2E.run("ui") : ""
         for phase in ["down", "up"] {
             let arrived = touches.filter { $0.phase == phase }.map(\.point)
-            try #require(arrived.count == targets.count, "\(phase): \(touches.map { "\($0.phase) \($0.x),\($0.y)" })")
+            try #require(
+                arrived.count == targets.count,
+                "\(phase): \(touches.map { "\($0.phase) \($0.x),\($0.y)" }), the taps said: \(outputs), then on the screen: \(screen)")
             for (target, point) in zip(targets, arrived) {
                 #expect(point.error(to: target) <= 1, "\(phase): sent \(target), arrived \(point)")
             }
@@ -120,16 +126,21 @@ struct IOSDeviceInputE2ETests {
         #expect(down.point.error(to: shown) <= 1, "the mark is at \(shown), the tap arrived at \(down.point)")
     }
 
-    /// After a turn by 180 degrees an iPad often keeps the old orientation of
-    /// its display. A tap must then be refused, and never go to the opposite point.
-    @Test("after half a turn a tap is refused or arrives at its point", .needsTurnByCommand)
-    func halfTurn() async throws {
+    /// The iPad can keep the old orientation of its display after a turn by 180
+    /// degrees, and after a turn that starts before the end of another one. A
+    /// tap must then be refused, and never go to another point.
+    @Test("after fast turns a tap is refused or arrives at its point", .needsTurnByCommand, arguments: [[2], [1, 1]])
+    func fastTurns(turns: [Int]) async throws {
         try await E2E.launch()
         var orientation = E2E.Orientation.portrait
         try await E2E.turn(to: orientation)
         var refused = 0
         for _ in 0..<6 {
-            orientation = orientation.opposite
+            for quarters in turns.dropLast() {
+                orientation = quarters == 1 ? orientation.next : orientation.opposite
+                try await E2E.devicectl("device orientation set \(orientation.rawValue)")
+            }
+            orientation = turns.last == 1 ? orientation.next : orientation.opposite
             try await E2E.turn(to: orientation, atOnce: true)
             let before = try await E2E.touches().count
             let target = CGPoint(x: 200, y: 400)
@@ -145,12 +156,15 @@ struct IOSDeviceInputE2ETests {
                 let failure = try JSONDecoder().decode(E2E.Failure.self, from: Data(result.output.utf8))
                 #expect(failure.code == "stale_orientation")
                 #expect(arrived.isEmpty)
-                // A turn by 90 degrees repairs the report.
-                try await E2E.turn(to: .landscapeLeft)
-                try await E2E.turn(to: orientation)
+                // What the hint tells to do.
+                try await E2E.devicectl("device orientation set faceUp")
+                try await Task.sleep(for: .seconds(2))
+                try await E2E.run("tap -x 200 -y 400")
+                let down = try #require(try await E2E.touches().dropFirst(before).first { $0.phase == "down" })
+                #expect(down.point.error(to: target) <= 1, "after the repair, arrived at \(down.point)")
             }
         }
-        print("The iPad kept the old orientation after \(refused) of 6 half turns.")
+        print("The iPad kept the old orientation after \(refused) of 6 turns by \(turns) quarters.")
         try await E2E.turn(to: .portrait)
     }
 
