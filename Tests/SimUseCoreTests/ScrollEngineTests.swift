@@ -31,6 +31,7 @@ private final class ScrollFixture {
     var barAfterSwipe: Outline.Entry?
     /// Lists that are not in one column make the area to scroll ambiguous.
     var twoColumns = false
+    var isPartial = false
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
@@ -58,7 +59,7 @@ private final class ScrollFixture {
                                                appPackage: changeApp && sent > 0 ? "other" : "test")
         var region = region
         if hidesKeyboard, sent > 0 { region.keyboard = nil }
-        return ScrollScreen(outline: outline, payload: payload, region: region)
+        return ScrollScreen(outline: outline, payload: payload, region: region, partial: isPartial)
     }
 
     func run(_ arguments: [String], defaultTimeout: Double = 15) async throws -> ScrollResult {
@@ -518,9 +519,23 @@ struct ScrollEngineTests {
             Issue.record("Expected timeout")
         } catch let failure as ScrollFailure {
             #expect(failure.localizedDescription.contains("scroll_timeout"))
+            // Without a target, the command refuses this option.
+            #expect(failure.hint?.contains("--timeout") == false)
+            #expect(failure.hint?.contains("sim-use swipe") == true)
         }
         #expect(fixture.time == 3)
         #expect(fixture.sent == 1)
+    }
+
+    /// The next read is often not complete for the same reason, with each area.
+    @Test func incompleteScreenOffersASwipe() async throws {
+        let fixture = ScrollFixture()
+        fixture.isPartial = true
+        await #expect { _ = try await fixture.run(["down"]) } throws: {
+            let hint = ($0 as? ScrollFailure)?.hint ?? ""
+            return $0.localizedDescription.hasPrefix("scroll_read:") && hint.contains("sim-use swipe") && !hint.contains("--in")
+        }
+        #expect(fixture.sent == 0)
     }
 
     @Test func slowReadsCanStillSettle() async throws {
