@@ -36,9 +36,7 @@ struct Launch: SimUseExecutableCommand {
                 watch?.launch = (pid, wait)
                 result.settle = await watch?.observe()
                 result.otherAppInFront = wait.otherApp
-                if let now = try? apps.snapshot(), now.appsByPid[pid] != appId {
-                    throw AppControlError.exitedAfterLaunch(appId)
-                }
+                try apps.checkLaunch(result)
             }
             return result
         case .iOSSim, .none:

@@ -4,7 +4,7 @@ The top-level verbs route a physical UDID automatically, but only some of them: 
 
 **Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. Screen reads and input work with system apps too. Touches and keys also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
 
-**App control:** Use a signed `.app` built for this device. Xcode determines which apps you can start and stop. If an older CLI rejects these commands, follow its `devicectl` hint. `app-state` lists running apps, not the foreground app. There is no crash tracker to reset. Avoid rotating an iPad immediately after `launch --restart`: if touches then have no effect, check with `ui` and reopen the app.
+**App control:** Use a signed `.app` built for this device. Xcode determines which apps you can start and stop. If an older CLI rejects these commands, follow its `devicectl` hint. `app-state` lists running apps, not the foreground app. There is no crash tracker to reset. If `launch` returns no numbers, run `ui` to read the screen.
 
 ```bash
 # Physical-device preflight — physical rows carry kind `physical`
@@ -56,7 +56,7 @@ Use it when `ui` does not list the element. The positions of `ui` are points of 
 - **A refusal sends nothing.** With `--json`, `code` has the reason. `device_locked` and `device_not_wired` need a person: tell the user. `stale_orientation` (usually an iPad after fast turns): run the command from the `hint`, wait 2 seconds, and try again. `point_off_screen`: you probably gave pixels. `unsupported_host`: this Mac cannot do it; do not retry.
 - **`device_service_stuck`:** the device reads nothing until its accessibility service answers again. Open the app that was in front before, with `xcrun devicectl device process launch --device <id> <bundle-id>`, and wait 10 seconds. Do not repeat the action there: that app can have an element with the same name. Open the app that you want again, run `ui`, and decide then. If this does not help, tell the user.
 - **`target_not_at_point`:** a different element is at the touch point, for example a bar above the target. The message names it. Read `ui` again and handle that element first. The area around a floating bar, such as the search bar of Settings, also takes touches and is not reported: scroll the target away from the bar before you tap it.
-- **No touch after a restart of the app:** when an app was ended and opened again at once, iPadOS sometimes gives it no touches. Input at a point then succeeds, but the screen does not change. Run `sim-use button home`, open the app again without ending it, and retry.
+- **No touch after a restart of the app:** when an app was ended and opened again at once, iPadOS sometimes gives it no touches. Input at a point then succeeds, but the screen does not change. Run `sim-use button home`, then run `sim-use launch <bundle-id>` without `--restart`. Check the screen before you retry.
 - **`outcome_unknown` is different:** the input was possibly sent. Take a screenshot before you send it again.
 - **Advisory `input_service_worn`:** the input service of the device will soon lose short taps, although the commands succeed. Do not restart the service on your own: that interrupts other programs that use it, such as Device Hub. Tell the user, show the command from the advisory, and run it only after they agree. Until then, look after each input as usual.
 

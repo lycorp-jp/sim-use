@@ -38,3 +38,10 @@ that installation stopped the old process only if a second read confirms it.
 
 These commands do not install a runner, sign the app or enable the device
 daemon. Xcode and the device decide which apps the caller can manage.
+
+## An incomplete process record
+
+The list of apps omits processes without an executable URL. After a launch
+or a stop, check the known PID in the original process list instead. If the
+PID is present but its app is unknown, report neither a crash nor a successful
+stop. A later read can confirm the exit without a second termination request.

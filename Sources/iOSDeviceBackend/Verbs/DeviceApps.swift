@@ -140,10 +140,13 @@ public struct DeviceApps {
               reply.process == old else { throw unknown }
         let end = ContinuousClock.now + .seconds(2)
         repeat {
-            let current: Running?
-            do { current = try process(in: target.directory) } catch { throw unknown }
-            if current == nil { return .init(appId: id, wasRunning: true) }
-            guard current == old else { break }
+            guard let list = try? processes() else { throw unknown }
+            // A missing executable hides a process from the app list, not from the PID list.
+            guard let current = list.first(where: { $0.processIdentifier == pid }) else {
+                guard !list.contains(where: { $0.directory == target.directory }) else { throw unknown }
+                return .init(appId: id, wasRunning: true)
+            }
+            if current.directory != nil, current != old { throw unknown }
             HostWait.blockingPoll(seconds: 0.1)
         } while ContinuousClock.now < end
         throw unknown
@@ -165,6 +168,18 @@ extension DeviceApps {
         guard !same || (!restart && arguments.isEmpty) else { throw AppControlError.launchUnconfirmed(id) }
         let start: AppControl.LaunchResult.Start = same ? .broughtToFront : (restart && target.process != nil ? .restarted : .launched)
         return .init(appId: id, pid: pid, start: start)
+    }
+
+    public func checkLaunch(_ launch: AppControl.LaunchResult) throws {
+        guard let pid = launch.pid else { return }
+        let unknown = CLIError(errorDescription:
+            "Launched \(launch.appId) (pid \(pid)), but its process could not be verified. Check `sim-use ui` before you launch it again.")
+        guard let ids = try? installed(), let list = try? processes() else { throw unknown }
+        guard let process = list.first(where: { $0.processIdentifier == pid }) else {
+            throw AppControlError.exitedAfterLaunch(launch.appId)
+        }
+        guard let directory = process.directory, let id = ids[directory] else { throw unknown }
+        guard id == launch.appId else { throw AppControlError.exitedAfterLaunch(launch.appId) }
     }
 
     public func install(_ path: String) throws -> AppControl.InstallResult {

@@ -97,6 +97,42 @@ struct DeviceAppsTests {
         #expect(device.changes.isEmpty)
     }
 
+    @Test("A PID without an executable is not evidence of a crash")
+    func launchIdentityUnknown() throws {
+        let device = Device()
+        device.processes = [Device.stopped, #"{"runningProcesses":[{"processIdentifier":32}]}"#]
+        let result = try device.apps.launch("a.b", arguments: [], restart: false)
+        #expect(throws: CLIError.self) { try device.apps.checkLaunch(result) }
+        #expect(device.changes.count == 1)
+    }
+
+    @Test("A PID without an executable is not evidence of termination")
+    func terminationIdentityUnknown() throws {
+        let device = Device()
+        device.processes = [Device.running, Device.running, #"{"runningProcesses":[{"processIdentifier":21}]}"#]
+        #expect(throws: AppControlError.self) { try device.apps.terminate("a.b") }
+        #expect(device.changes.count == 1)
+    }
+
+    @Test("Check the launched PID even when some other process has no executable")
+    func checkLaunch() throws {
+        let device = Device()
+        device.processes = [Device.stopped, Device.running.replacingOccurrences(of: "21", with: "32"), Device.stopped]
+        let result = try device.apps.launch("a.b", arguments: [], restart: false)
+        try device.apps.checkLaunch(result)
+        #expect(throws: AppControlError.exitedAfterLaunch("a.b")) { try device.apps.checkLaunch(result) }
+        #expect(device.changes.count == 1)
+    }
+
+    @Test("A late exit can be confirmed by another read, not another signal")
+    func lateExit() throws {
+        let device = Device()
+        device.processes = [Device.running, Device.running, #"{"runningProcesses":[{"processIdentifier":21}]}"#, Device.stopped]
+        #expect(try device.apps.terminate("a.b").wasRunning)
+        #expect(device.processes.count == 1)
+        #expect(device.changes.count == 1)
+    }
+
     @Test("A lost reply after termination must not cause a second send")
     func lostReply() throws {
         let device = Device()
