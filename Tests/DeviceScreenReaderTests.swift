@@ -686,13 +686,19 @@ struct DeviceScreenReaderTests {
         return url
     }
 
+    /// For a screen that comes to rest. The usual 3 seconds can pass before the
+    /// first read on a CI machine with few cores, where all tests start at once.
+    private func patientSettle(home: URL) -> PhysicalActionSettle {
+        PhysicalActionSettle(udid: "device", baseline: .read(udid: "device", home: home), limit: 50)
+    }
+
     /// Stores what `ui` stores, changes the device, and watches it as after an action.
     private func act(on device: FakeDevice, home: URL, _ change: () -> Void) async throws -> ActionObservation {
         let screen = try screen(device)
         let before = try await screen.session { try await PhysicalScreen($0.snapshot()) }
         _ = DescribeUI.writePhysicalAliases(before, udid: "device", home: home)
         change()
-        return await PhysicalActionSettle(udid: "device", baseline: .read(udid: "device", home: home)).observe(on: screen, home: home)
+        return await patientSettle(home: home).observe(on: screen, home: home)
     }
 
     @Test("the last read after an action is complete, and gives the changes and the numbers", .timeLimit(.minutes(1)))
@@ -920,7 +926,7 @@ struct DeviceScreenReaderTests {
         let read = try await screen.session { try await PhysicalScreen($0.snapshot()) }
         let old = OutlineCache.makePayload(outline: read.outline, udid: "device", processID: 6)
         try OutlineCache.writePayload(old, udid: "device", home: home)
-        let result = await PhysicalActionSettle(udid: "device", baseline: .read(udid: "device", home: home)).observe(on: screen, home: home)
+        let result = await patientSettle(home: home).observe(on: screen, home: home)
         #expect(result.appChange == "process 6 -> process 7")
         #expect(result.screen?.contains("@2") == true)
     }
