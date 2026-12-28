@@ -4,6 +4,55 @@ import XCTest
 import SimUseCore
 
 final class AndroidOutlineRendererTests: XCTestCase {
+    // The clickable overlay, the page title and the suggestions occupy the same
+    // pixels but belong to three separate branches of the accessibility tree.
+    func testOverlayCannotBorrowLabelsFromAnotherBranch() throws {
+        let overlay = foldNode("View", clickable: true)
+        let page = foldNode("FrameLayout", children: [foldNode("FrameLayout", "Page")])
+        let row = foldNode("ViewGroup", clickable: true, children: [
+            foldNode("LinearLayout", "Search suggestion", children: [foldNode("TextView", "Query")]),
+            foldNode("ImageView", "Refine", clickable: true),
+        ])
+        let list = foldNode("FrameLayout", children: [foldNode("FrameLayout", children: [row])])
+        let root = foldNode("FrameLayout", children: [overlay, page, list])
+
+        for compact in [false, true] {
+            let outline = AndroidOutlineRenderer.render(root: root, options: .init(compactListRows: compact))
+            XCTAssertTrue(outline.entries.contains { $0.role == "View" && $0.label.isEmpty })
+            XCTAssertTrue(outline.entries.contains { $0.role == "FrameLayout" && $0.label == "Page" })
+            XCTAssertTrue(outline.text.contains("Search suggestion"))
+            XCTAssertTrue(outline.text.contains("Query"))
+            let query = try AndroidSelectorResolver.resolve(selector: .init(label: "Query"), entries: outline.entries)
+            XCTAssertEqual(query.role, "TextView")
+            XCTAssertTrue(outline.entries.contains { $0.role == "Image" && $0.label == "Refine" })
+        }
+    }
+
+    func testFoldOnlySweepsDescendantsOfTheChosenLabel() {
+        let title = foldNode("FrameLayout", "Title", children: [foldNode("TextView", "Decoration")])
+        let sibling = foldNode("FrameLayout", children: [foldNode("TextView", "Other branch")])
+        let button = foldNode("View", clickable: true, children: [title, sibling])
+        let root = foldNode("FrameLayout", children: [button])
+
+        for compact in [false, true] {
+            let outline = AndroidOutlineRenderer.render(root: root, options: .init(compactListRows: compact))
+            XCTAssertTrue(outline.entries.contains { $0.role == "Button" && $0.label == "Title" })
+            XCTAssertEqual(outline.entries.map(\.label).sorted(), ["Other branch", "Title"])
+        }
+    }
+
+    private func foldNode(
+        _ type: String, _ text: String = "", clickable: Bool = false, children: [ElementNode] = []
+    ) -> ElementNode {
+        let namespace = type == "View" || type == "ViewGroup" ? "android.view" : "android.widget"
+        return ElementNode(
+            resourceId: "", package: "test", className: "\(namespace).\(type)",
+            text: text, contentDescription: "",
+            boundsInScreen: .init(left: 0, top: 0, right: 1080, bottom: 2400),
+            clickable: clickable, children: children
+        )
+    }
+
     func testSourceOrderSurvivesVisualSort() {
         let buttons = [500, 100].map { x in
             ElementNode(
