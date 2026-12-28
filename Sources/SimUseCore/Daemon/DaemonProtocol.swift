@@ -72,6 +72,7 @@ public struct DaemonSuccessResponse<Data: Encodable>: Encodable {
     /// Per-command advisory hoisted out of the result (see
     /// `CommandAdvisoryProviding`). Encodes under the `advisory` key.
     public let advisory: CommandAdvisory?
+    var keyguard: KeyguardNotice?
     /// The operation counts, when the request asked for them.
     public let stats: OperationStats.Report?
 
@@ -97,10 +98,11 @@ public struct DaemonSuccessResponse<Data: Encodable>: Encodable {
         try container.encode(data, forKey: .data)
         if let advisory { try container.encode(advisory, forKey: .advisory) }
         if let processAdvisory, !processAdvisory.isEmpty { try container.encode(processAdvisory, forKey: .process) }
+        try container.encodeIfPresent(keyguard, forKey: .keyguard)
         if let stats { try container.encode(stats, forKey: .stats) }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, ok, data, advisory, process, stats }
+    private enum CodingKeys: String, CodingKey { case id, ok, data, advisory, process, keyguard, stats }
 }
 
 public struct DaemonErrorResponse: Encodable {
@@ -112,6 +114,7 @@ public struct DaemonErrorResponse: Encodable {
     /// Whether the action was sent, for an error that knows it
     /// (`ActionFailure`). Omitted from the wire when nil.
     public let sent: Bool?
+    let code: String?
 
     public init(
         id: String? = nil,
@@ -120,12 +123,24 @@ public struct DaemonErrorResponse: Encodable {
         hint: String? = nil,
         sent: Bool? = nil
     ) {
+        self.init(id: id, error: error, kind: kind, hint: hint, sent: sent, code: nil)
+    }
+
+    init(
+        id: String? = nil,
+        error: String,
+        kind: DaemonErrorKind = .other,
+        hint: String? = nil,
+        sent: Bool? = nil,
+        code: String?
+    ) {
         self.id = id
         self.ok = false
         self.error = error
         self.kind = kind
         self.hint = hint
         self.sent = sent
+        self.code = code
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -136,9 +151,10 @@ public struct DaemonErrorResponse: Encodable {
         try container.encode(kind, forKey: .kind)
         if let hint { try container.encode(hint, forKey: .hint) }
         if let sent { try container.encode(sent, forKey: .sent) }
+        try container.encodeIfPresent(code, forKey: .code)
     }
 
-    private enum CodingKeys: String, CodingKey { case id, ok, error, kind, hint, sent }
+    private enum CodingKeys: String, CodingKey { case id, ok, error, kind, hint, sent, code }
 }
 
 /// Error classification that tells the client whether retry is worthwhile.

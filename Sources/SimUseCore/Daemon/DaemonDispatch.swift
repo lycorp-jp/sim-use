@@ -201,7 +201,8 @@ public enum DaemonDispatch {
                 error: error.localizedDescription,
                 kind: kind,
                 hint: (error as? HintProviding)?.hint,
-                sent: (error as? ActionFailure)?.sent
+                sent: (error as? ActionFailure)?.sent,
+                code: (error as? CodeProviding)?.code
             )
         }
     }
@@ -326,9 +327,10 @@ public enum DaemonDispatch {
         error: String,
         kind: DaemonErrorKind,
         hint: String? = nil,
-        sent: Bool? = nil
+        sent: Bool? = nil,
+        code: String? = nil
     ) -> Outcome {
-        let envelope = DaemonErrorResponse(id: id, error: error, kind: kind, hint: hint, sent: sent)
+        let envelope = DaemonErrorResponse(id: id, error: error, kind: kind, hint: hint, sent: sent, code: code)
         return Outcome(responseData: encode(envelope), shouldStopDaemon: false)
     }
 

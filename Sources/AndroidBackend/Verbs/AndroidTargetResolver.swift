@@ -59,6 +59,8 @@ public enum AndroidTargetResolver {
                 do {
                     let frame = try controller.observe(serial: udid)
                     live = OutlineCache.makePayload(outline: frame.outline, udid: udid, appPackage: frame.root.package)
+                } catch let refusal as CodedFailure {
+                    throw refusal
                 } catch {
                     throw AliasVerification.Failure("live read failed: \(error.localizedDescription)")
                 }
