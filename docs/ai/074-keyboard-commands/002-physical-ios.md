@@ -38,3 +38,6 @@ Measured on an iPhone 15 Pro Max (iOS 27.2.1): 8 of 8 single keys with 50 ms,
 letters of one sequence, and 62 keys of one sequence arrived. In the device
 tests, a hold of 4.9 s was exact within 0.1 s, and the longest pause between
 two parts was 1.7 s.
+
+On an iPad Pro 11 (iPadOS 26.7.4), the device tests and the checks in the text
+field gave the same result, with no lost key.
