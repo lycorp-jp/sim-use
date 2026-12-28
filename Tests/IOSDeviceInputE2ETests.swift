@@ -87,6 +87,40 @@ struct IOSDeviceInputE2ETests {
         #expect(abs(up.time - down.time - seconds) <= 0.2, "took \(up.time - down.time) s")
     }
 
+    @Test("a key is held for its duration", arguments: [("key 4", 4, 0.05), ("key 74", 74, 0.05), ("key 42 --duration 4.9", 42, 4.9)])
+    func key(command: String, usage: Int, seconds: Double) async throws {
+        try await E2E.launch()
+        try await E2E.run(command)
+        let keys = try await E2E.keys()
+        try #require(keys.map(\.phase) == ["down", "up"] && keys.allSatisfy { $0.usage == usage }, "\(keys)")
+        #expect(abs(keys[1].time - keys[0].time - seconds) <= 0.1, "held for \(keys[1].time - keys[0].time) s")
+    }
+
+    @Test("a combination holds its modifiers around the key")
+    func keyCombination() async throws {
+        try await E2E.launch()
+        try await E2E.run("key-combo --modifiers 227,225 --key 4")
+        let keys = try await E2E.keys()
+        // The app gets the modifiers of one moment in any order.
+        #expect(keys.map(\.phase) == ["down", "down", "down", "up", "up", "up"], "\(keys)")
+        #expect(keys.filter { $0.usage == 4 }.count == 2 && keys.count == 6 && keys[2].usage == 4 && keys[3].usage == 4, "\(keys)")
+        #expect(Set(keys.prefix(2).map(\.usage)) == [225, 227], "\(keys)")
+    }
+
+    @Test("a sequence that needs two parts arrives completely, in order and with its delay")
+    func keySequence() async throws {
+        try await E2E.launch()
+        let usages = (0..<60).map { 4 + $0 % 26 }
+        try await E2E.run("key-sequence --keycodes \(usages.map(String.init).joined(separator: ",")) --delay 0.1")
+        let keys = try await E2E.keys()
+        let (down, up) = (keys.filter { $0.phase == "down" }, keys.filter { $0.phase == "up" })
+        #expect(down.map(\.usage) == usages)
+        #expect(up.map(\.usage) == usages)
+        let gaps = zip(down.dropFirst(), up).map { $0.time - $1.time }
+        #expect(gaps.allSatisfy { $0 >= 0.08 }, "\(gaps)")
+        print("the longest gap between two keys: \(gaps.max() ?? 0) s")
+    }
+
     @Test("Home leaves the app")
     func home() async throws {
         try await E2E.launch()

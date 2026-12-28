@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import AndroidBackend
 import ArgumentParser
+import iOSDeviceBackend
 import iOSSimBackend
 import SimUseCore
 
@@ -27,7 +28,10 @@ struct KeyboardCommand<Keys: HIDKeyOptions>: SimUseExecutableCommand {
         try device.resolve(allowPhysical: true)
     }
 
-    struct ExecutionResult: Codable {}
+    struct ExecutionResult: Codable, CommandAdvisoryProviding {
+        var commandAdvisory: CommandAdvisory?
+        private enum CodingKeys: CodingKey {}
+    }
     func format(_ result: ExecutionResult) -> CommandOutput { .empty }
 
     func execute() async throws -> ExecutionResult {
@@ -36,11 +40,7 @@ struct KeyboardCommand<Keys: HIDKeyOptions>: SimUseExecutableCommand {
         case .android:
             try await AndroidKeyboard.send(action, serial: device.resolved)
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: Keys.verb,
-                reason: "keyboard commands are not available on this target.",
-                alternative: "Use type for text, or run this command on an iOS Simulator."
-            )
+            return ExecutionResult(commandAdvisory: try await PhysicalKeyboard.send(action, udid: device.resolved))
         case .iOSSim, .none:
             try await SimulatorKeyboard.perform(action, udid: device.resolved)
         }

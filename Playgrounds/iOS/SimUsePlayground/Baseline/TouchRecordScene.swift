@@ -3,14 +3,15 @@
 //  TouchRecordScene.swift
 //  SimUsePlayground
 //
-//  Records where and when touches really arrive, for the E2E tests on a
-//  physical device (scripts/test-runner-device.sh). Touches go to
-//  `Documents/baseline/touch-record/touches.jsonl`, in points of the screen.
+//  Records where and when touches and keys really arrive, for the E2E tests on
+//  a physical device (scripts/test-runner-device.sh). In
+//  `Documents/baseline/touch-record`, touches go to `touches.jsonl`, in points
+//  of the screen, and keys to `keys.jsonl`.
 
 import UIKit
 
 final class TouchRecordSceneController: BaselineSceneController {
-    private let log = TouchLog()
+    private let log = RecordLog(file: "touches.jsonl")
 
     override func buildScene() {
         // The device must not lock itself during a long run.
@@ -48,7 +49,7 @@ final class TouchRecordSceneController: BaselineSceneController {
 
         NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-        ) { [log] _ in log.append(TouchLog.Entry(phase: "background", x: 0, y: 0, time: ProcessInfo.processInfo.systemUptime)) }
+        ) { [log] _ in log.append(TouchEntry(phase: "background", x: 0, y: 0, time: ProcessInfo.processInfo.systemUptime)) }
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
@@ -57,26 +58,32 @@ final class TouchRecordSceneController: BaselineSceneController {
     }
 }
 
-private final class TouchLog {
-    struct Entry: Encodable {
-        let phase: String
-        let x: Double
-        let y: Double
-        let time: Double
-    }
+private struct TouchEntry: Encodable {
+    let phase: String
+    let x: Double
+    let y: Double
+    let time: Double
+}
 
+private struct KeyEntry: Encodable {
+    let phase: String
+    let usage: Int
+    let time: Double
+}
+
+private final class RecordLog {
     private let file: FileHandle?
 
     /// Each launch starts with an empty file.
-    init() {
+    init(file name: String) {
         let directory = URL.documentsDirectory.appending(path: "baseline/touch-record")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appending(path: "touches.jsonl")
+        let url = directory.appending(path: name)
         try? Data().write(to: url)
         file = try? FileHandle(forWritingTo: url)
     }
 
-    func append(_ entry: Entry) {
+    func append(_ entry: some Encodable) {
         guard var line = try? JSONEncoder().encode(entry) else { return }
         line.append(0x0A)
         try? file?.write(contentsOf: line)
@@ -84,15 +91,33 @@ private final class TouchLog {
 }
 
 private final class TouchRecordView: UIView {
-    private let log: TouchLog
+    private let log: RecordLog
+    private let keys = RecordLog(file: "keys.jsonl")
 
-    init(log: TouchLog) {
+    init(log: RecordLog) {
         self.log = log
         super.init(frame: .zero)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        becomeFirstResponder()
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { record(presses, "down") }
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) { record(presses, "up") }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) { record(presses, "cancel") }
+
+    private func record(_ presses: Set<UIPress>, _ phase: String) {
+        for press in presses {
+            keys.append(KeyEntry(phase: phase, usage: press.key?.keyCode.rawValue ?? 0, time: press.timestamp))
+        }
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { record(touches, "down") }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { record(touches, "move") }
@@ -103,7 +128,7 @@ private final class TouchRecordView: UIView {
         guard let window, let screen = window.windowScene?.screen else { return }
         for touch in touches {
             let point = window.convert(touch.preciseLocation(in: window), to: screen.coordinateSpace)
-            log.append(TouchLog.Entry(phase: phase, x: point.x, y: point.y, time: touch.timestamp))
+            log.append(TouchEntry(phase: phase, x: point.x, y: point.y, time: touch.timestamp))
         }
     }
 }

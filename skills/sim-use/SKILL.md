@@ -5,7 +5,7 @@ description: Drive iOS Simulator, Android emulator/device, and physical iPhone/i
 
 Start at once with `sim-use ui --device <UDID>`. If it fails, run `python3 scripts/preflight.py --device <UDID>` (install, version, device, daemon). `sim-use devices` lists targets; `--device` is optional when only one is running. Android needs `sim-use android init --device <serial>` once.
 
-Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `touch --down --up`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`) work. Read `references/physical-ios.md` first.
+Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `touch --down --up`, `scroll`, `gesture`, `button home`, `key`, `key-combo`, `key-sequence`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`) work. Read `references/physical-ios.md` first.
 
 ## Loop: observe, act, verify
 
@@ -61,7 +61,7 @@ On iOS Simulator, tap the `StatusBar` number to scroll to the top where supporte
 
 Scroll in reading order. Use `--in x,y,width,height` for one list. If the error names parts side by side, copy the `--in` of the part that has your target. If iOS Simulator warns that a swipe could activate a control, check `ui` and enlarge `--in` only if it stays inside the list. Tap the returned `@N` only if the match is unambiguous. On an unknown result read `ui` before acting again. `--timeout` covers the whole search. Increase it for slow reads. If the screen keeps changing, wait for it to settle first. If `scroll` is absent from top-level help, use `swipe` inside the list and check `ui`.
 
-For a keyboard key on the iOS Simulator or Android, use `key`, `key-sequence` or `key-combo` with USB HID codes. See `references/cheatsheet.md`. If the installed CLI lacks these top-level commands, use `sim-use ios key`, `ios key-sequence` or `ios key-combo` on the simulator. On older Android clients use `type` for text and `button` for navigation. Check support before sending any input.
+For a keyboard key, use `key`, `key-sequence` or `key-combo` with USB HID codes. See `references/cheatsheet.md`. If the installed CLI lacks these top-level commands, use `sim-use ios key`, `ios key-sequence` or `ios key-combo` on the simulator. On older Android clients use `type` for text and `button` for navigation. Check support before sending any input.
 
 `sim-use --help` lists all verbs. `sim-use <verb> --help` has the options of the installed version and wins over any file here. `references/cheatsheet.md` has examples (pinch, long press, keys). If you do not have the `references/` files, `sim-use init` installs them next to this one.
 
