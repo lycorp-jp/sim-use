@@ -79,5 +79,5 @@ public enum AppStateReport {
 public enum AppStateHelp {
     public static let abstract = "Report which apps are running on the device; --reset re-baselines crash detection."
     public static let bundleId = "Report running|not_running for this bundle id / package only."
-    public static let reset = "Re-baseline crash detection to the current process set and clear any pending crash signal. Use after intentionally relaunching the app, attaching to an already-running app, or accepting a crash."
+    public static let reset = "On simulators and Android only. Re-baseline crash detection to the current process set and clear any pending crash signal. Use after intentionally relaunching the app, attaching to an already-running app, or accepting a crash."
 }

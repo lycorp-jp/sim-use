@@ -31,6 +31,13 @@ struct TouchForwarderTests {
         }
     }
 
+    @Test("Coordinates that are not finite rejected", arguments: [Double.infinity, .nan])
+    func nonFiniteCoordsRejected(x: Double) {
+        #expect {
+            try IOSSimTouchCommand.validateOptions(pointX: x, pointY: 0, touchDown: true, touchUp: true, delay: nil)
+        } throws: { ($0 as? ValidationError)?.message.contains("finite") == true }
+    }
+
     @Test("Neither --down nor --up rejected")
     func neitherActionRejected() {
         do {

@@ -108,11 +108,6 @@ public struct AndroidTouchCommand: SimUseExecutableCommand {
     /// `--down` or only `--up` on Android. Public so the cross-platform
     /// top-level forwarder can emit the same text.
     public static func splitFormRedirect(x: Double, y: Double, udid: String) -> String {
-        let xi = Int(x.rounded())
-        let yi = Int(y.rounded())
-        return "Split touch form (--down or --up alone) is not supported on Android. "
-            + "Use the atomic form `sim-use touch --x \(xi) --y \(yi) "
-            + "--down --up --delay <seconds> --udid \(udid)` instead, "
-            + "or `sim-use tap` for a simple tap."
+        SplitTouchRedirect.message(target: "Android", x: x, y: y, udid: udid)
     }
 }

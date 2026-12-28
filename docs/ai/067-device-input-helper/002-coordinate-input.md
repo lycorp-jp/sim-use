@@ -16,6 +16,12 @@ is a `DeviceInputRequest` as JSON: the UDID and a tap, a swipe or Home. The
 module `DeviceInputProtocol` has the request, the reply and the rules below, so
 both programs use the same types and unit tests need no device.
 
+`touch --down --up` is a tap with `--delay` as its hold (added 2026-12-28).
+`--down` or `--up` alone is refused with the text that Android gives, because
+the helper sends an input as a whole. That text never came to the terminal
+before: a `ValidationError` that is thrown after the parser loses its message,
+so it is a `CLIError` now.
+
 `IOSDeviceInput` starts the helper that is beside sim-use, with the shared
 version. A success needs a complete confirmation: exit code 0, `ok`, the same
 version and the version of iOS. When the helper ends without it and without a

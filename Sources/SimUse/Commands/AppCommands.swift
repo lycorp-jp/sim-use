@@ -4,6 +4,7 @@ import Foundation
 import SimUseCore
 import AndroidBackend
 import iOSSimBackend
+import iOSDeviceBackend
 
 /// Top-level `launch`, `terminate` and `install`: the platform comes from the device.
 struct Launch: SimUseExecutableCommand {
@@ -27,7 +28,17 @@ struct Launch: SimUseExecutableCommand {
         case .android:
             return try await AndroidApps.launch(appId, arguments: appArguments, restart: restart, serial: device.resolved, settle: settle)
         case .iOSDevice:
-            throw physicalDeviceError(verb: "launch", instead: "process launch --device <UDID> <bundle-id>")
+            let apps = DeviceApps(udid: device.resolved)
+            var watch = PhysicalActionSettle.begin(udid: device.resolved, options: settle)
+            var result = try apps.launch(appId, arguments: appArguments, restart: restart)
+            if let pid = result.pid, watch != nil {
+                let wait = LaunchedAppWait(limit: 1.5, isRunning: { true })
+                watch?.launch = (pid, wait)
+                result.settle = await watch?.observe()
+                result.otherAppInFront = wait.otherApp
+                try apps.checkLaunch(result)
+            }
+            return result
         case .iOSSim, .none:
             return try await IOSSimApps.launch(appId, arguments: appArguments, restart: restart, udid: device.resolved, settle: settle)
         }
@@ -54,7 +65,7 @@ struct Terminate: SimUseExecutableCommand {
         case .android:
             return try AndroidApps.terminate(appId, serial: device.resolved)
         case .iOSDevice:
-            throw physicalDeviceError(verb: "terminate", instead: "process terminate --device <UDID> --pid <pid>")
+            return try DeviceApps(udid: device.resolved).terminate(appId)
         case .iOSSim, .none:
             return try IOSSimApps.terminate(appId, udid: device.resolved)
         }
@@ -82,19 +93,11 @@ struct Install: SimUseExecutableCommand {
         case .android:
             return try AndroidApps.install(path, serial: device.resolved)
         case .iOSDevice:
-            throw physicalDeviceError(verb: "install", instead: "install app --device <UDID> <path>")
+            return try DeviceApps(udid: device.resolved).install(path)
         case .iOSSim, .none:
             return try IOSSimApps.install(path, udid: device.resolved)
         }
     }
 
     func format(_ result: AppControl.InstallResult) -> CommandOutput { result.output }
-}
-
-private func physicalDeviceError(verb: String, instead command: String) -> TargetCapabilityError {
-    TargetCapabilityError.physicalIOS(
-        verb: verb,
-        reason: "sim-use controls apps through simctl, which reaches only simulators.",
-        alternative: "Use `xcrun devicectl device \(command)`, then `sim-use ui`."
-    )
 }
