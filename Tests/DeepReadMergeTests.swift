@@ -100,7 +100,7 @@ struct DeepReadMergeTests {
         let text = node("AXStaticText", "Read the Terms", 20, 100, 200, 20)
         let link = node("AXLink", "Terms", 100, 100, 50, 20)
         var parent = text; parent["children"] = [link]
-        let (tree, outcome) = await merge(app([text]), app([parent]), screen: [text])
+        let (tree, _) = await merge(app([text]), app([parent]), screen: [text])
         #expect(labels(tree) == ["Read the Terms", "Terms"])
     }
 
@@ -110,7 +110,7 @@ struct DeepReadMergeTests {
         let container = node("AXGroup", "", 0, 0, 400, 800)
         let dimming = node("AXGroup", "", 0, 0, 400, 800)
         let nested = node("AXGroup", "", 0, 0, 400, 800, children: isOpen ? [dimming, card] : [card])
-        let (tree, outcome) = await merge(app([card]), app([marker, card]), screen: [marker, container], nested: nested)
+        let (tree, _) = await merge(app([card]), app([marker, card]), screen: [marker, container], nested: nested)
         #expect(labels(tree) == (isOpen ? ["Search", "Station"] : ["Search"]))
     }
 
