@@ -34,7 +34,8 @@ requests that the simulator takes from `AXPTranslator`, for any app.
 - `AXPTranslatorRequest` and `AXPTranslatorResponse` are classes of macOS. The
   decoder accepts only the classes that an answer can have.
 - A hit test takes a point in the axes of the screen in portrait. The frames
-  that the device returns are already in the present orientation.
+  that the device returns are already in the present orientation. The keyboard
+  of an iPad is an exception, see [004](004-turned-windows.md).
 
 ### The end of a session
 
