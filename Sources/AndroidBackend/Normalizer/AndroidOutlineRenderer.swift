@@ -405,7 +405,7 @@ public enum AndroidOutlineRenderer {
 
         let included = collected.count > start
         defer {
-            if included && options.compactListRows {
+            if included {
                 collected[start].subtree = start..<collected.count
             }
         }
@@ -686,45 +686,21 @@ public enum AndroidOutlineRenderer {
     /// (so taps land on the larger hit-zone) but adopt the leaf's label and
     /// promote `role` to `"Button"` when the wrapper is `clickable`.
     ///
-    /// Strict guards keep this from over-eating:
-    ///   * The wrapper must have an empty `label` and be `clickable` /
-    ///     `longClickable` / `focusable`.
-    ///   * It must have exactly **one** label-bearing descendant in the
-    ///     collected set. Two labels means the wrapper is a row, not a
-    ///     button — both stay.
-    ///   * The descendant must also have an empty `resourceId` / `uniqueId`
-    ///     (i.e. nothing the agent might want to address by id), or the
-    ///     wrapper must already share the same id. This preserves
-    ///     selectable inner nodes when the app deliberately exposed them.
+    /// Overlapping branches can have the same bounds. Use the original
+    /// subtree for both label selection and cleanup (docs/ai/042).
     private static func foldContainerText(_ items: [Working]) -> [Working] {
         // wrapper idx → primary descendant idx whose label fills the fold
         var foldMap: [Int: Int] = [:]
-        // wrapper idx → additional decorative descendants to drop (the
-        // Image "Close" / generic icons nested inside the chosen
-        // descendant's frame)
+        // wrapper idx → decorative descendants of the chosen label
         var sweepMap: [Int: Set<Int>] = [:]
         var fold: [Int: Working] = [:]
-
-        // Pre-compute the labeled-entry index set once. The inner
-        // candidate scan only ever cares about labeled descendants
-        // (line 561 of the old code's `!candidate.label.isEmpty`
-        // guard), and most items in a typical screen are unlabeled
-        // structural wrappers / icons. Iterating the full `items`
-        // for every wrapper was O(n²) over a noisy haystack; the
-        // labeled subset is usually <30% of `items`.
-        let labeledIndices = items.indices.filter { !items[$0].label.isEmpty }
 
         for (i, wrapper) in items.enumerated() {
             guard wrapper.label.isEmpty else { continue }
             guard wrapper.node.clickable || wrapper.node.longClickable || wrapper.node.focusable else { continue }
 
-            // Collect every labeled descendant inside the wrapper.
-            var labeled: [Int] = []
-            for j in labeledIndices where j != i {
-                let candidate = items[j]
-                guard candidate.depth > wrapper.depth else { continue }
-                guard frameContains(wrapper.frame, candidate.frame) else { continue }
-                labeled.append(j)
+            let labeled = wrapper.subtree.dropFirst().filter { j in
+                !items[j].label.isEmpty && frameContains(wrapper.frame, items[j].frame)
             }
             guard let minDepth = labeled.map({ items[$0].depth }).min() else { continue }
             let shallowest = labeled.filter { items[$0].depth == minDepth }
@@ -759,7 +735,7 @@ public enum AndroidOutlineRenderer {
             // extra outline row per button is cheaper than silently
             // dropping content the user can see on screen.
             var sweep: Set<Int> = []
-            for j in labeled where j != chosenIdx {
+            for j in labeled where j != chosenIdx && chosen.subtree.contains(j) {
                 let other = items[j]
                 if other.node.clickable || other.node.longClickable || other.node.checkable { continue }
                 if other.role.contains("Image") { continue }
@@ -823,10 +799,7 @@ public enum AndroidOutlineRenderer {
     /// Without this pass both surface as outline rows at identical
     /// coordinates. The agent only needs the clickable one.
     private static func dropRedundantOuter(_ items: [Working]) -> [Working] {
-        // Same precompute as `foldContainerText`: the inner candidate
-        // must be (a) labeled and (b) interactable. Precomputing the
-        // labeled+interactable index set lets each outer skip
-        // the structural majority of `items` straight away.
+        // Index only labeled, interactive candidates to skip structural wrappers.
         let candidates = items.indices.filter { idx in
             let it = items[idx]
             guard !it.label.isEmpty else { return false }

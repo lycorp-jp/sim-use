@@ -30,4 +30,4 @@ and WebView scenes. Check the text budget alongside the structured entries.
 
 ## Amendments
 
-None.
+- Updated 2026-12-28: Restrict label folding to the source subtree — see [002-fold-ownership.md](002-fold-ownership.md).
