@@ -9,6 +9,13 @@ public struct DeviceReadError: LocalizedError, HintProviding, CodeProviding {
     public let code: String
     public let errorDescription: String?
     public let hint: String?
+
+    /// The read was complete, but the app in front has nothing below it.
+    public static func noElements(app: String) -> Self {
+        DeviceReadError(
+            code: "nothing_to_read", errorDescription: "The app in front\(app.isEmpty ? "" : " (\(app))") gives no elements.",
+            hint: "Look at the screen with `sim-use screenshot`. If it still loads, wait and run `ui` again. To touch something that you see, use `tap --point`.")
+    }
 }
 
 /// Reads the elements of a physical device with their positions.

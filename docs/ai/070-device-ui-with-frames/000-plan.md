@@ -56,6 +56,16 @@ new installs and after 12 minutes without a read, so its cause is not known. Now
 such an app is read again, 8 times in 2 s, and then the command fails with
 `device_read_failed`.
 
+### An app without elements
+
+On the Home Screen of an iPad (iPadOS 26.7.4) with the App Library in the Dock,
+the device names `DockFolderViewService` as the app in front. This has a frame
+but no elements, and the icons belong to another app. `ui` returned an empty
+outline as a success. Now `ui` of the whole screen fails with `nothing_to_read`
+when the read was complete and the app has no elements. `wait`, `scroll` and the
+watch after an action still accept such a screen, because a page can be empty
+while it loads. To read the icons is a later step.
+
 ### The older read
 
 When the new read cannot start, `ui` uses the audit service, and the output has

@@ -68,4 +68,6 @@ Rules for this experimental surface:
 4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; physical results carry `"kind":"physical"`.
 5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements. Do not poll with `ui`: use `wait`, `--wait-timeout` or `--expect`. One step of `scroll` takes about 4.5 s, and a search ends after six scrolls or 45 s: give `--max-scrolls` and `--timeout` for a longer list.
 
-If `ui` succeeds with zero elements or `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.
+`ui` fails with `nothing_to_read` when the app in front gives no elements. That can be the Home Screen of an iPad, or a page that still loads. Take a screenshot, then wait and read again, or use `tap --point`.
+
+If `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.

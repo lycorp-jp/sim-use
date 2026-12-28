@@ -196,6 +196,25 @@ struct DeviceScreenReaderTests {
         #expect(device.sessions == ["start", "end"])
     }
 
+    @Test("ui does not give an empty screen as a success", .timeLimit(.minutes(1)))
+    func appWithoutElements() async throws {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [])]
+        let screen = try screen(device)
+        // `wait` and the watch after an action read on: a page can be empty while it loads.
+        let empty = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        let error = try #require(throws: DeviceReadError.self) { try DescribeUI.checkHasElements(empty) }
+        let json = try #require(try JSONSerialization.jsonObject(with: JSONEnvelopeWriter.encodeError(error)) as? [String: Any])
+        #expect(json["ok"] as? Bool == false)
+        #expect(json["code"] as? String == "nothing_to_read")
+        #expect((json["error"] as? String)?.contains("(App) gives no elements") == true)
+        #expect((json["hint"] as? String)?.contains("sim-use screenshot") == true)
+
+        device.elements = [1: ("App", [2]), 2: ("2", [])]
+        let full = try await screen.session { try await PhysicalScreen($0.snapshot()) }
+        #expect(throws: Never.self) { try DescribeUI.checkHasElements(full) }
+    }
+
     @Test("a read at a point has only the element there", .timeLimit(.minutes(1)))
     func point() async throws {
         let device = FakeDevice()
