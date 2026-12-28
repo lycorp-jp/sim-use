@@ -41,11 +41,14 @@ package enum PhysicalKeyboard {
     static func parts(_ action: HIDKeyAction) throws -> [DeviceKeyboard] {
         switch action {
         case .key(let key, let duration):
-            let time = duration.map { max(1, Int(($0 * 1000).rounded(.up))) }
-            if let duration, let time, time >= limit {
-                throw refusal("key --duration \(duration)", "one input there must be shorter than \(limit / 1000) seconds", "Use a shorter --duration.")
+            // `Int` traps on a value that is too large for it, so compare first.
+            let time = duration.map { max(1, ($0 * 1000).rounded(.up)) } ?? Double(hold)
+            guard time < Double(limit) else {
+                throw refusal(
+                    "key --duration \(duration ?? 0)", "one input there must be shorter than \(limit / 1000) seconds",
+                    "Use a shorter --duration.")
             }
-            return [.press(try usages([key], verb: "key"), modifiers: [], hold: time ?? hold, gap: 0)]
+            return [.press(try usages([key], verb: "key"), modifiers: [], hold: Int(time), gap: 0)]
 
         case .combo(let modifiers, let key):
             let verb = "key-combo"

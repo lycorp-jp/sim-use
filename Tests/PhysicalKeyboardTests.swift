@@ -38,6 +38,8 @@ struct PhysicalKeyboardTests {
 
     @Test("what the device does not take is refused before the first key", arguments: [
         (HIDKeyAction.key(4, duration: 5), "shorter than 5 seconds"),
+        (.key(4, duration: 4.9999), "shorter than 5 seconds"),
+        (.key(4, duration: 1e20), "shorter than 5 seconds"),
         (.key(3, duration: nil), "HID 3"),
         (.sequence([4, 255], delay: 0.1), "HID 255 at position 2"),
         (.sequence([4], delay: 5.1), "5 seconds"),
