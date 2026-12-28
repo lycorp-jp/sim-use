@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -49,6 +50,7 @@ class MainActivity : Activity() {
     private var longPressCount = 0
     private var swipeCount = 0
     private var backPressCount = 0
+    private var popup: PopupWindow? = null
 
     // Row ids are pre-declared in res/values/ids.xml so the 100 static
     // scroll rows expose `row_1`..`row_100` short-names in describe-ui.
@@ -85,6 +87,8 @@ class MainActivity : Activity() {
     }
 
     private fun render(intent: Intent?) {
+        popup?.dismiss()
+        popup = null
         val requested = intent?.getStringExtra(EXTRA_SCREEN)
         if (requested == "baseline-capture") {
             currentScreen = requested
@@ -177,6 +181,21 @@ class MainActivity : Activity() {
             }
         })
         area.setOnTouchListener { _, e -> detector.onTouchEvent(e) }
+        intent.getStringExtra("popup")?.let { kind -> root.post { showPopup(root, takesFocus = kind == "focus") } }
+    }
+
+    /** A popup that lets touches outside it through to the page. */
+    private fun showPopup(root: View, takesFocus: Boolean) {
+        val density = resources.displayMetrics.density
+        val button = Button(this).apply {
+            text = "Popup button"
+            isAllCaps = false
+            setOnClickListener { text = "Popup tapped" }
+        }
+        popup = PopupWindow(button, (200 * density).toInt(), (72 * density).toInt(), takesFocus).apply {
+            isTouchModal = false
+            showAtLocation(root, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, (80 * density).toInt())
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

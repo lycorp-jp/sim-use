@@ -138,21 +138,17 @@ class ActionRouter(
         val activeTree = treeHandler.buildTree(activeRoot, filter)
             ?: return HttpResponse(500, errorJson("tree_build_failed"))
 
-        // Merge in any same-task secondary windows (PopupWindow-style
-        // overlays that aren't the active window root). LINE's chat
-        // long-press action menu, Spinner dropdowns, ListPopupWindow,
-        // and many AlertDialogs render this way and would otherwise be
-        // invisible to `rootInActiveWindow`. Detection is task-based,
-        // not type-based — see `collectSecondaryAppWindowTrees` for the
-        // filter rationale.
+        // `rootInActiveWindow` is one window. A PopupWindow, a menu or a
+        // dialog has its own, which can be above the active window or
+        // be the active window itself. See `collectWindowTrees`.
         val display = computeDisplay(service)
         val displayBounds = Rect(0, 0, display.optInt("width"), display.optInt("height"))
-        val secondaries = collectSecondaryAppWindowTrees(service, activeWindowId, filter)
+        val windowTrees = collectWindowTrees(service, activeWindowId, activeTree, filter)
 
-        val resultTree = if (secondaries.isEmpty()) {
+        val resultTree = if (windowTrees.size == 1) {
             activeTree
         } else {
-            buildMultiWindowRoot(activeTree, secondaries, displayBounds)
+            buildMultiWindowRoot(windowTrees.first(), windowTrees.drop(1), displayBounds)
         }
 
         // Inline-JSON envelope: `result` is the JSON tree object, not a
@@ -173,80 +169,86 @@ class ActionRouter(
     }
 
     /**
-     * Builds an ElementNode tree for each user-facing secondary window
-     * whose parent chain reaches the active window — i.e. windows the
-     * active activity owns. Empty list when there's no popup/dialog
-     * active (the common case) so the wire shape stays byte-identical
-     * to single-window mode.
+     * Returns the tree of the page, then the trees of the popups above
+     * it from bottom to top. The result is only `activeTree` when the
+     * active window has no related window (the common case), so the wire
+     * shape stays the same as with a single window.
+     *
+     * The page is the topmost ancestor of the active window that the
+     * system lists, or the active window itself. The popups are all
+     * descendants of the page. A popup that takes focus is the active
+     * window, so its page is only reachable through `getParent()`.
+     *
+     * The system does not list a page behind a window that blocks touches
+     * outside it, such as a normal dialog or a menu. Such a window comes
+     * back alone. Measured on API 30 and 36, see docs/ai/071.
      *
      * Discrimination is parent-based, not type-based:
      * `AccessibilityWindowInfo.getType()` collapses every WindowManager
      * type that has an ActivityRecord into `TYPE_APPLICATION`, so a
      * raw type filter would either be too loose (catches every app
      * window in multi-window mode) or too narrow (misses real popups).
-     * `getParent()` is the framework's own answer to "what owns this
-     * window?" — for PopupWindow / PopupMenu / ListPopupWindow /
-     * Spinner dropdown / anchored Dialog, the parent is the activity
-     * that hosted them. (`getTaskId()` would be the tidier read but
-     * is a `@hide` API not exposed by the public SDK jar.)
-     *
-     * In practice this is almost always PopupWindow-style overlays —
-     * LINE/Slack message action menus, Spinner dropdowns, PopupMenu/
-     * ListPopupWindow, anchored AlertDialogs that haven't taken focus.
-     * The filter is intentionally permissive about *what* the window
-     * is (custom WindowManager.addView panels, transient panels) as
-     * long as the active activity is its ancestor; merge them all.
+     * (`getTaskId()` would be the tidier read but is a `@hide` API not
+     * exposed by the public SDK jar.) A `Dialog` reports no parent, so a
+     * page behind a dialog is not found.
      */
-    private fun collectSecondaryAppWindowTrees(
+    private fun collectWindowTrees(
         service: AccessibilityService,
         activeWindowId: Int,
+        activeTree: ElementNode,
         filter: Boolean,
     ): List<ElementNode> {
-        val windows = service.windows ?: return emptyList()
+        val windows = service.windows ?: return listOf(activeTree)
         try {
-            // Sort by layer ascending so the bottom-most popup (closest
-            // to active) appears first in the outline. Agent-side this
-            // matches the visual stacking when there's more than one
-            // overlay (rare but possible: AlertDialog over Spinner).
-            return windows
-                .filter { w ->
-                    w.id != activeWindowId && isDescendantOf(w, activeWindowId)
-                }
+            val ancestors = windows.associate { it.id to ancestorIds(it) }
+            val pageId = ancestors[activeWindowId].orEmpty().lastOrNull { it in ancestors }
+            val pageTree = pageId?.let { id ->
+                windows.first { it.id == id }.root?.let { treeHandler.buildTree(it, filter) }
+            }
+            // Without a readable page, keep the active window as the base.
+            val baseId = if (pageTree != null) pageId else activeWindowId
+            // Bottom-most popup first, which matches the visual stacking.
+            val popups = windows
+                .filter { baseId in ancestors[it.id].orEmpty() }
                 .sortedBy { it.layer }
                 .mapNotNull { window ->
-                    val root = window.root ?: return@mapNotNull null
-                    treeHandler.buildTree(root, filter)
+                    if (window.id == activeWindowId) {
+                        activeTree
+                    } else {
+                        window.root?.let { treeHandler.buildTree(it, filter) }
+                    }
                 }
+            return listOf(pageTree ?: activeTree) + popups
         } finally {
             recycleWindows(windows)
         }
     }
 
     /**
-     * Walks `window`'s parent chain (transitively) and returns true if
-     * any ancestor's window id matches `ancestorId`. Caller still owns
+     * The window ids of the parent chain, nearest first. Caller still owns
      * `window`; we own and recycle every `getParent()` we open. Bounded
      * by `MAX_PARENT_DEPTH` so a pathological cycle (unlikely but not
      * impossible if the framework hands us back a stale info) can't
      * spin forever.
      */
     @Suppress("DEPRECATION")
-    private fun isDescendantOf(window: AccessibilityWindowInfo, ancestorId: Int): Boolean {
+    private fun ancestorIds(window: AccessibilityWindowInfo): List<Int> {
+        val ids = mutableListOf<Int>()
         var cur: AccessibilityWindowInfo? = window.parent
-        var depth = 0
-        while (cur != null && depth < MAX_PARENT_DEPTH) {
-            val parentId = cur.id
-            val next = cur.parent
-            try { cur.recycle() } catch (_: Exception) {}
-            if (parentId == ancestorId) return true
-            cur = next
-            depth++
+        while (cur != null && ids.size < MAX_PARENT_DEPTH) {
+            val borrowed = cur
+            try {
+                ids.add(borrowed.id)
+                cur = borrowed.parent
+            } finally {
+                try { borrowed.recycle() } catch (_: Exception) {}
+            }
         }
         // Defensive close of the last fetched parent we never read.
         if (cur != null) {
             try { cur.recycle() } catch (_: Exception) {}
         }
-        return false
+        return ids
     }
 
     private fun recycleWindows(windows: List<AccessibilityWindowInfo>) {
@@ -257,7 +259,7 @@ class ActionRouter(
     }
 
     /**
-     * Wraps the active-window tree and one-or-more secondary trees under
+     * Wraps the page tree and one-or-more popup trees under
      * a synthetic root marked with `MULTI_WINDOW_MARKER`. The wrapper
      * carries the full display bounds so downstream renderers can
      * correctly compute the screen frame for popup entries (their own
@@ -272,16 +274,14 @@ class ActionRouter(
      * instead of producing degraded output.
      */
     private fun buildMultiWindowRoot(
-        active: ElementNode,
-        secondaries: List<ElementNode>,
+        page: ElementNode,
+        popups: List<ElementNode>,
         displayBounds: Rect,
     ): ElementNode {
-        val children = mutableListOf(active)
-        children.addAll(secondaries)
         return ElementNode(
             resourceId = MULTI_WINDOW_MARKER,
             uniqueId = null,
-            packageName = active.packageName,
+            packageName = page.packageName,
             className = MULTI_WINDOW_MARKER,
             text = "",
             contentDescription = "",
@@ -301,7 +301,7 @@ class ActionRouter(
             visibleToUser = true,
             collectionInfo = null,
             collectionItemInfo = null,
-            children = children,
+            children = (listOf(page) + popups).toMutableList(),
         )
     }
 
