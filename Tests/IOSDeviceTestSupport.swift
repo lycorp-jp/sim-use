@@ -189,13 +189,23 @@ enum IOSDeviceE2E {
         func hasTouches() async throws -> Bool {
             let button = try #require(try await scene().elements.first { $0.id == "record-me" }).frame
             let point = "\(button[0] + button[2] / 2),\(button[1] + button[3] / 2)"
-            return try await CommandRunner.run(
-                "'\(try TestHelpers.getSimUsePath())' ui --point \(point) --device '\(try variable("DEVICE_UDID"))'",
-                allowFailure: true, timeout: 60).output.contains("#record-me")
+            let result = try await CommandRunner.run(
+                "'\(try TestHelpers.getSimUsePath())' ui --point \(point) --json --device '\(try variable("DEVICE_UDID"))' 2>/dev/null",
+                allowFailure: true, timeout: 60)
+            guard result.exitCode != 0 else {
+                try #require(result.output.contains("\"record-me\""), "not the button at \(point): \(result.output)")
+                return true
+            }
+            // Each other error, such as an old orientation, is a failure of the test.
+            let failure = try JSONDecoder().decode(Failure.self, from: Data(result.output.utf8))
+            try #require(failure.code == "nothing_to_read", "\(result.output)")
+            return false
         }
         guard try await !hasTouches() else { return }
+        let orientation = try await interface().orientation
         print("The Playground got no touches, and was opened again.")
         try await launch()
+        try #require(try await interface().orientation == orientation)
         try #require(try await hasTouches(), "The Playground gets no touches, also after a new launch.")
     }
 
