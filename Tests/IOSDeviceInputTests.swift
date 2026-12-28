@@ -89,7 +89,6 @@ struct IOSDeviceInputTests {
 
     @Test("only an uncertain orientation needs the size of the app, and nothing is sent without it")
     func confirmation() async throws {
-        struct Gone: Error {}
         let tap = DeviceInputRequest(udid: "u", input: .tap(DevicePoint(x: 1, y: 2), hold: nil))
         let size = DeviceSize(width: 834, height: 1194)
         /// Returns the requests to the helper, and the code of the error.
@@ -103,14 +102,30 @@ struct IOSDeviceInputTests {
                 })
                 return (sent, nil)
             } catch {
-                return (sent, (error as? IOSDeviceInputError)?.code)
+                // `scroll` and `type` know only from this type that nothing was sent.
+                return (sent, (error as? IOSDeviceInputError)?.code ?? "\(type(of: error))")
             }
         }
-        func noRead() throws -> DeviceSize { Issue.record("The app was read."); throw Gone() }
+        func noRead() throws -> DeviceSize { Issue.record("The app was read."); throw CancellationError() }
         #expect(await run(nil, appSize: noRead) == ([tap], nil))
         #expect(await run(.outcomeUnknown, appSize: noRead) == ([tap], "outcome_unknown"))
         #expect(await run(.orientationUnconfirmed) { size } == ([tap, DeviceInputRequest(udid: "u", input: tap.input, frontAppSize: size)], nil))
-        #expect(await run(.orientationUnconfirmed) { throw Gone() } == ([tap], "stale_orientation"))
+        func readError(_ code: String) -> DeviceReadError { DeviceReadError(code: code, errorDescription: "M", hint: "H") }
+        // The app gives no size, and the next try does not change that.
+        let noSize: [Error] = [readError("device_read_failed"), readError("nothing_to_read"), DeviceScreenReader.Unavailable(reason: "R")]
+        for error in noSize {
+            #expect(await run(.orientationUnconfirmed) { throw error } == ([tap], "stale_orientation"))
+        }
+        // These need another repair than a turn.
+        let others: [(Error, String)] = [
+            (readError("device_locked"), "device_locked"), (readError("device_not_wired"), "device_not_wired"),
+            (DeviceScreenReader.Unavailable(reason: "R", isFault: true), "device_unreadable"),
+            (DeviceScreenReader.Unavailable(reason: "R", isFault: true, isServiceStuck: true), "device_service_stuck"),
+            (CancellationError(), "CancellationError"),
+        ]
+        for (error, code) in others {
+            #expect(await run(.orientationUnconfirmed) { throw error } == ([tap], code))
+        }
     }
 
     @Test("a mixed installation tells how to repair it")

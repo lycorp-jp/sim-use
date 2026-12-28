@@ -77,7 +77,7 @@ public struct DeviceState: Equatable, Sendable {
                 .deviceLocked, "The device is locked. No input was sent.",
                 hint: "Unlock the device by hand, then run the command again.")
         }
-        guard let screen else { return nil }
+        guard let screen, !request.points.isEmpty else { return nil }
         if screen.trust == .needsAppSize, request.frontAppSize == nil {
             return DeviceInputFailure(.orientationUnconfirmed, "The orientation of the screen is not confirmed. No input was sent.")
         }

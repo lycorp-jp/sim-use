@@ -89,6 +89,7 @@ public struct DeviceInputFailure: Error, Codable, Equatable, Sendable {
         case unsupportedHost = "unsupported_host"
         case helperMissing = "helper_missing"
         case deviceUnreadable = "device_unreadable"
+        case serviceStuck = "device_service_stuck"
         case deviceLocked = "device_locked"
         case notWired = "device_not_wired"
         case staleOrientation = "stale_orientation"

@@ -133,6 +133,14 @@ struct DeviceStateTests {
         #expect(try refusal("rot180", device: "portraitUpsideDown", app: DeviceSize(width: 0, height: 0))?.code == .staleOrientation)
     }
 
+    @Test("an input without a point does not need the orientation", arguments: ["portraitUpsideDown", "landscapeLeft", "unknown"])
+    func noPoint(device: String) throws {
+        let state = try DeviceState(details: details(), displays: displays("rot90", device: device), lockState: lock())
+        for input in [DeviceInputRequest.Input.home, .keyboard(.paste)] {
+            #expect(state.refusal(of: DeviceInputRequest(udid: "u", input: input)) == nil)
+        }
+    }
+
     /// The table in docs/ai/067-device-input-helper/005-stale-orientation.md
     @Test("no old orientation of an iPad display is used, for each turn of the device")
     func everyTurn() throws {

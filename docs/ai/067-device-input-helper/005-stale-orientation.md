@@ -79,26 +79,33 @@ The other cases:
 | The same app, a quarter of a turn old | Old, in portrait | **Not recognized** (I): the app has the shape of the old report |
 | iPad with rotation lock, held 90 degrees from the interface | Correct | Send after the comparison (I) |
 | iPad with rotation lock, held 180 degrees from the interface | Correct | Refuse (I), although the point is right. See below |
-| iPad with rotation lock | Old | Refuse (I). `devicectl` cannot turn an iPad with the lock on (M) |
-| The device gives no known orientation | Correct | Send after the comparison (I) |
-| The device gives no known orientation | Old | 90 degrees: refuse (I). 180 degrees: **not recognized** (I). Not produced: a flat device keeps its last orientation (M) |
 | iPhone, app that does not turn, held in landscape | Correct | Send after the comparison (I) |
-| iPhone | Old | 90 degrees: refuse (I). 180 degrees: **not recognized** (I): an app that supports one side of landscape looks the same. An old display was not seen on an iPhone |
-| An app in a window with another shape than the screen | Correct, but 90 degrees from the device | Refuse (I) |
+| iPhone, or iPad with rotation lock | Old, 90 degrees from the device | Refuse (I), when the shape of the app is not that of the old report |
+| iPhone, or iPad with rotation lock | Old, equal to the orientation of the device | **Not recognized** (I): nothing is compared. Example: an iPhone in landscape, where a landscape app is replaced by a portrait one and the display stays in landscape |
+| iPhone | Old, 180 degrees from the device | **Not recognized** (I): an app that supports one side of landscape looks the same |
+| The device gives no known orientation | Correct | Send after the comparison (I) |
+| The device gives no known orientation | Old | Refuse (I) when the shape of the app is not that of the old report. 180 degrees: **not recognized** (I) |
+| An app in a window with another shape than the screen | 90 degrees from the device | Refuse (I), also when the display is correct |
+
+The rule finds an old report only when it differs from the device. That is
+complete for an interface that turns with the device, as in the first table. It
+is not complete where the interface does not turn. An old display was not seen
+on an iPhone, and `devicectl` cannot turn an iPad with the rotation lock on (M).
+The case without a known orientation was not produced: a flat device keeps its
+last orientation (M).
 
 With the rotation lock of Control Center on, `currentDeviceOrientationLocked`
 was still `false` (M). So the rule does not see that lock, and a difference of
 180 degrees is refused. This was the same before this change, and it is the safe
 side.
 
-An app that does not turn on an iPhone, or an iPad with the lock, can be used in
-each orientation. That is why a difference alone is not enough for a refusal.
-
 ## Time
 
 Median of 7 taps with `--no-wait`, debug build: 2.04 s without a comparison, and
-3.35 s with one. The second value is from a build that always compares. An
-element tap has the app already and reads only its size.
+3.35 s with one. The second value is from a build that always compares. A tap on
+an element also reads the size for the check of the element at its point, in the
+session that is already open, and again before the input. Home and the keyboard
+have no point, so they do not need the orientation.
 
 The size from an earlier `ui` would save this time, but the device can turn after
 that `ui`. An old size together with an old orientation agrees, and the tap goes

@@ -42,11 +42,22 @@ public enum IOSDeviceInput {
             do {
                 request.frontAppSize = try await appSize()
             } catch {
-                throw IOSDeviceInputError(.staleOrientation(
-                    "The reported orientation of the screen can be old, and the size of the app in front could not be read"))
+                throw withoutAppSize(error)
             }
             return try await send(request)
         }
+    }
+
+    /// Nothing was sent. An error that a turn does not repair keeps its code and hint.
+    private static func withoutAppSize(_ error: Error) -> Error {
+        let unavailable = error as? DeviceScreenReader.Unavailable
+        let read = unavailable?.isFault == true ? unavailable?.failure : error as? DeviceReadError
+        if let read, let code = DeviceInputFailure.Code(rawValue: read.code) {
+            return IOSDeviceInputError(DeviceInputFailure(code, read.errorDescription ?? "", hint: read.hint))
+        }
+        guard unavailable != nil || read != nil else { return error }
+        return IOSDeviceInputError(.staleOrientation(
+            "The reported orientation of the screen can be old, and the size of the app in front could not be read"))
     }
 
     /// - Parameter residentDirectory: The place of the socket of the helper that
