@@ -34,8 +34,9 @@ The frames of the elements are right, also of those that are not listed.
 1. For a listed element of a web page it gets the element of the app that shows
    the page (attribute 2011), and the frame of that element. This is the place
    of the web view.
-2. A view at the corner of the screen needs no correction.
-3. It gets all elements of the page in reading order (attribute 2095).
+2. A view at the corner of the screen needs no correction, so its page is not asked
+   for all elements. See "Large pages".
+3. For any other view it gets all elements of the page in reading order (attribute 2095).
 4. It removes each listed element that is not in the view.
 5. It reads the frames of other elements, and adds those that are in the view.
    Only the added elements are read completely.
@@ -65,6 +66,40 @@ start.
 **Limit.** This step sends at most 400 requests in one read, of all kinds and for
 all web views together. After it, the elements that it adds are read completely,
 with one request for each.
+
+### Large pages
+
+The device makes its own copy of the page (see "Cost"), and a request for all elements
+waits for this copy. On the article "iPad" of the English Wikipedia, `axauditd`
+crashes while it makes the copy. The crash is in
+`axTreeDumpGenerateNextSetOfElementAttrsOnMainThread`: the service logs an element that
+it cannot create, and the text for the log needs the queue that it already holds. This
+is a fault of iOS (iPadOS 26.7.4), and no request prevents it.
+
+The first version asked for all elements also at the corner, only to know which listed
+elements are in the page. So a page in Safari that crashes the service was always
+reported as not complete, and `scroll`, `type` and `paste` refused it. After some
+crashes, iOS did not start the service again for some minutes, and no command could
+read the screen.
+
+Now a page at the corner needs one small request in its place: the view of the last
+listed element of a web page.
+
+- It is the same view as that of the first one: all elements between them are in this
+  view, because iOS lists the elements of a page in sequence. The views of attribute
+  5061 are still checked, so another page in the list is still corrected.
+- It is a different view, or there is no answer: the page is asked for all elements, as
+  before.
+
+The sequence was measured on the iPad with two or three web views at one time: one
+below the other, side by side, and one in front of the other, in both orders. In the 6
+of 13 arrangements where the device listed two pages, the elements of each page were one
+block. If iOS lists the elements of a second page between those of the page at the
+corner, and also does not give this second view in attribute 5061, the read does not
+notice that the second page is wrong. This was not seen.
+
+A page that is not at the corner still needs all elements. If the service crashes there,
+the page is not complete.
 
 ### When the page is not complete
 
@@ -104,6 +139,29 @@ same.
 
 On the iPad, 150 corrected reads of 50 new pages were all complete and had no wrong
 element. 6 of them took 5 to 6 s, the others less than 5 s.
+
+**After the change for large pages** (iPad Pro 11, iPadOS 26.7.4, both versions in turn):
+
+| Screen | Requests of this step before → after | Command before → after |
+| --- | --- | --- |
+| Safari: 5 usual pages, 24 to 128 elements, one of them also after a scroll | 5 → 5 | no clear difference |
+| Safari: article "iPad" of the English Wikipedia, 156 to 159 elements | not complete → 5 | 15.7 to 20.4 s → 9.5 to 10.4 s |
+
+The elements and their frames were the same in both versions on the usual pages, and
+in the 13 arrangements of web views.
+
+On the article "iPad", 10 reads in 5 rounds, each round after a tap, were all complete
+and the service did not crash. With the version before, the service crashed at the
+second read, and did not answer for about 4 minutes. Other commands on this page, with
+the change:
+
+- `type` and `paste` send their input. Before, both stopped with `web_page_incomplete`.
+- `scroll` is not stopped by an incomplete page. But one read takes 8 to 9 s, so
+  `scroll down --in` scrolled and then ended with `scroll_timeout`. Without `--in` it
+  sent nothing, because a swipe could activate a control (`scroll_region`). The hint of `scroll_timeout` and of `scroll_read` now gives `sim-use swipe`
+  and a screenshot as the other way.
+
+This change was not measured on an iPhone.
 
 ## Limits
 

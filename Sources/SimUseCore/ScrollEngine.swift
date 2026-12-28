@@ -213,6 +213,7 @@ package enum ScrollEngine {
         var lastSignature: WaitSnapshot.Signature?
         var consecutiveChanges = 0
         let advice = "Run sim-use ui before scrolling again. Limit the content area with --in x,y,width,height."
+        let otherWay = "use sim-use swipe and check the result with sim-use screenshot."
         var distance: String { "\(count) \(count == 1 ? "scroll" : "scrolls") \(direction)" }
         func unknown(_ reason: String) -> ScrollFailure {
             ScrollFailure("scroll_unknown: Scroll \(count) may have been sent. \(reason) Result unknown.", advice)
@@ -223,7 +224,7 @@ package enum ScrollEngine {
             if selector.isEmpty {
                 return ScrollFailure(
                     "scroll_timeout: Time limit after \(distance). Last screen read took \(duration).\(state)",
-                    "Check sim-use ui before retrying. Limit the area with --in x,y,width,height or increase --timeout.")
+                    "Check sim-use ui before retrying. If the reads are slow, \(otherWay)")
             }
             var message = limitMessage(budget, distance)
             message += count == 0 ? " No swipe sent." : state
@@ -283,7 +284,8 @@ package enum ScrollEngine {
             }
         }
         guard let first = latest, !first.snapshot.isPartial else {
-            throw ScrollFailure("scroll_read: Incomplete initial screen. No scroll sent.", advice)
+            throw ScrollFailure("scroll_read: Incomplete initial screen. No scroll sent.",
+                                "The next read can also be incomplete. If it is, \(otherWay)")
         }
         let choice = Result { try first.region.choose(in: first.outline, direction: options.direction, requested: requested) }
         // Only a swipe needs one clear area. A target that is already visible does not.

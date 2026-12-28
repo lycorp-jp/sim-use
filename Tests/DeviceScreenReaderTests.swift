@@ -23,6 +23,9 @@ private final class FakeDevice: @unchecked Sendable {
     private let smallRequests = OSAllocatedUnfairLock(initialState: 0)
     /// The requests for one value of an element.
     var smallRequestCount: Int { smallRequests.withLock { $0 } }
+    private let attributes = OSAllocatedUnfairLock(initialState: [Int]())
+    /// The numbers of the attributes that were asked for with a separate request.
+    var requestedAttributes: [Int] { attributes.withLock { $0 } }
     /// The element that the device gives as the app in front.
     var front: UInt64 = 1
     /// The app gives no frame and no children to so many first reads of it.
@@ -104,6 +107,7 @@ private final class FakeDevice: @unchecked Sendable {
         } else if request.requestType == TranslatorArchive.RequestType.attribute.rawValue {
             smallRequests.withLock { $0 += 1 }
             let number = (request.parameters["parameter"] as? NSNumber)?.intValue ?? 0
+            attributes.withLock { $0.append(number) }
             let found = guestAttributes[number]?[request.translation.objectID]?.map(Self.element)
             response.resultData = number == WebPageCorrection.Attribute.container ? found?.first : found as NSArray?
         } else {
@@ -304,12 +308,49 @@ struct DeviceScreenReaderTests {
         #expect(report == .init(added: added, removed: removed))
     }
 
-    @Test("a web page at the corner of the screen stays as the device lists it", .timeLimit(.minutes(1)))
+    /// The device can fail while it collects all elements of a large page.
+    @Test("a web page at the corner of the screen stays as the device lists it, without a request for all elements", .timeLimit(.minutes(1)))
     func webPageAtCorner() async throws {
         let device = webApp(CGRect(x: 0, y: 0, width: 430, height: 900))
+        device.guestAttributes[2095] = nil
         let (tree, report, _) = try await read(device)
         #expect(labels(tree) == rows(0...8))
         #expect(report == nil)
+        #expect(device.requestedAttributes == [2011, 2011, 5061])
+    }
+
+    /// The view at the corner has the rows from 0 to 6, the other one those from 7 to 14.
+    @Test("a web view beside one at the corner is corrected, in each order of the list", .timeLimit(.minutes(1)), arguments: [
+        ([100, 101, 114, 115], true), ([114, 115, 100, 101], true), ([100, 114, 115, 101], true), ([114, 100, 101, 115], true),
+        ([100, 101, 114, 115], false), ([114, 115, 100, 101], false),
+    ])
+    func webPageBesideCorner(listed: [UInt64], hasContainers: Bool) async throws {
+        let device = webApp(CGRect(x: 0, y: 0, width: 200, height: 800), rows: 0..<15)
+        (device.elements[9001], device.frames[9001]) = (("", []), CGRect(x: 200, y: 110, width: 230, height: 790))
+        for id in UInt64(100)..<130 {
+            // The first two elements of the second view are above it.
+            let column = id < 114 ? 10.0 : 210, y = id < 114 ? Double(id - 100) * 50 : Double(id - 114) * 50 + 20
+            device.frames[id] = CGRect(x: column, y: y, width: 60, height: 20)
+            if id >= 114 { device.guestAttributes[2011]?[id] = [9001] }
+        }
+        device.guestAttributes[2095] = [9000: Array(100..<114), 9001: Array(114..<130)]
+        device.guestAttributes[5061] = hasContainers ? [1: [9000, 9001]] : nil
+        device.elements[1]?.children = [2] + listed
+        let (tree, report, _) = try await read(device)
+        let first = listed.filter { $0 < 114 }, second = UInt64(116)..<130
+        #expect(Set(labels(tree)) == Set(["App", "Title"] + (first + second).compactMap { device.elements[$0]?.label as? String }))
+        #expect(report == .init(added: 14, removed: 2))
+    }
+
+    @Test("when the view of the last element is not known, all elements of the page are read", .timeLimit(.minutes(1)))
+    func webPageAtCornerWithUnknownLastElement() async throws {
+        let device = webApp(CGRect(x: 0, y: 0, width: 430, height: 900))
+        let last = try #require(device.elements[1]?.children.last)
+        device.guestAttributes[2011]?[last] = nil
+        let (tree, report, _) = try await read(device)
+        #expect(labels(tree) == rows(0...8))
+        #expect(report == nil)
+        #expect(device.requestedAttributes == [2011, 2011, 2095, 5061])
     }
 
     @Test("a screen without a web page costs one more request", .timeLimit(.minutes(1)))

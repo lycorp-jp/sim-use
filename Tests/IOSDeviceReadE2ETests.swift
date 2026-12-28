@@ -147,7 +147,8 @@ struct IOSDeviceReadE2ETests {
     // MARK: Web pages
 
     /// Rows of two buttons, at the left and the right edge of the view, 40 points apart.
-    /// The name of a button has its row and column.
+    /// The name of a button has its row and column. "Item" is the name in the first view, and
+    /// "Other" in the second one.
     private static let rows = 100
     private static func page(scrolledTo offset: Double) -> String {
         """
@@ -155,7 +156,7 @@ struct IOSDeviceReadE2ETests {
         <body style="margin:0;height:\(rows * 40)px"><script>
         for (let i = 0; i < \(rows) * 2; i++) {
           const b = document.body.appendChild(document.createElement("button"))
-          b.textContent = "Item " + Math.floor(i / 2) + "-" + i % 2
+          b.textContent = (location.hash === "#1" ? "Other " : "Item ") + Math.floor(i / 2) + "-" + i % 2
           b.style.top = Math.floor(i / 2) * 40 + 10 + "px"
           b.style[i % 2 ? "right" : "left"] = "10px"
         }
@@ -165,17 +166,17 @@ struct IOSDeviceReadE2ETests {
     }
 
     /// From its second answer, the device lists the elements of a different part of the page.
-    private func checkWebPage(frame: [Double], offset: Double) async throws {
+    private func checkWebPage(frame: [Double], offset: Double, name: String = "Item") async throws {
         var expected: [String: [Double]] = [:]
         for row in 0..<Self.rows {
             let y = Double(row) * 40 + 10 - offset
             guard y + 20 > 0, y < frame[3] else { continue }
-            for (column, x) in [10, frame[2] - 70].enumerated() { expected["Item \(row)-\(column)"] = [frame[0] + x, frame[1] + y, 60, 20] }
+            for (column, x) in [10, frame[2] - 70].enumerated() { expected["\(name) \(row)-\(column)"] = [frame[0] + x, frame[1] + y, 60, 20] }
         }
-        try await E2E.waitUntil("the page is loaded") { try await read().entries.contains { $0.label?.hasPrefix("Item ") == true } }
+        try await E2E.waitUntil("the page is loaded") { try await read().entries.contains { $0.label?.hasPrefix("\(name) ") == true } }
         for reading in 1...3 {
             let result = try await read()
-            let found = result.entries.filter { $0.label?.hasPrefix("Item ") == true }
+            let found = result.entries.filter { $0.label?.hasPrefix("\(name) ") == true }
             #expect(found.compactMap(\.label).sorted() == expected.keys.sorted(), "reading \(reading): \(result.entries.count) elements, \(String(describing: result.deviceRead?.webPage))")
             for entry in found {
                 guard let place = entry.label.flatMap({ expected[$0] }) else { continue }
@@ -198,6 +199,18 @@ struct IOSDeviceReadE2ETests {
         }
         try await E2E.launch(web: Self.page(scrolledTo: offset), frame: frame)
         try await checkWebPage(frame: frame, offset: offset)
+    }
+
+    /// The device lists the elements of both, one page after the other. Only the second page is corrected.
+    @Test("a web page at the corner and one below it each have the elements that are inside their view", arguments: [true, false])
+    func twoWebPages(isCornerFirst: Bool) async throws {
+        try await E2E.launch()
+        let screen = try #require(try await read().screen)
+        let corner = [0, 0, screen.width, 290], below = [100, 300, screen.width - 100, 500]
+        let frames = isCornerFirst ? [corner, below] : [below, corner]
+        try await E2E.launch(web: Self.page(scrolledTo: 0), frame: frames[0], frames[1])
+        try await checkWebPage(frame: frames[0], offset: 0)
+        try await checkWebPage(frame: frames[1], offset: 0, name: "Other")
     }
 
     @Test("a web page has the elements that are inside its view after a turn", .needsTurnByCommand)
