@@ -205,15 +205,15 @@ SIM_USE_NO_DAEMON=1 sim-use ui     # bypass daemon for one call
 
 Daemon is iOS-only (auto-spawned, 600s idle TTL). Android commands go through adb directly.
 
-## Keyboard (iOS Simulator and Android)
+## Keyboard
 
-Both platforms use USB HID codes. HID Home (74) moves the caret. Use
+All platforms use USB HID codes. HID Home (74) moves the caret. Use
 `button home` to leave the app. For text use `type`. Check the effect with
 `ui` before another action. If the result is unknown, do not replay it.
 
 ```bash
 sim-use key 40 --device "$UDID"                          # Enter
-sim-use key 42 --duration 1 --device "$UDID"             # Android 15+ for a timed hold
+sim-use key 42 --duration 1 --device "$UDID"             # Android 15+ for a timed hold, less than 5 s on a physical iOS device
 sim-use key-sequence --keycodes 4,5,6 --device "$UDID"   # A, B, C
 sim-use key-combo --modifiers 224 --key 4 --device "$SERIAL"  # Android 13+ Ctrl+A
 sim-use ios key-combo --modifiers 227 --key 4 --device "$UDID" # Simulator Cmd+A

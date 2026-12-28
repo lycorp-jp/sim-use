@@ -50,3 +50,4 @@ and make test. No changes to the bridge, idb or the daemon protocol.
 ## Amendments
 
 - 2026-12-28 — [Implementation and verification](001-action.md).
+- 2026-12-28 — [Keys on a physical iOS device](002-physical-ios.md).

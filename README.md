@@ -276,14 +276,14 @@ A lock screen notice adds `"keyguard":true` to the JSON envelope. `keyguardAt` i
 
 When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>:<port>`), sim-use reaches the bridge on that host, since that is where `adb forward` listens; `SIM_USE_BRIDGE_HOST` overrides the host.
 
-**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
+**Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `key`, `key-combo`, `key-sequence`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
 
 
 ## Commands
 
 All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
 
-  * **Top-level** — cross-platform verbs: `ui`, `tap`, `key`, `key-combo`, `key-sequence`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
+  * **Top-level** — cross-platform verbs: `ui`, `tap`, `key`, `key-combo`, `key-sequence`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `key`, `key-combo`, `key-sequence`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS Simulator commands. `batch`, `rotate` and `fold` are only available here.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
@@ -570,9 +570,9 @@ sim-use button siri --device $UDID
 # Also: side-button. apple-pay requires Indigo; DTUHID does not support it.
 ```
 
-### Low-level keyboard (iOS Simulator and Android)
+### Low-level keyboard
 
-Use USB HID keyboard codes on both platforms. For example, 4 is A and 74
+Use USB HID keyboard codes on all platforms, also on a [physical iOS device](#keys-on-a-physical-device). For example, 4 is A and 74
 moves the caret to Home. Use `button home` for the Home screen. For text,
 prefer `type`. A key press goes to the current focus and the input method or
 the system can intercept it. Check the effect with `ui` before continuing.
@@ -1009,6 +1009,21 @@ By default, the command reads the field again. With `--json`, `data.verification
 
 `secure` (password), `unreadable_web` (missing value before or after input), `timeout` (the second read took over 5 seconds) and `skipped` (`--no-wait`) mean **sent, not verified**. They exit with success. Check the result yourself, including any paste prompt. The output does not include the text.
 
+### Keys on a physical device
+
+`key`, `key-combo` and `key-sequence` take the same HID codes as on a simulator. They need what [input at a point](#input-at-a-point) needs, and go to the present focus.
+
+```bash
+sim-use key 40 --device "$UDID"                                # Enter
+sim-use key-combo --modifiers 227 --key 4 --device "$UDID"     # Cmd+A
+sim-use key-sequence --keycodes 43,43,40 --device "$UDID"      # Tab, Tab, Enter
+```
+
+* `key --duration` must be shorter than 5 s (10 s on a simulator).
+* One input takes at most 256 events and less than 5 s, so a long `key-sequence` is sent in parts, for example 42 keys at a time with the usual delay. Between two parts the delay is more than 1 s longer than `--delay`. If a later part fails, the command stops with `outcome_unknown` and says how many keys were sent. Do not send the sequence again.
+* The codes are 4–164, 176–221 and 224–231. One other code stops the command before the first key.
+* The commands do not read the screen. An input method, for example Pinyin, gets the letters as from a hardware keyboard. For text, use `type`, which checks the result.
+
 ### Capability matrix
 
 **Never assume capability parity with the simulator.** Only the verbs with ✅ route; everything else fails with the reason and the nearest alternative (as a `hint` in `--json`):
@@ -1030,8 +1045,8 @@ By default, the command reads the field again. With `--json`, `data.verification
 | `wait` | ✅ | ✅ | ✅ any app |
 | `keyboard-state` | ✅ | ✅ | ✅ |
 | `record-video`, `stream-video` | ✅ | ✅ | ❌ use `screenshot` |
-| `key`, `key-sequence` | ✅ | ✅ Android 11+, timed holds on 15+ | ❌ |
-| `key-combo` | ✅ | ✅ Android 13+ | ❌ |
+| `key`, `key-sequence` | ✅ | ✅ Android 11+, timed holds on 15+ | ✅ a hold of less than 5 s |
+| `key-combo` | ✅ | ✅ Android 13+ | ✅ |
 | `ios batch` | ✅ | ❌ | ❌ |
 | `launch`, `terminate`, `install` | ✅ | ✅ no launch arguments | ❌ use `xcrun devicectl device` |
 | `app-state` | ✅ | ✅ | ❌ |

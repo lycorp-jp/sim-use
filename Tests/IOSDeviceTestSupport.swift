@@ -36,6 +36,12 @@ enum IOSDeviceE2E {
         var point: CGPoint { CGPoint(x: x, y: y) }
     }
 
+    struct Key: Decodable {
+        let phase: String
+        let usage: Int
+        let time: Double
+    }
+
     struct Interface: Decodable {
         let orientation: String
         let size: [Double]
@@ -211,6 +217,8 @@ enum IOSDeviceE2E {
     }
 
     static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
+
+    static func keys() async throws -> [Key] { try await lines(Key.self, "touch-record/keys.jsonl") }
 
     /// The controls of a scene that received a touch, and nil for a touch on
     /// its background. Also those of earlier launches.

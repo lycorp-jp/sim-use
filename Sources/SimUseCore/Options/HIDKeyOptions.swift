@@ -22,7 +22,7 @@ package struct KeyOptions: HIDKeyOptions {
     @Argument(help: "USB HID keycode (0-255), e.g. 4 for A, 40 for Enter or 42 for Backspace.")
     package var keycode: Int
 
-    @Option(help: "Hold the key for this many seconds. Timed holds on Android require Android 15 or later.")
+    @Option(help: "Hold the key for this many seconds. Timed holds on Android require Android 15 or later. On a physical iOS device it must be shorter than 5.")
     package var duration: Double?
 
     package init() {}
@@ -66,7 +66,7 @@ package struct KeySequenceOptions: HIDKeyOptions {
     @Option(name: .customLong("keycodes"), help: "Comma-separated HID keycodes, e.g. 4,5,6 for A, B, C.")
     package var keycodesString: String
 
-    @Option(help: "Delay between key presses in seconds (default: 0.1).")
+    @Option(help: "Delay between key presses in seconds (default: 0.1). On a physical iOS device a long sequence is sent in parts, with a longer delay between two parts.")
     package var delay: Double?
 
     package init() {}
