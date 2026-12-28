@@ -112,13 +112,15 @@ public struct DaemonErrorResponse: Encodable {
     /// Whether the action was sent, for an error that knows it
     /// (`ActionFailure`). Omitted from the wire when nil.
     public let sent: Bool?
+    public let code: String?
 
     public init(
         id: String? = nil,
         error: String,
         kind: DaemonErrorKind = .other,
         hint: String? = nil,
-        sent: Bool? = nil
+        sent: Bool? = nil,
+        code: String? = nil
     ) {
         self.id = id
         self.ok = false
@@ -126,6 +128,7 @@ public struct DaemonErrorResponse: Encodable {
         self.kind = kind
         self.hint = hint
         self.sent = sent
+        self.code = code
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -136,9 +139,10 @@ public struct DaemonErrorResponse: Encodable {
         try container.encode(kind, forKey: .kind)
         if let hint { try container.encode(hint, forKey: .hint) }
         if let sent { try container.encode(sent, forKey: .sent) }
+        try container.encodeIfPresent(code, forKey: .code)
     }
 
-    private enum CodingKeys: String, CodingKey { case id, ok, error, kind, hint, sent }
+    private enum CodingKeys: String, CodingKey { case id, ok, error, kind, hint, sent, code }
 }
 
 /// Error classification that tells the client whether retry is worthwhile.

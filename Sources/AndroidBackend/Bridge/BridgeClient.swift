@@ -558,6 +558,9 @@ public final class BridgeClient: @unchecked Sendable {
         switch classify(data: data, response: response) {
         case .success:
             return RawResponse(data: data, generation: endpoint.generation)
+        case .bridgeFailure(.applicationError(_, "device_locked", _)):
+            throw CodedFailure(code: "device_locked", errorDescription: "The Android device is not interactive.",
+                               hint: "Wake the device, then check the screen with `sim-use ui`.")
         case .bridgeFailure(let failure):
             throw failure
         case .otherListener(let failure):

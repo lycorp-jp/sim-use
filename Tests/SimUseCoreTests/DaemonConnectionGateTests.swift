@@ -233,3 +233,18 @@ struct DaemonConnectionGateTests {
         }
     }
 }
+
+@Test("The daemon preserves a refusal code and its hint without retrying")
+func daemonRefusalCode() throws {
+    let response = DaemonErrorResponse(error: "Not interactive", hint: "Wake the device.", code: "device_locked")
+    let failure = try #require(throws: CodedFailure.self) {
+        _ = try DaemonClient.classify(response: JSONEncoder().encode(response))
+    }
+    #expect(failure.code == "device_locked")
+    #expect(failure.hint == response.hint)
+    #expect(failure.errorDescription == response.error)
+    guard case .surface = DaemonClient.classifyFastPathFailure(failure) else {
+        Issue.record("A refusal must not start a second command")
+        return
+    }
+}

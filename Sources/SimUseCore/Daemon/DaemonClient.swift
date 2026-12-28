@@ -498,13 +498,14 @@ public enum DaemonClient {
     /// Convert an error envelope into a typed Swift error; let success
     /// envelopes pass through untouched for the caller to decode its
     /// own `ExecutionResult`.
-    private static func classify(response: Data) throws -> Data {
+    static func classify(response: Data) throws -> Data {
         struct Peek: Decodable {
             public let ok: Bool
             public let error: String?
             public let kind: DaemonErrorKind?
             public let hint: String?
             public let sent: Bool?
+            public let code: String?
         }
         let peek: Peek
         do {
@@ -515,6 +516,9 @@ public enum DaemonClient {
         if peek.ok { return response }
         if let sent = peek.sent {
             throw ActionFailure(message: peek.error ?? "", hint: peek.hint, sent: sent)
+        }
+        if let code = peek.code {
+            throw CodedFailure(code: code, errorDescription: peek.error, hint: peek.hint)
         }
         throw DaemonClientError.remote(
             message: peek.error ?? "daemon returned ok=false with no error",
