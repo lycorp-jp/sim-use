@@ -32,13 +32,19 @@ struct IOSDeviceInputE2ETests {
     }
 
     private func tapAndCheck() async throws {
+        try await E2E.openAgainWithoutTouches()
         let targets = points(in: try await E2E.interface().size)
-        for target in targets { try await E2E.run("tap -x \(target.x) -y \(target.y)") }
+        var outputs: [String] = []
+        for target in targets { outputs.append(try await E2E.run("tap -x \(target.x) -y \(target.y)")) }
 
         let touches = try await E2E.touches()
+        // A touch that another app got, such as an alert of iOS, is not in the record.
+        let screen = touches.count < 2 * targets.count ? try await E2E.run("ui") : ""
         for phase in ["down", "up"] {
             let arrived = touches.filter { $0.phase == phase }.map(\.point)
-            try #require(arrived.count == targets.count, "\(phase): \(touches.map { "\($0.phase) \($0.x),\($0.y)" })")
+            try #require(
+                arrived.count == targets.count,
+                "\(phase): \(touches.map { "\($0.phase) \($0.x),\($0.y)" }), the taps said: \(outputs), then on the screen: \(screen)")
             for (target, point) in zip(targets, arrived) {
                 #expect(point.error(to: target) <= 1, "\(phase): sent \(target), arrived \(point)")
             }

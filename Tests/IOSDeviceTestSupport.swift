@@ -182,6 +182,23 @@ enum IOSDeviceE2E {
         try await file(path).split(separator: 0x0A).map { try JSONDecoder().decode(type, from: $0) }
     }
 
+    /// After a fast restart, iPadOS sometimes shows the app but gives it no touch.
+    /// The device then finds nothing at the button. It also occurred without a
+    /// use of sim-use before, so a test of points opens the app again, once.
+    static func openAgainWithoutTouches() async throws {
+        func hasTouches() async throws -> Bool {
+            let button = try #require(try await scene().elements.first { $0.id == "record-me" }).frame
+            let point = "\(button[0] + button[2] / 2),\(button[1] + button[3] / 2)"
+            return try await CommandRunner.run(
+                "'\(try TestHelpers.getSimUsePath())' ui --point \(point) --device '\(try variable("DEVICE_UDID"))'",
+                allowFailure: true, timeout: 60).output.contains("#record-me")
+        }
+        guard try await !hasTouches() else { return }
+        print("The Playground got no touches, and was opened again.")
+        try await launch()
+        try #require(try await hasTouches(), "The Playground gets no touches, also after a new launch.")
+    }
+
     static func touches() async throws -> [Touch] { try await lines(Touch.self, "touch-record/touches.jsonl") }
 
     /// The controls of a scene that received a touch, and nil for a touch on

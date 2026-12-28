@@ -123,3 +123,11 @@ For an iPad app that iPadOS makes smaller, `ui` gives the positions of the app
 and not of the screen. A tap at such a position arrives at another place. A tap
 on the element is refused. This is not an effect of an old orientation: the
 version before this change does the same.
+
+The tests also found an app that got no touches at all: 4 of 50 times after the
+app was ended and opened again at once, without a turn. The orientation was
+correct, input at a point reported success, and the device found no element at
+the place of a button. The version before this change has it too, and it occurred
+in rounds that did not use sim-use before the restart. That was not repeated on
+a device that never had sim-use. Home and a new launch repaired it each time. The
+skill tells this, and `openAgainWithoutTouches` in the tests looks for it.
