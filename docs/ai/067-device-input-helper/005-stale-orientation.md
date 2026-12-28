@@ -15,10 +15,9 @@ at (200, 300) arrived at (534, 200). The check in 002 found only a difference of
 
 Measured on an iPad Pro 11 (iPadOS 26.7.4), with `devicectl device orientation set`:
 
-- The display misses the last turn when that turn starts before the end of the
-  one before it: 9 of 12 times with 0.4 s between the two. With 1.5 s to 2 s it
-  was 3 of 10 times, only shortly after a start of the app. With more than 2 s
-  it did not occur.
+- The display can miss a turn that comes soon after another one: 9 of 12 times
+  with 0.4 s between the two, 3 of 10 times with 1.5 s to 2 s, and still 2 of 24
+  times with 2.5 s. So a longer pause does not prevent it.
 - After a turn by 180 degrees in one step, it occurred in 3 of 3.
 - The report stays old until the next turn.
 - The orientation of the device, the size of the app in front, the positions of
@@ -114,8 +113,9 @@ to a wrong point. So the size is read each time.
 ## Repair
 
 The hint tells to run `devicectl device orientation set faceUp` and wait 2
-seconds, or to turn the device by 90 degrees and back. With 2 seconds or more
-between two turns, the problem did not occur in the measurements.
+seconds, or to turn the device by 90 degrees and back. The first one repaired it
+each time. A new turn is a turn that the display can miss, too, so it can need
+one more try.
 
 ## Not part of this change
 
