@@ -43,6 +43,10 @@ can still use that tap for something else.
 The help bubble of Chrome 133 (API 36) is the first kind. Its overflow menu is
 like `PopupMenu`.
 
+On a phone with Android 15 the bubble of Chrome also had cause 1 only: the
+bridge from before this change had sent the page. The menu of a long press on
+the tab button is listed with its page, and a tap on the address bar worked.
+
 **LINE was not tested.** The old behaviour was made for the long-press menu of
 its chat. That menu is one of the kinds above. If the page is in the list, a
 tap can work or can only close the menu, and the window data does not tell
