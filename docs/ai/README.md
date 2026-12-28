@@ -102,6 +102,7 @@ docs/ai/NNN-<slug>/
 | 070 | [device-ui-with-frames](070-device-ui-with-frames/000-plan.md) | 2026-12-27 | Read the elements of any app on a physical device with their positions. |
 | 071 | [android-popup-page](071-android-popup-page/000-investigation.md) | 2026-12-28 | List the page together with an Android popup that lets touches through. |
 | 072 | [android-screen-state](072-android-screen-state/000-investigation.md) | 2026-12-28 | Distinguish a sleeping device from an interactive Android lock screen. |
+| 073 | [device-app-control](073-device-app-control/000-plan.md) | 2026-12-28 | Launch, stop, install and list running apps on a physical iPhone or iPad. |
 
 ## History
 

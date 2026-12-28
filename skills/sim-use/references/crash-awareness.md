@@ -42,7 +42,7 @@ Deaths observed after a long idle gap (default 120s, tunable with `SIM_USE_CRASH
 
 ## Resetting the baseline
 
-`sim-use launch`, `terminate` and `install` do this for their app. After you stopped or launched an app with another tool, or to accept a known crash:
+Physical iPhones and iPads have no crash tracker and reject `--reset`. On simulators and Android, `sim-use launch`, `terminate` and `install` do this for their app. After you stopped or launched an app with another tool, or to accept a known crash:
 
 ```bash
 sim-use app-state --reset --device <UDID>

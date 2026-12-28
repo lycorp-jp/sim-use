@@ -1,8 +1,10 @@
 # Physical iOS devices (experimental)
 
-The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` and `long-press` (an element or a point), `swipe`, `scroll`, `gesture` (without `rotate-*`), `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (multi-touch, recording) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
+The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` and `long-press` (an element or a point), `swipe`, `scroll`, `gesture` (without `rotate-*`), `button home`, `type`, `paste`, `keyboard-state`, `wait`, `screenshot`, `install`, `launch`, `terminate` and `app-state` (without `--reset`). **Never assume capability parity with the simulator** — every other verb or form (multi-touch, recording) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
 
-**Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. All these verbs work with every app, system apps included. Touches and keys also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
+**Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. Screen reads and input work with system apps too. Touches and keys also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
+
+**App control:** Use a signed `.app` built for this device. Xcode determines which apps you can start and stop. If an older CLI rejects these commands, follow its `devicectl` hint. `app-state` lists running apps, not the foreground app. There is no crash tracker to reset. Avoid rotating an iPad immediately after `launch --restart`: if touches then have no effect, check with `ui` and reopen the app.
 
 ```bash
 # Physical-device preflight — physical rows carry kind `physical`

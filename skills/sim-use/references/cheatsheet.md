@@ -25,7 +25,7 @@ When multiple devices exist, pass `--device <UDID>` explicitly. Run `sim-use dev
 ```bash
 sim-use install build/MyApp.app         # .apk on Android; stops the app, keeps its data, does not launch it
 sim-use launch com.example.app          # prints the first screen with @N; a running app comes to the front
-sim-use launch com.example.app --restart -- -SkipOnboarding YES   # app arguments: iOS Simulator only
+sim-use launch com.example.app --restart -- -SkipOnboarding YES   # app arguments: iOS only
 sim-use terminate com.example.app       # not running is not an error
 ```
 

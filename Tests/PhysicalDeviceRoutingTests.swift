@@ -24,15 +24,13 @@ struct PhysicalDeviceRoutingTests {
     @Test(
         "every non-routed verb rejects a physical UDID with the capability boundary",
         arguments: [
-            "app-state",
+            "app-state --reset",
             "button lock",
             "button home --duration 1",
             "gesture pinch-in --step-ms 5",
             "gesture rotate-cw",
             "gesture scroll-up --duration 5",
             "gesture pinch-out --coordinate-space native",
-            "install App.app",
-            "launch com.example.app",
             "long-press '#send' --duration 5",
             "long-press -x 10 -y 10 --duration 5",
             "long-press -x 10 -y 10 --coordinate-space native",
@@ -45,7 +43,6 @@ struct PhysicalDeviceRoutingTests {
             "swipe 1,2 3,4 --duration 5",
             "swipe 1,2 3,4 --coordinate-space native",
             "tap -x 10 -y 10 --coordinate-space native",
-            "terminate com.example.app",
             "touch -x 1 -y 1 --down",
         ]
     )
@@ -59,6 +56,13 @@ struct PhysicalDeviceRoutingTests {
         #expect(result.output.contains("`\(command)"), "\(invocation) must name its own command: \(result.output)")
         // Every rejection carries a recovery pointer on the hint channel.
         #expect(result.output.contains("Hint:"), "\(invocation): \(result.output)")
+    }
+
+    @Test("App commands validate their input on a device", arguments: ["launch bad/id", "terminate bad/id", "install /missing/app.apk"])
+    func appValidation(command: String) async throws {
+        let result = try await TestHelpers.runSimUseCommandAllowFailure("\(command) --device \(Self.physical) --json")
+        #expect(result.exitCode == 1)
+        #expect(result.output.contains(command.hasPrefix("install") ? "No such file" : "not a bundle id"))
     }
 
     @Test("a physical UDID arriving via SIM_USE_DEVICE routes identically to --device")

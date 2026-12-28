@@ -217,10 +217,10 @@ public enum AppControlHelp {
     """
     public static let terminate = "Terminate a running app."
     public static let terminateDiscussion = "The next command does not report this as a crash. An app that is not running is not an error."
-    public static let install = "Install an app from a local file: .app on an iOS Simulator, .apk on Android."
-    public static let installDiscussion = "Replaces an installed version and keeps its data. Stops the app if it is running, and does not launch it."
+    public static let install = "Install an app from a local file: .app on iOS, .apk on Android."
+    public static let installDiscussion = "On an iPhone or iPad, use a device build signed for that device. Replaces an installed version and keeps its data. Stops the app if it is running, and does not launch it."
     public static let appId = "Bundle id (iOS) or package name (Android)."
     public static let restart = "Stop the app first if it is running."
     public static let arguments = "Arguments for the app, after `--`. iOS only."
-    public static let path = "The .app (iOS Simulator) or .apk (Android) to install."
+    public static let path = "The .app (iOS) or .apk (Android) to install."
 }
