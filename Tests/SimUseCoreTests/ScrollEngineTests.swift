@@ -61,10 +61,10 @@ private final class ScrollFixture {
         return ScrollScreen(outline: outline, payload: payload, region: region)
     }
 
-    func run(_ arguments: [String]) async throws -> ScrollResult {
+    func run(_ arguments: [String], defaultTimeout: Double = 15) async throws -> ScrollResult {
         let options = try ScrollOptions.parse(arguments)
         return try await ScrollEngine.run(
-            options, udid: udid, quiet: 0.5, home: home, now: { self.time }, sleep: { self.time += $0 },
+            options, udid: udid, quiet: 0.5, home: home, defaultTimeout: defaultTimeout, now: { self.time }, sleep: { self.time += $0 },
             fetch: { _ in
                 self.reads[self.sent] += 1
                 self.time += self.sent == 0 ? self.readTime : self.afterSwipeReadTime ?? self.readTime
@@ -474,6 +474,22 @@ struct ScrollEngineTests {
         #expect(fixture.reads == [3, 2, 2])
         let table = try OutlineCache.read(udid: fixture.udid, home: fixture.home)
         #expect(table.entries.map(\.label) == ["Saved"])
+    }
+
+    /// On a physical device one scroll takes some seconds.
+    @Test func slowScrollsNeedALongerDefaultTimeout() async throws {
+        func fixture() -> ScrollFixture {
+            let fixture = ScrollFixture()
+            fixture.pages = (0...8).map { ["Row \($0)"] }
+            fixture.readTime = 1.5
+            return fixture
+        }
+        let late = await #expect(throws: ScrollFailure.self) { try await fixture().run(["down", "--until", "Row 6"]) }
+        let message = try #require(late?.localizedDescription)
+        #expect(message.hasPrefix("scroll_timeout: Reached the 15s search limit after 4 scrolls down."), "\(message)")
+        #expect(try await fixture().run(["down", "--until", "Row 6"], defaultTimeout: 45).scrolls == 6)
+        let missing = await #expect(throws: ScrollFailure.self) { try await fixture().run(["down", "--until", "Row 8"], defaultTimeout: 45) }
+        #expect(missing?.localizedDescription.hasPrefix("scroll_limit") == true)
     }
 
     @Test(arguments: [[], [1, 2]])

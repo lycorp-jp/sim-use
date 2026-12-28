@@ -3,6 +3,8 @@ import ArgumentParser
 import Foundation
 import SimUseCore
 import AndroidBackend
+import DeviceInputProtocol
+import iOSDeviceBackend
 import iOSSimBackend
 
 /// Top-level cross-platform `gesture` verb. Owns the flag surface
@@ -16,7 +18,7 @@ struct Gesture: SimUseExecutableCommand {
     typealias ExecutionResult = IOSSimGestureCommand.ExecutionResult
 
     static let configuration = CommandConfiguration(
-        abstract: "Perform preset gesture patterns on the simulator.",
+        abstract: "Perform preset gesture patterns.",
         discussion: """
         Execute common gesture patterns without specifying coordinates.
 
@@ -41,6 +43,10 @@ struct Gesture: SimUseExecutableCommand {
             presets remain device-native portrait space (390×844 default).
             HID granularity is controlled by --delta (single-finger) or
             --steps / --step-ms (multi-touch).
+          * Physical iPhone or iPad — all presets use the points of the screen in
+            its present orientation, as `ui` prints them. The single-finger and
+            pinch presets work. rotate-*, --steps, --step-ms and
+            --coordinate-space native are refused.
           * Android — coordinates default to the device's real display in pixels
             (auto-detected via the bridge). --delta, --steps, --step-ms are
             iOS-HID-specific and silently ignored on Android, since
@@ -136,14 +142,62 @@ struct Gesture: SimUseExecutableCommand {
         case .android:
             return try await executeAndroid()
         case .iOSDevice:
-            throw TargetCapabilityError.physicalIOS(
-                verb: "gesture",
-                reason: "gesture presets are coordinate HID sequences, and the accessibility audit channel exposes no coordinate input or element geometry.",
-                alternative: "Interact through accessibility actions instead: `sim-use ui` reads the outline, then `sim-use tap '#<id>' / --label` activates an element. Scrolling on physical devices is not available yet."
-            )
+            return try await executeIOSDevice()
         case .iOSSim, .none:
             return try await executeIOSSim()
         }
+    }
+
+    private func executeIOSDevice() async throws -> ExecutionResult {
+        if let rejection = physicalFormRejection() { throw rejection }
+        let watch = PhysicalActionSettle.begin(udid: device.resolved, options: settle)
+        if let preDelay, preDelay > 0 {
+            try await HostWait.pause(for: .seconds(preDelay))
+        }
+        let size = if let screenWidth, let screenHeight {
+            (width: screenWidth, height: screenHeight)
+        } else {
+            try await DeviceScreenReader.beforeTouch { try await DeviceScreenReader.screenSize(of: device.resolved) }
+        }
+        let advisory = try await IOSDeviceInput.send(
+            physicalInput(width: screenWidth ?? size.width, height: screenHeight ?? size.height), udid: device.resolved)
+        if let postDelay, postDelay > 0 {
+            try await HostWait.pause(for: .seconds(postDelay))
+        }
+        var execution = ExecutionResult(commandAdvisory: advisory)
+        execution.settle = await watch?.observe()
+        return execution
+    }
+
+    func physicalInput(width: Double, height: Double) -> DeviceInputRequest.Input {
+        let stroke = preset.strokes(
+            screenWidth: width, screenHeight: height, scale: scale, centerX: centerX, centerY: centerY, radius: radius)[0]
+        let duration = duration ?? preset.defaultDuration
+        guard preset.isMultiTouch else {
+            return .swipe(
+                from: DevicePoint(x: stroke.startX, y: stroke.startY), to: DevicePoint(x: stroke.endX, y: stroke.endY),
+                duration: duration, delta: delta ?? preset.defaultDelta)
+        }
+        let center = DevicePoint(x: centerX ?? width / 2, y: centerY ?? height / 2)
+        let radius = stroke.startX - center.x
+        return .pinch(center: center, radius: radius, scale: (stroke.endX - center.x) / radius, duration: duration)
+    }
+
+    func physicalFormRejection() -> TargetCapabilityError? {
+        if coordinateSpace == .native { return Tap.nativeSpaceRejection(verb: "gesture") }
+        if [.rotateCw, .rotateCcw].contains(preset) {
+            return .physicalIOS(
+                verb: "gesture \(preset.rawValue)",
+                reason: "two fingers there can only move on a straight line.",
+                alternative: "Use a control of the app that turns the content, if it has one.")
+        }
+        if preset.isMultiTouch, steps != 10 || stepMs != nil {
+            return .physicalIOS(
+                verb: "gesture --steps/--step-ms",
+                reason: "the input module there chooses the steps.",
+                alternative: "Use --duration.")
+        }
+        return Tap.durationRejection(verb: "gesture", duration)
     }
 
     private func executeIOSSim() async throws -> ExecutionResult {

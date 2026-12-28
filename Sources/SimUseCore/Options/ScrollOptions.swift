@@ -33,7 +33,7 @@ package struct ScrollOptions: ParsableArguments {
     @Option(name: .customLong("in"), help: "Limit the gesture and matches to x,y,width,height in ui coordinates.")
     var area: String?
     @Option(help: "Maximum number of scrolls with a target (default 6).") var maxScrolls: Int?
-    @Option(help: "Total search time in seconds with a target (default 15).") var timeout: Double?
+    @Option(help: "Total search time in seconds with a target (default 15, and 45 on a physical iPhone or iPad).") package var timeout: Double?
 
     package init() {}
 

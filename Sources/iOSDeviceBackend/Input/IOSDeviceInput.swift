@@ -143,6 +143,9 @@ public struct IOSDeviceInputError: LocalizedError, HintProviding, CodeProviding 
         [.unsupportedHost, .helperMissing, .versionMismatch].contains(failure.code)
     }
 
+    /// The device possibly got the input, or a part of it.
+    public var isOutcomeUnknown: Bool { failure.code == .outcomeUnknown }
+
     public var errorDescription: String? { failure.message }
 
     public var hint: String? {

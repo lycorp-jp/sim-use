@@ -1,6 +1,6 @@
 # Physical iOS devices (experimental)
 
-The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` and `long-press` (an element or a point), `swipe`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (scroll/gesture/multi-touch, two fingers, recording) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
+The top-level verbs route a physical UDID automatically, but only some of them: `ui`, `tap` and `long-press` (an element or a point), `swipe`, `scroll`, `gesture` (without `rotate-*`), `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot`. **Never assume capability parity with the simulator** — every other verb or form (multi-touch, recording) rejects with the reason and the nearest alternative in the `hint`; read it instead of retrying. The `sim-use ios-device` namespace is the physical-only peer of `ios`/`android` (same verbs, plus ECID addressing and tree-tuning flags).
 
 **Requirements:** the device must be connected by cable, paired, trusted, unlocked and in Developer Mode. All these verbs work with every app, system apps included. Touches and keys also need a Mac with Apple silicon and Xcode 27.1 or later (started once, not necessarily selected). sim-use itself installs and signs no runner.
 
@@ -16,6 +16,9 @@ sim-use tap --label "Friends" --element-type Button --device <UDID>
 # One tap that confirms its result, and a wait for a late one
 sim-use tap @7 --expect "Order placed" --device <UDID>
 sim-use wait --label "Loading…" --absent --device <UDID>
+
+# Scroll to an element, and use the number that is printed
+sim-use scroll down --until "Privacy & Security" --device <UDID>
 
 # For dynamic labels
 sim-use tap --label-contains "Reply" --element-type Button --device <UDID>
@@ -62,6 +65,6 @@ Rules for this experimental surface:
    - *"not known to be settled"* or *"not settled"*: the watch ended after 3 s. Use `sim-use wait` for the element that you expect, then `ui`.
    - *"the screen has a web page"*: the changes are not compared and the numbers are not updated. Run `sim-use ui` before you use a number. On a very long page add `--no-wait` to the action, because the watch costs 3 s and tells nothing.
 4. **Respect the capability rejections.** A `not supported on physical iOS devices` error is a statement about the channel, not a transient failure — follow its hint (usually `ui` + `tap '#<id>' / --label`) instead of retrying or substituting a lookalike form. `--json` works on every verb with the standard `{ok, data}` envelope; physical results carry `"kind":"physical"`.
-5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements. Do not poll with `ui`: use `wait`, `--wait-timeout` or `--expect`.
+5. **Budget seconds, not milliseconds.** A read takes about 1 s, and more for a web page with hundreds of elements. Do not poll with `ui`: use `wait`, `--wait-timeout` or `--expect`. One step of `scroll` takes about 4.5 s, and a search ends after six scrolls or 45 s: give `--max-scrolls` and `--timeout` for a longer list.
 
 If `ui` succeeds with zero elements or `tap` prints success for a missing/ambiguous label, treat it as a sim-use bug; the command is expected to fail loudly instead.
