@@ -112,6 +112,29 @@ struct IOSDeviceReadE2ETests {
         try await E2E.turn(to: .portrait)
     }
 
+    /// On an iPad the window of the keyboard does not turn with the screen.
+    @Test("each key of a keyboard is at its place after a turn, and gets its tap", .needsTurnByCommand, arguments: IOSDeviceE2E.Orientation.turned)
+    func keyboardAfterTurn(orientation: E2E.Orientation) async throws {
+        try await E2E.launch()
+        try await E2E.turn(to: orientation)
+        try await E2E.launch("keypad")
+        let scene = try await E2E.scene("keypad")
+        check(try await read(), scene)
+        let key = try #require(scene.elements.first { $0.id == "key-5" })
+        #expect(try #require(try await read("--point \(key.center.x),\(key.center.y)").entries.first).frame.error(to: key.frame) <= 1)
+        let before = try await E2E.received("keypad").count
+        try await E2E.run("tap '#key-5'")
+        try await E2E.waitUntil("the key receives the tap") { try await E2E.received("keypad").dropFirst(before) == ["key-5"] }
+
+        try await E2E.launch("sheet-keyboard")
+        let reading = try await read()
+        let (first, last) = try (#require(reading.entries.first { $0.label == "q" }), #require(reading.entries.first { $0.label == "p" }))
+        #expect(first.frame.y == last.frame.y && first.frame.x < last.frame.x)
+        #expect(try await read("--point \(last.frame.x + last.frame.width / 2),\(last.frame.y + last.frame.height / 2)").entries.map(\.label) == ["p"])
+        try await E2E.launch()
+        try await E2E.turn(to: .portrait)
+    }
+
     @Test("--point finds the element at that point")
     func point() async throws {
         try await E2E.launch()

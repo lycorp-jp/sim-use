@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import AccessibilityPlatformTranslation
+import DeviceInputProtocol
 import Foundation
 import IOSAccessibility
 import SimUseCore
@@ -44,12 +45,17 @@ struct FrameTreeReader {
 
     let session: TranslatorSession
     let includeRaw: Bool
+    /// Nil when nobody needs the places of elements in a window that does not turn.
+    var screen: DeviceState.Screen?
 
-    /// Nil when `root` is gone.
-    func tree(from root: AXPTranslationObject, isApp: Bool) async throws -> Reading? {
+    /// Nil when `root` is gone. `point` is where the device found `root`, in the
+    /// axes of the screen in portrait, and nil when `root` is the app.
+    func tree(from root: AXPTranslationObject, foundAt point: CGPoint? = nil) async throws -> Reading? {
+        let isApp = point == nil
         var (nodes, seen) = try await list(from: root, isApp: isApp)
         let digest = Self.digest(nodes)
         var webPage: DeviceReadReport.WebPage?
+        var canAsk = true
         if isApp {
             let listed = nodes
             do {
@@ -63,10 +69,12 @@ struct FrameTreeReader {
             } catch TranslatorSessionError.timeIsOver {
                 throw TranslatorSessionError.timeIsOver
             } catch {
-                // The list of the device is still better than no answer.
-                (nodes, webPage) = (listed, .init(isComplete: false))
+                // The list of the device is still better than no answer. The connection
+                // can be gone or have answers left, so one more request could lose the list.
+                (nodes, webPage, canAsk) = (listed, .init(isComplete: false), false)
             }
         }
+        if canAsk { try await correctTurnedWindows(&nodes, foundAt: point) }
         // A child comes after its parent, so the last nodes are complete first.
         var children = [[[String: Any]]](repeating: [], count: nodes.count)
         for index in nodes.indices.reversed() {
@@ -140,12 +148,24 @@ struct FrameTreeReader {
         }
     }
 
-    /// The values of one element, without its children.
-    func element(_ element: AXPTranslationObject) async throws -> [String: Any]? {
+    private func correctTurnedWindows(_ nodes: inout [Node], foundAt point: CGPoint?) async throws {
+        guard nodes[0].result != nil, let screen, let correction = TurnedWindowCorrection(session: session, screen: screen) else { return }
+        if let point {
+            // There is a point only on a screen with a certain orientation.
+            try await correction.correct(&nodes, foundAt: point)
+        } else if screen.isCertain(appSize: DeviceSize(width: nodes[0].frame.width, height: nodes[0].frame.height)) {
+            try await correction.correct(&nodes)
+        }
+    }
+
+    /// The values of one element, without its children. `point` is as for `tree`.
+    func element(_ element: AXPTranslationObject, foundAt point: CGPoint? = nil) async throws -> [String: Any]? {
         try session.requestValues(
             ElementValues.attributes(children: false, activationPoint: true, includeRaw: includeRaw), of: element)
-        return try await session.nextValues().map {
-            ElementValues.dictionary($0, pid: element.pid, activationPoint: true, includeRaw: includeRaw)
-        }
+        guard let values = try await session.nextValues() else { return nil }
+        var node = [Node(element: element, parent: -1, frame: ElementValues.frame(in: values))]
+        node[0].result = ElementValues.dictionary(values, pid: element.pid, activationPoint: true, includeRaw: includeRaw)
+        if let point { try await correctTurnedWindows(&node, foundAt: point) }
+        return node[0].result
     }
 }

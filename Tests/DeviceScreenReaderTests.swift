@@ -38,6 +38,8 @@ private final class FakeDevice: @unchecked Sendable {
     var guestValues: [Int: [UInt64: NSObject]] = [:]
     /// Elements that are a text field in which a person writes.
     var editing: Set<UInt64> = []
+    /// The element that a hit test finds. The point is in the axes of the screen in portrait.
+    var hit: (CGPoint) -> UInt64? = { _ in 2 }
     /// Elements with an answer that is not a list of values.
     var malformed: Set<UInt64> = []
     private let log = OSAllocatedUnfairLock(initialState: [String]())
@@ -117,7 +119,8 @@ private final class FakeDevice: @unchecked Sendable {
             response.resultData = isOneElement ? found?.first : found as NSArray?
             if let value = guestValues[number]?[request.translation.objectID] as? NSValue { response.resultData = value }
         } else {
-            response.resultData = Self.element(request.requestType == 4 ? front : 2)
+            let point = (request.parameters["point"] as? NSValue)?.pointValue ?? .zero
+            response.resultData = (request.requestType == 4 ? front : hit(point)).map(Self.element)
         }
         guard let inner = try? NSKeyedArchiver.archivedData(withRootObject: response, requiringSecureCoding: false) else { return nil }
         return Self.call("processDataFromRemoteDevice:", [inner], identifier: 1, expectsReply: false)
@@ -160,8 +163,8 @@ struct DeviceScreenReaderTests {
         return (reading.tree, reading.webPage, reconnected)
     }
 
-    private func screen(_ device: FakeDevice, state given: DeviceState? = nil) throws -> DeviceScreenReader.Screen {
-        try DeviceScreenReader.Screen(state: given ?? state(), connect: { _ in try device.connect() }, currentState: { _ in try state() })
+    private func screen(_ device: FakeDevice, state given: DeviceState? = nil, _ behaviour: FakeDevice.Behaviour = .answers) throws -> DeviceScreenReader.Screen {
+        try DeviceScreenReader.Screen(state: given ?? state(), connect: { _ in try device.connect(behaviour) }, currentState: { _ in try state() })
     }
 
     // MARK: The tree
@@ -311,6 +314,114 @@ struct DeviceScreenReaderTests {
             #expect(try await screen(device).session { try await $0.editingField() }?.isEmpty == isEmpty)
         }
         #expect(try await screen(editor([2])).session { try await $0.editingField() }?.isEmpty == false)
+    }
+
+    // MARK: Windows that do not turn
+
+    /// An iPad with a button of the app (2) and a keypad of three keys (3 to 5) in the window 51.
+    /// `corner` is the corner of the interface that the window gives.
+    private func keypad(_ size: CGSize, corner: CGPoint, keys: [CGRect]) -> FakeDevice {
+        let device = FakeDevice()
+        device.elements = [1: ("App", [2, 3, 4, 5]), 2: ("Add", []), 3: ("1", []), 4: ("2", []), 5: ("3", []), 50: ("", []), 51: ("", [])]
+        device.frames = [
+            1: CGRect(origin: .zero, size: size), 2: CGRect(x: 20, y: 138, width: 80, height: 32),
+            50: CGRect(origin: .zero, size: size), 51: CGRect(x: 0, y: 0, width: 834, height: 1194),
+        ]
+        for (id, frame) in zip(UInt64(3)..., keys) { device.frames[id] = frame }
+        device.guestAttributes = [
+            TurnedWindowCorrection.Attribute.windows: [1: [50, 51]],
+            WebPageCorrection.Attribute.allElements: [50: [2], 51: [3, 4, 5]],
+        ]
+        var corners: [UInt64: NSObject] = [2: NSValue(point: .zero), 50: NSValue(point: .zero)]
+        for id: UInt64 in [3, 4, 5, 51] { corners[id] = NSValue(point: corner) }
+        device.guestValues[TurnedWindowCorrection.Attribute.interfaceCorner] = corners
+        let frames = device.frames
+        device.hit = { point in (UInt64(3)...5).first { frames[$0]?.contains(point) == true } ?? 2 }
+        return device
+    }
+
+    private func frames(_ snapshot: DeviceScreenReader.Snapshot) throws -> [String: CGRect] {
+        let app = try #require(try JSONDecoder().decode([AccessibilityElement].self, from: snapshot.elements).first)
+        return Dictionary(uniqueKeysWithValues: (app.children ?? []).map { ($0.AXLabel ?? "", frame($0)) })
+    }
+
+    private func frame(_ element: AccessibilityElement) -> CGRect {
+        element.frame.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? .null
+    }
+
+    private static let landscape = CGSize(width: 1194, height: 834)
+    /// Three keys of the Playground as an iPad reports them, and the places that UIKit gives.
+    private static let keysRight = [CGRect(x: 144, y: 4, width: 32, height: 390), CGRect(x: 144, y: 402, width: 32, height: 390), CGRect(x: 144, y: 800, width: 32, height: 390)]
+    private static let keysLeft = [CGRect(x: 658, y: 800, width: 32, height: 390), CGRect(x: 658, y: 402, width: 32, height: 390), CGRect(x: 658, y: 4, width: 32, height: 390)]
+    private static let placesSideways = [CGRect(x: 4, y: 658, width: 390, height: 32), CGRect(x: 402, y: 658, width: 390, height: 32), CGRect(x: 800, y: 658, width: 390, height: 32)]
+    private static let keysDown = [CGRect(x: 560, y: 144, width: 270, height: 32), CGRect(x: 282, y: 144, width: 270, height: 32), CGRect(x: 4, y: 144, width: 270, height: 32)]
+    private static let placesDown = [CGRect(x: 4, y: 1018, width: 270, height: 32), CGRect(x: 282, y: 1018, width: 270, height: 32), CGRect(x: 560, y: 1018, width: 270, height: 32)]
+
+    @Test("the keys of a keyboard whose window does not turn are at their places", .timeLimit(.minutes(1)), arguments: [
+        ("rot0", "landscapeLeft", landscape, CGPoint(x: 834, y: 0), keysRight, placesSideways),
+        ("rot180", "landscapeRight", landscape, CGPoint(x: 0, y: 1194), keysLeft, placesSideways),
+        ("rot270", "portraitUpsideDown", CGSize(width: 834, height: 1194), CGPoint(x: 834, y: 1194), keysDown, placesDown),
+    ])
+    func turnedKeyboard(display: String, orientation: String, size: CGSize, corner: CGPoint, keys: [CGRect], places: [CGRect]) async throws {
+        let device = keypad(size, corner: corner, keys: keys)
+        try await screen(device, state: state(display: display, device: orientation, isPad: true)).session { session in
+            let found = try await frames(session.snapshot())
+            let add = CGRect(x: 20, y: 138, width: 80, height: 32)
+            #expect(found["Add"] == add)
+            #expect(["1", "2", "3"].map { found[$0] } == places)
+            // The windows, the corner of two, the elements of one, and the containers of web pages.
+            #expect(device.requestedAttributes.count == 5)
+
+            func hit(_ place: CGRect) async throws -> AccessibilityElement {
+                let data = try await session.element(at: CoordinatePair(x: place.midX, y: place.midY))
+                return try JSONDecoder().decode(AccessibilityElement.self, from: #require(data))
+            }
+            let key = try await hit(places[2])
+            #expect(key.AXLabel == "3")
+            #expect(frame(key) == places[2])
+            #expect(try await frame(hit(add)) == add)
+        }
+    }
+
+    enum Untouched: CaseIterable { case turnedWithTheScreen, elsewhere, smallWindow, smallerScale }
+
+    @Test("a window that is not proved to have other axes stays as the device gives it", .timeLimit(.minutes(1)), arguments: Untouched.allCases)
+    func otherWindows(_ kind: Untouched) async throws {
+        let corner = switch kind {
+        case .turnedWithTheScreen: CGPoint.zero
+        // The second app of a split screen.
+        case .elsewhere: CGPoint(x: 600, y: 0)
+        case .smallWindow, .smallerScale: CGPoint(x: 834, y: 0)
+        }
+        let device = keypad(Self.landscape, corner: corner, keys: Self.keysRight)
+        if kind == .smallWindow { device.frames[51] = CGRect(x: 0, y: 0, width: 594, height: 834) }
+        if kind == .smallerScale {
+            // An iPad app in a window of its own. The corner and the size are those of a full screen, but
+            // iPadOS shows the app smaller, so only the hit tests tell. They find something else or nothing.
+            let shown = Self.keysRight.map { CGRect(x: $0.minX * 0.86 + 49, y: $0.minY * 0.86 + 84, width: $0.width * 0.86, height: $0.height * 0.86) }
+            device.hit = { point in shown.firstIndex { $0.contains(point) }.map { UInt64(3 + $0) } }
+        }
+        let found = try await screen(device, state: state(display: "rot0", device: "landscapeLeft", isPad: true)).session { try await frames($0.snapshot()) }
+        #expect(["1", "2", "3"].map { found[$0] } == Self.keysRight)
+    }
+
+    @Test("a screen in portrait costs no request for the windows", .timeLimit(.minutes(1)))
+    func portraitWindows() async throws {
+        let device = keypad(CGSize(width: 834, height: 1194), corner: .zero, keys: Self.placesDown)
+        let found = try await screen(device, state: state(display: "rot90", device: "portrait", isPad: true)).session { try await frames($0.snapshot()) }
+        #expect(["1", "2", "3"].map { found[$0] } == Self.placesDown)
+        #expect(!device.requestedAttributes.contains(TurnedWindowCorrection.Attribute.windows))
+    }
+
+    @Test("the list of the device is the answer also in landscape when the connection ends in the correction of a web page", .timeLimit(.minutes(1)))
+    func webPageWithoutAnswerInLandscape() async throws {
+        let device = webApp(CGRect(x: 0, y: 110, width: 1194, height: 690), rows: 0..<15)
+        device.frames[1] = CGRect(origin: .zero, size: Self.landscape)
+        let landscape = try state(display: "rot0", device: "landscapeLeft", isPad: true)
+        let snapshot = try await screen(device, state: landscape, .closesAfter(20)).session { try await $0.snapshot() }
+        #expect(snapshot.report.webPage == .init(isComplete: false))
+        #expect(try Set(frames(snapshot).keys) == Set(rows(0...5)).subtracting(["App"]))
+        #expect(!device.requestedAttributes.contains(TurnedWindowCorrection.Attribute.windows))
     }
 
     // MARK: Web pages
